@@ -7,6 +7,17 @@ NewsBit summarizes multi-source Indonesian news into a daily **Digest** that can
 - Project overview (Indonesian): [docs/newsbit-project-doc.md](docs/newsbit-project-doc.md)
 - Backend MVP spec and tickets: [.scratch/newsbit-backend-mvp/](.scratch/newsbit-backend-mvp)
 
+## Frontend (`frontend/`)
+
+Next.js 16 (App Router) + React 19 + Tailwind CSS 4, served on `http://localhost:3005`. It proxies `/api/*` to the backend, so run both. No UI is built yet; see [frontend/README.md](frontend/README.md) for setup, structure and the typed API client.
+
+```bash
+cd frontend
+npm install
+cp .env.example .env.local   # Supabase URL + anon key for login
+npm run dev
+```
+
 ## Backend (`backend/`)
 
 Express 5 + TypeScript + Prisma on PostgreSQL (Supabase in production), Supabase Auth for identity, and Groq `openai/gpt-oss-120b` for synthesis and chat.
