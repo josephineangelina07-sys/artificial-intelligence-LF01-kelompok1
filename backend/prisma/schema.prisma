@@ -8,9 +8,42 @@ datasource db {
 }
 
 model Topic {
-  id        String   @id @default(uuid())
-  slug      String   @unique
-  name      String
-  isCustom  Boolean  @default(false)
+  id         String      @id @default(uuid())
+  slug       String      @unique
+  name       String
+  isCustom   Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+  userTopics UserTopic[]
+}
+
+model User {
+  id          String       @id @db.Uuid
+  email       String       @unique
+  displayName String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  userTopics  UserTopic[]
+  dailyQuotas DailyQuota[]
+}
+
+model UserTopic {
+  userId    String   @db.Uuid
+  topicId   String
   createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic     Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([userId, topicId])
+  @@index([topicId])
+}
+
+model DailyQuota {
+  id        String   @id @default(uuid())
+  userId    String   @db.Uuid
+  dateWib   String
+  usedCount Int      @default(0)
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dateWib])
 }

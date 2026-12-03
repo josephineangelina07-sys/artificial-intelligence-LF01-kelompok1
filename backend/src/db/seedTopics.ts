@@ -1,7 +1,20 @@
 import type { PrismaClient } from "../generated/prisma/client.js";
 
+export const CANONICAL_TOPIC_SLUGS = [
+  "nasional",
+  "ekonomi",
+  "teknologi",
+  "internasional",
+  "olahraga",
+  "hiburan",
+  "gaya-hidup",
+  "otomotif",
+] as const;
+
+export type CanonicalTopicSlug = (typeof CANONICAL_TOPIC_SLUGS)[number];
+
 export interface CanonicalTopicInput {
-  readonly slug: string;
+  readonly slug: CanonicalTopicSlug;
   readonly name: string;
 }
 

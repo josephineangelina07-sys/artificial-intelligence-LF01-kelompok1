@@ -1,12 +1,19 @@
 import cors from "cors";
 import express, { type Express } from "express";
 import type { PrismaClient } from "./generated/prisma/client.js";
+import {
+  createDefaultAuthVerifier,
+  type AuthVerifier,
+} from "./lib/auth.js";
 import { ok } from "./lib/envelope.js";
 import { createLogger, type Logger } from "./lib/logger.js";
+import { parseDailyQuotaLimit } from "./lib/quota.js";
+import { createAuthMiddleware } from "./middleware/auth.js";
 import {
   createErrorHandler,
   notFoundHandler,
 } from "./middleware/errorHandler.js";
+import { createUsersRouter } from "./routes/users.js";
 
 export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
 
@@ -14,12 +21,24 @@ export interface AppDeps {
   prisma: PrismaClient;
   corsOrigin?: string;
   logger?: Logger;
+  authVerifier?: AuthVerifier;
+  dailyQuotaLimit?: number;
+  now?: () => Date;
 }
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
   const corsOrigin = deps.corsOrigin ?? DEFAULT_CORS_ORIGIN;
   const logger = deps.logger ?? createLogger();
+  const authVerifier = deps.authVerifier ?? createDefaultAuthVerifier();
+  const dailyQuotaLimit =
+    deps.dailyQuotaLimit ??
+    parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
+  const now = deps.now ?? (() => new Date());
+  const { requireAuth } = createAuthMiddleware({
+    prisma: deps.prisma,
+    authVerifier,
+  });
 
   app.use(cors({ origin: [corsOrigin] }));
   app.use(express.json());
@@ -49,6 +68,16 @@ export function createApp(deps: AppDeps): Express {
     });
     res.status(200).json(ok(topics));
   });
+
+  app.use(
+    "/api/v1/users",
+    requireAuth,
+    createUsersRouter({
+      prisma: deps.prisma,
+      dailyQuotaLimit,
+      now,
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
