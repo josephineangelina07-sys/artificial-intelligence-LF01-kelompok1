@@ -8,6 +8,8 @@ import {
   notFoundHandler,
 } from "./middleware/errorHandler.js";
 
+export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
+
 export interface AppDeps {
   prisma: PrismaClient;
   corsOrigin?: string;
@@ -16,7 +18,7 @@ export interface AppDeps {
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
-  const corsOrigin = deps.corsOrigin ?? "http://localhost:3005";
+  const corsOrigin = deps.corsOrigin ?? DEFAULT_CORS_ORIGIN;
   const logger = deps.logger ?? createLogger();
 
   app.use(cors({ origin: [corsOrigin] }));

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createApp } from "./app.js";
+import { createApp, DEFAULT_CORS_ORIGIN } from "./app.js";
 import { createPrismaClient } from "./db/prisma.js";
 import { createLogger } from "./lib/logger.js";
 
@@ -18,7 +18,7 @@ if (!Number.isInteger(port) || port <= 0) {
   process.exit(1);
 }
 
-const corsOrigin = process.env["CORS_ORIGIN"] || "http://localhost:3005";
+const corsOrigin = process.env["CORS_ORIGIN"] || DEFAULT_CORS_ORIGIN;
 
 const prisma = createPrismaClient(databaseUrl);
 const app = createApp({ prisma, corsOrigin, logger });
@@ -30,7 +30,14 @@ const server = app.listen(port, () => {
 async function shutdown(signal: string): Promise<void> {
   logger.info("Shutting down server", { signal });
   server.close(async () => {
-    await prisma.$disconnect();
+    try {
+      await prisma.$disconnect();
+    } catch (err: unknown) {
+      logger.error("Failed to disconnect Prisma cleanly", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      process.exit(1);
+    }
     process.exit(0);
   });
 }
