@@ -40,6 +40,12 @@ if (!Number.isInteger(port) || port <= 0) {
 }
 
 const corsOrigin = process.env["CORS_ORIGIN"] || DEFAULT_CORS_ORIGIN;
+const ingestSecret = process.env["INGEST_SECRET"];
+if (!ingestSecret) {
+  logger.warn(
+    "INGEST_SECRET is not set; POST /api/v1/internal/ingest will reject all requests",
+  );
+}
 
 const prisma = createPrismaClient(databaseUrl);
 const authVerifier = createSupabaseAuthVerifier(supabaseUrl, supabaseAnonKey);
@@ -49,6 +55,7 @@ const app = createApp({
   logger,
   authVerifier,
   dailyQuotaLimit,
+  ingestSecret,
 });
 
 const server = app.listen(port, () => {

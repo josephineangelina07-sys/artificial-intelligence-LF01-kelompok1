@@ -6,6 +6,14 @@ import {
   type AuthVerifier,
 } from "./lib/auth.js";
 import { ok } from "./lib/envelope.js";
+import {
+  createDefaultRssFetcher,
+  createReadabilityArticleExtractor,
+  type ArticleExtractor,
+  type RssFetcher,
+} from "./lib/ingest/adapters.js";
+import type { IngestConfig } from "./lib/ingest/collector.js";
+import { loadFeedRegistry, type FeedConfig } from "./lib/ingest/feeds.js";
 import { createLogger, type Logger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
@@ -14,6 +22,7 @@ import {
   notFoundHandler,
 } from "./middleware/errorHandler.js";
 import { createDigestRouter } from "./routes/digest.js";
+import { createInternalRouter } from "./routes/internal.js";
 import { createStoriesRouter } from "./routes/stories.js";
 import { createUsersRouter } from "./routes/users.js";
 
@@ -26,6 +35,11 @@ export interface AppDeps {
   authVerifier?: AuthVerifier;
   dailyQuotaLimit?: number;
   now?: () => Date;
+  ingestSecret?: string;
+  feedRegistry?: readonly FeedConfig[];
+  rssFetcher?: RssFetcher;
+  articleExtractor?: ArticleExtractor;
+  ingestConfig?: IngestConfig;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -95,6 +109,21 @@ export function createApp(deps: AppDeps): Express {
       prisma: deps.prisma,
       dailyQuotaLimit,
       now,
+    }),
+  );
+
+  app.use(
+    "/api/v1/internal",
+    createInternalRouter({
+      prisma: deps.prisma,
+      logger,
+      ingestSecret: deps.ingestSecret,
+      feedRegistry: deps.feedRegistry ?? loadFeedRegistry(),
+      rssFetcher: deps.rssFetcher ?? createDefaultRssFetcher(),
+      articleExtractor:
+        deps.articleExtractor ?? createReadabilityArticleExtractor(),
+      now,
+      ingestConfig: deps.ingestConfig,
     }),
   );
 

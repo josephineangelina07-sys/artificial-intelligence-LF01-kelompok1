@@ -1,0 +1,146 @@
+[
+  {
+    "id": "cnn-nasional",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "nasional",
+    "url": "https://www.cnnindonesia.com/nasional/rss"
+  },
+  {
+    "id": "cnn-ekonomi",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "ekonomi",
+    "url": "https://www.cnnindonesia.com/ekonomi/rss"
+  },
+  {
+    "id": "cnn-teknologi",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "teknologi",
+    "url": "https://www.cnnindonesia.com/teknologi/rss"
+  },
+  {
+    "id": "cnn-internasional",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "internasional",
+    "url": "https://www.cnnindonesia.com/internasional/rss"
+  },
+  {
+    "id": "cnn-olahraga",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "olahraga",
+    "url": "https://www.cnnindonesia.com/olahraga/rss"
+  },
+  {
+    "id": "cnn-hiburan",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "hiburan",
+    "url": "https://www.cnnindonesia.com/hiburan/rss"
+  },
+  {
+    "id": "cnn-gaya-hidup",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "gaya-hidup",
+    "url": "https://www.cnnindonesia.com/gaya-hidup/rss"
+  },
+  {
+    "id": "cnn-otomotif",
+    "sourceName": "CNN Indonesia",
+    "topicSlug": "otomotif",
+    "url": "https://www.cnnindonesia.com/otomotif/rss"
+  },
+  {
+    "id": "detik-berita",
+    "sourceName": "Detik",
+    "topicSlug": "nasional",
+    "url": "https://news.detik.com/berita/rss"
+  },
+  {
+    "id": "detik-finance",
+    "sourceName": "Detik",
+    "topicSlug": "ekonomi",
+    "url": "https://finance.detik.com/rss"
+  },
+  {
+    "id": "detik-inet",
+    "sourceName": "Detik",
+    "topicSlug": "teknologi",
+    "url": "https://inet.detik.com/rss"
+  },
+  {
+    "id": "detik-internasional",
+    "sourceName": "Detik",
+    "topicSlug": "internasional",
+    "url": "https://news.detik.com/internasional/rss"
+  },
+  {
+    "id": "detik-sport",
+    "sourceName": "Detik",
+    "topicSlug": "olahraga",
+    "url": "https://sport.detik.com/rss"
+  },
+  {
+    "id": "detik-hot",
+    "sourceName": "Detik",
+    "topicSlug": "hiburan",
+    "url": "https://hot.detik.com/rss"
+  },
+  {
+    "id": "detik-health",
+    "sourceName": "Detik",
+    "topicSlug": "gaya-hidup",
+    "url": "https://health.detik.com/rss"
+  },
+  {
+    "id": "detik-food",
+    "sourceName": "Detik",
+    "topicSlug": "gaya-hidup",
+    "url": "https://food.detik.com/rss"
+  },
+  {
+    "id": "detik-oto",
+    "sourceName": "Detik",
+    "topicSlug": "otomotif",
+    "url": "https://oto.detik.com/rss"
+  },
+  {
+    "id": "antara-top-news",
+    "sourceName": "ANTARA",
+    "topicSlug": null,
+    "url": "https://www.antaranews.com/rss/top-news.xml"
+  },
+  {
+    "id": "antara-terkini",
+    "sourceName": "ANTARA",
+    "topicSlug": null,
+    "url": "https://www.antaranews.com/rss/terkini.xml"
+  },
+  {
+    "id": "antara-politik",
+    "sourceName": "ANTARA",
+    "topicSlug": "nasional",
+    "url": "https://www.antaranews.com/rss/politik.xml"
+  },
+  {
+    "id": "antara-ekonomi-finansial",
+    "sourceName": "ANTARA",
+    "topicSlug": "ekonomi",
+    "url": "https://www.antaranews.com/rss/ekonomi-finansial.xml"
+  },
+  {
+    "id": "antara-hiburan",
+    "sourceName": "ANTARA",
+    "topicSlug": "hiburan",
+    "url": "https://www.antaranews.com/rss/hiburan.xml"
+  },
+  {
+    "id": "antara-lifestyle",
+    "sourceName": "ANTARA",
+    "topicSlug": "gaya-hidup",
+    "url": "https://www.antaranews.com/rss/lifestyle.xml"
+  },
+  {
+    "id": "antara-otomotif",
+    "sourceName": "ANTARA",
+    "topicSlug": "otomotif",
+    "url": "https://www.antaranews.com/rss/otomotif.xml"
+  }
+]
