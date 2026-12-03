@@ -35,3 +35,11 @@ _Avoid_: Prompt, reply, bubble
 **DailyQuota**:
 The per-**User** daily allowance of AI agent questions, configured externally and reset at 00:00 WIB.
 _Avoid_: Rate limit (for business-tier allowance), credit
+
+**Bookmark**:
+A **Story** that a **User** saved to revisit later. It is removed together with its **Story**.
+_Avoid_: Favorite, saved item, pin
+
+**ReadingHistory**:
+The record of which **Story** items a **User** opened while signed in, keeping one entry per **Story** with its first and most recent read times.
+_Avoid_: Log, recently viewed, activity

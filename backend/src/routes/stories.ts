@@ -1,10 +1,13 @@
 import { Router, type RequestHandler } from "express";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
+import type { Logger } from "../lib/logger.js";
 
 export interface StoriesRouterDeps {
   prisma: PrismaClient;
   optionalAuth: RequestHandler;
+  now: () => Date;
+  logger: Logger;
 }
 
 const STORY_DETAIL_SELECT = {
@@ -30,6 +33,30 @@ const STORY_DETAIL_SELECT = {
   },
 } satisfies Prisma.StorySelect;
 
+/**
+ * Upserts the User's ReadingHistory row for a Story. Never throws: a failure
+ * here must not break reading the Story itself.
+ */
+async function recordReadingHistory(
+  deps: Pick<StoriesRouterDeps, "prisma" | "now" | "logger">,
+  userId: string,
+  storyId: string,
+): Promise<void> {
+  const readAt = deps.now();
+  try {
+    await deps.prisma.readingHistory.upsert({
+      where: { userId_storyId: { userId, storyId } },
+      create: { userId, storyId, firstReadAt: readAt, lastReadAt: readAt },
+      update: { lastReadAt: readAt },
+    });
+  } catch (err: unknown) {
+    deps.logger.error("Failed to record ReadingHistory", {
+      storyId,
+      errorName: err instanceof Error ? err.name : "UnknownError",
+    });
+  }
+}
+
 export function createStoriesRouter(deps: StoriesRouterDeps): Router {
   const router = Router();
 
@@ -46,6 +73,19 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
 
     if (!story) {
       throw new AppError(404, "NOT_FOUND", "Story not found");
+    }
+
+    let isBookmarked = false;
+    const userId = req.authUser?.id;
+    if (userId) {
+      const [bookmark] = await Promise.all([
+        deps.prisma.bookmark.findUnique({
+          where: { userId_storyId: { userId, storyId: story.id } },
+          select: { storyId: true },
+        }),
+        recordReadingHistory(deps, userId, story.id),
+      ]);
+      isBookmarked = bookmark !== null;
     }
 
     res.status(200).json(
@@ -66,7 +106,7 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
           isExcerptOnly: article.isExcerptOnly,
           publishedAt: article.publishedAt,
         })),
-        isBookmarked: false,
+        isBookmarked,
         updatedAt: story.updatedAt,
       }),
     );

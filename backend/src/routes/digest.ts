@@ -3,22 +3,25 @@ import { z } from "zod";
 import { CANONICAL_TOPIC_SLUGS } from "../db/seedTopics.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
+import {
+  DEFAULT_PAGE,
+  DEFAULT_PAGE_LIMIT,
+  findBookmarkedStoryIds,
+  MAX_PAGE_LIMIT,
+  positiveIntStringSchema,
+  STORY_CARD_SELECT,
+  toStoryCard,
+} from "../lib/storyCard.js";
 import { getWibDateString, isValidCalendarDate } from "../lib/wib.js";
 
-export const DEFAULT_DIGEST_PAGE = 1;
-export const DEFAULT_DIGEST_LIMIT = 20;
-export const MAX_DIGEST_LIMIT = 30;
+export const DEFAULT_DIGEST_PAGE = DEFAULT_PAGE;
+export const DEFAULT_DIGEST_LIMIT = DEFAULT_PAGE_LIMIT;
+export const MAX_DIGEST_LIMIT = MAX_PAGE_LIMIT;
 
 export interface DigestRouterDeps {
   prisma: PrismaClient;
   now: () => Date;
 }
-
-const positiveIntStringSchema = z
-  .string()
-  .regex(/^[1-9]\d*$/, "Must be a positive integer")
-  .transform((val) => Number(val))
-  .refine((val) => Number.isSafeInteger(val), "Integer out of range");
 
 const digestQuerySchema = z.object({
   date: z
@@ -32,19 +35,6 @@ const digestQuerySchema = z.object({
   page: positiveIntStringSchema.optional(),
   limit: positiveIntStringSchema.optional(),
 });
-
-const STORY_DIGEST_SELECT = {
-  id: true,
-  title: true,
-  summary: true,
-  sourceCount: true,
-  updatedAt: true,
-  topic: { select: { id: true, slug: true, name: true } },
-  sourceArticles: {
-    select: { sourceName: true },
-    orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
-  },
-} satisfies Prisma.StorySelect;
 
 function buildEmptyDigestPayload(
   digestDate: string | null,
@@ -175,7 +165,7 @@ export function createDigestRouter(deps: DigestRouterDeps): Router {
             orderBy: storyOrderBy,
             skip: multiSkip,
             take: multiTake,
-            select: STORY_DIGEST_SELECT,
+            select: STORY_CARD_SELECT,
           })
         : Promise.resolve([]),
       singleTake > 0
@@ -184,24 +174,20 @@ export function createDigestRouter(deps: DigestRouterDeps): Router {
             orderBy: storyOrderBy,
             skip: singleSkip,
             take: singleTake,
-            select: STORY_DIGEST_SELECT,
+            select: STORY_CARD_SELECT,
           })
         : Promise.resolve([]),
     ]);
 
-    const items = [...multiStories, ...singleStories].map((story) => ({
-      id: story.id,
-      digestDate: digest.digestDate,
-      title: story.title,
-      summary: story.summary,
-      topic: story.topic,
-      sourceCount: story.sourceCount,
-      sourceNames: Array.from(
-        new Set(story.sourceArticles.map((a) => a.sourceName)),
-      ).sort(),
-      isBookmarked: false,
-      updatedAt: story.updatedAt,
-    }));
+    const stories = [...multiStories, ...singleStories];
+    const bookmarkedIds = await findBookmarkedStoryIds(
+      deps.prisma,
+      req.authUser?.id,
+      stories.map((story) => story.id),
+    );
+    const items = stories.map((story) =>
+      toStoryCard(story, bookmarkedIds.has(story.id)),
+    );
 
     res.status(200).json(
       ok({

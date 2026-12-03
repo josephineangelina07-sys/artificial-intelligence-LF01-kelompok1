@@ -10,6 +10,7 @@ import {
   type RawRssItem,
 } from "../src/lib/ingest/adapters.js";
 import type { FeedConfig } from "../src/lib/ingest/feeds.js";
+import type { StorySynthesizer } from "../src/lib/ingest/groq.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
@@ -20,6 +21,18 @@ if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
     `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
   );
 }
+
+// These tests cover collection only. Inject a synthesizer that always fails so
+// the app never falls back to the real Groq client (which would make network
+// calls whenever GROQ_API_KEY is set in .env.test) and storyCount stays 0.
+const unavailableSynthesizer: StorySynthesizer = {
+  async classifyTopics() {
+    throw new Error("Synthesis disabled in collection tests");
+  },
+  async synthesizeTopic() {
+    throw new Error("Synthesis disabled in collection tests");
+  },
+};
 
 const silentLogger: Logger = {
   info: () => {},
@@ -57,6 +70,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
   describe("Slice 1: X-Ingest-Secret guard", () => {
     it("returns 403 FORBIDDEN when secret is missing, mismatched, different-length, or unset on server, and 200 when valid", async () => {
       const appWithSecret = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "super-secret-ingest-key",
@@ -99,6 +113,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       expect(mismatchRes.body.error.code).toBe("FORBIDDEN");
 
       const appWithoutSecret = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "",
@@ -142,6 +157,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       const requestedUrls: string[] = [];
 
       const app = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "secret-123",
@@ -241,6 +257,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       const sleepDelays: number[] = [];
 
       const app = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "secret-123",
@@ -363,6 +380,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
     it("rejects non-HTTPS or disallowed feed URLs without retrying", async () => {
       let fetchCount = 0;
       const app = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "secret-123",
@@ -429,6 +447,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       ];
 
       const app = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "secret-123",
@@ -492,6 +511,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       await seedCanonicalTopics(prisma);
 
       const totalOutageApp = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "secret-123",
@@ -550,6 +570,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       ];
 
       const app = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "secret-123",
@@ -641,6 +662,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       });
 
       const app = createApp({
+        storySynthesizer: unavailableSynthesizer,
         prisma,
         logger: silentLogger,
         ingestSecret: "secret-123",

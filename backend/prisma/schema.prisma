@@ -18,14 +18,16 @@ model Topic {
 }
 
 model User {
-  id          String       @id @db.Uuid
-  email       String       @unique
-  displayName String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  userTopics  UserTopic[]
-  dailyQuotas DailyQuota[]
-  chatThreads ChatThread[]
+  id             String           @id @db.Uuid
+  email          String           @unique
+  displayName    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  userTopics     UserTopic[]
+  dailyQuotas    DailyQuota[]
+  chatThreads    ChatThread[]
+  bookmarks      Bookmark[]
+  readingHistory ReadingHistory[]
 }
 
 model UserTopic {
@@ -60,20 +62,22 @@ model Digest {
 }
 
 model Story {
-  id                    String          @id @default(uuid())
+  id                    String           @id @default(uuid())
   digestId              String
   topicId               String
   title                 String
   summary               String
   keyPoints             Json
   perspectiveComparison Json
-  sourceCount           Int             @default(1)
-  createdAt             DateTime        @default(now())
-  updatedAt             DateTime        @updatedAt
-  digest                Digest          @relation(fields: [digestId], references: [id], onDelete: Cascade)
-  topic                 Topic           @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  sourceCount           Int              @default(1)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  digest                Digest           @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  topic                 Topic            @relation(fields: [topicId], references: [id], onDelete: Restrict)
   sourceArticles        SourceArticle[]
   chatThreads           ChatThread[]
+  bookmarks             Bookmark[]
+  readingHistory        ReadingHistory[]
 
   @@index([digestId, topicId])
   @@index([digestId, sourceCount, updatedAt])
@@ -127,4 +131,32 @@ model ChatMessage {
   thread    ChatThread      @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
   @@index([threadId, createdAt, sequence])
+}
+
+// A Story a User saved. Deleted with its Story (e.g. on a force ingest rebuild),
+// matching ChatThread.
+model Bookmark {
+  userId    String   @db.Uuid
+  storyId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storyId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([storyId])
+}
+
+// One row per User/Story: reopening a Story bumps lastReadAt.
+model ReadingHistory {
+  userId      String   @db.Uuid
+  storyId     String
+  firstReadAt DateTime @default(now())
+  lastReadAt  DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story       Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storyId])
+  @@index([userId, lastReadAt(sort: Desc)])
+  @@index([storyId])
 }

@@ -33,9 +33,11 @@ import {
   createErrorHandler,
   notFoundHandler,
 } from "./middleware/errorHandler.js";
+import { createBookmarksRouter } from "./routes/bookmarks.js";
 import { createStoryChatRouter } from "./routes/chat.js";
 import { createDigestRouter } from "./routes/digest.js";
 import { createInternalRouter } from "./routes/internal.js";
+import { createHistoryRouter } from "./routes/history.js";
 import { createStoriesRouter } from "./routes/stories.js";
 import { createUsersRouter } from "./routes/users.js";
 
@@ -101,6 +103,8 @@ export function createApp(deps: AppDeps): Express {
   app.use("/api/v1/topics", publicRateLimiter);
   app.use("/api/v1/digest", publicRateLimiter);
   app.use("/api/v1/stories", publicRateLimiter);
+  app.use("/api/v1/bookmarks", publicRateLimiter);
+  app.use("/api/v1/history", publicRateLimiter);
   app.use("/api/v1/internal", ingestRateLimiter);
 
   app.get("/api/v1/topics", async (_req, res) => {
@@ -132,6 +136,8 @@ export function createApp(deps: AppDeps): Express {
     createStoriesRouter({
       prisma: deps.prisma,
       optionalAuth,
+      now,
+      logger,
     }),
   );
 
@@ -145,6 +151,18 @@ export function createApp(deps: AppDeps): Express {
       storyChatAgent: deps.storyChatAgent ?? createDefaultStoryChatAgent(),
       logger,
     }),
+  );
+
+  app.use(
+    "/api/v1/bookmarks",
+    requireAuth,
+    createBookmarksRouter({ prisma: deps.prisma }),
+  );
+
+  app.use(
+    "/api/v1/history",
+    requireAuth,
+    createHistoryRouter({ prisma: deps.prisma }),
   );
 
   app.use(

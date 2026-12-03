@@ -96,7 +96,7 @@ NewsBit pre-generates and incrementally refreshes a daily **Digest** in PostgreS
 - Custom `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` endpoints (replaced by Supabase Auth per ADR-0001).
 - Guest (unauthenticated) AI agent chat.
 - On-demand custom **Topic** creation and query endpoints (data model keeps `Topic.isCustom` ready for future waves).
-- All 10 Tambahan endpoints: `PATCH /chat/messages/:id/pin`, `POST /stories/:id/share`, `GET /share/stories/:slug`, `POST/GET /fact-checks`, `GET/POST/DELETE /bookmarks`, `GET /history`, plus `ReadingHistory` persistence.
+- All 10 Tambahan endpoints: `PATCH /chat/messages/:id/pin`, `POST /stories/:id/share`, `GET /share/stories/:slug`, `POST/GET /fact-checks`, `GET/POST/DELETE /bookmarks`, `GET /history`, plus `ReadingHistory` persistence. (Bookmarks, history and real `isBookmarked` have since moved into ticket 09.)
 - Kompas.com scraping or ingestion.
 - Backup news APIs (Currents API, GDELT DOC 2.0, Google News RSS) and backup LLM providers (Groq, OpenRouter).
 - Pro subscription billing, payments, and frontend React/Vite implementation.
