@@ -6,6 +6,7 @@ import {
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { Logger } from "../logger.js";
 import {
+  formatErrorReason,
   mapWithConcurrency,
   withTimeout,
   type IngestConfig,
@@ -92,10 +93,6 @@ function toSynthesisInput(
         : null,
     publishedAt: article.publishedAt,
   };
-}
-
-function formatErrorReason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 async function classifyGeneralArticles(
@@ -229,24 +226,19 @@ async function processTopicChunk(
   );
   const allowedIds = new Set(chunk.map((a) => a.id));
 
-  let raw: string;
+  let validation: ReturnType<typeof validateSynthesisStories>;
   try {
-    raw = await withTimeout(
+    const raw = await withTimeout(
       (signal) =>
         deps.storySynthesizer.synthesizeTopic(topicSlug, inputs, { signal }),
       options.geminiTimeoutMs,
       `Gemini synthesizeTopic (${topicSlug})`,
     );
+    validation = validateSynthesisStories(raw, allowedIds);
   } catch (err: unknown) {
-    deps.logger.error("Topic synthesis failed", {
-      topicSlug,
-      reason: formatErrorReason(err),
-      articleCount: chunk.length,
-    });
-    return 0;
+    validation = { ok: false, reason: formatErrorReason(err) };
   }
 
-  const validation = validateSynthesisStories(raw, allowedIds);
   if (!validation.ok) {
     deps.logger.error("Topic synthesis failed", {
       topicSlug,

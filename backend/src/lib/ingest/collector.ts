@@ -101,7 +101,7 @@ function defaultSleep(ms: number): Promise<void> {
   });
 }
 
-function formatErrorReason(err: unknown): string {
+export function formatErrorReason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 

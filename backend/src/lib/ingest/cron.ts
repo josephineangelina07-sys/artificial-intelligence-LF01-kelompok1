@@ -1,4 +1,5 @@
 import type { Logger } from "../logger.js";
+import { formatErrorReason } from "./collector.js";
 
 // 07:00, 12:00, and 18:00 WIB (UTC+7, no DST)
 export const INGEST_UTC_HOURS = [0, 5, 11] as const;
@@ -95,7 +96,7 @@ export function startInProcessIngestScheduler(
       await options.runIngest();
     } catch (err: unknown) {
       options.logger.error("In-process scheduled ingest run failed", {
-        error: err instanceof Error ? err.message : String(err),
+        error: formatErrorReason(err),
       });
     } finally {
       isRunning = false;
