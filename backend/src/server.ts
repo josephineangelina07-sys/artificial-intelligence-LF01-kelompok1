@@ -3,6 +3,10 @@ import { createApp, DEFAULT_CORS_ORIGIN } from "./app.js";
 import { createPrismaClient } from "./db/prisma.js";
 import { createSupabaseAuthVerifier } from "./lib/auth.js";
 import {
+  createGeminiStoryChatAgent,
+  type StoryChatAgent,
+} from "./lib/chat/gemini.js";
+import {
   createDefaultRssFetcher,
   createReadabilityArticleExtractor,
 } from "./lib/ingest/adapters.js";
@@ -79,12 +83,14 @@ try {
 const geminiApiKey = process.env["GEMINI_API_KEY"]?.trim();
 const geminiModel = process.env["GEMINI_MODEL"]?.trim() || DEFAULT_GEMINI_MODEL;
 let storySynthesizer: StorySynthesizer | undefined;
+let storyChatAgent: StoryChatAgent | undefined;
 if (!geminiApiKey) {
   logger.warn(
-    "GEMINI_API_KEY is not set; Story synthesis will fail until configured",
+    "GEMINI_API_KEY is not set; Story synthesis and chat will fail until configured",
   );
 } else {
   storySynthesizer = createGeminiStorySynthesizer(geminiApiKey, geminiModel);
+  storyChatAgent = createGeminiStoryChatAgent(geminiApiKey, geminiModel);
 }
 
 const feedRegistry = loadFeedRegistry();
@@ -104,6 +110,7 @@ const app = createApp({
   rssFetcher,
   articleExtractor,
   storySynthesizer,
+  storyChatAgent,
 });
 
 let ingestScheduler: InProcessIngestScheduler | null = null;

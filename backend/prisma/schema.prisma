@@ -25,6 +25,7 @@ model User {
   updatedAt   DateTime     @updatedAt
   userTopics  UserTopic[]
   dailyQuotas DailyQuota[]
+  chatThreads ChatThread[]
 }
 
 model UserTopic {
@@ -72,6 +73,7 @@ model Story {
   digest                Digest          @relation(fields: [digestId], references: [id], onDelete: Cascade)
   topic                 Topic           @relation(fields: [topicId], references: [id], onDelete: Restrict)
   sourceArticles        SourceArticle[]
+  chatThreads           ChatThread[]
 
   @@index([digestId, topicId])
   @@index([digestId, sourceCount, updatedAt])
@@ -93,4 +95,36 @@ model SourceArticle {
 
   @@index([digestId])
   @@index([storyId])
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
+model ChatThread {
+  id        String        @id @default(uuid())
+  userId    String        @db.Uuid
+  storyId   String
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story         @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+
+  @@unique([userId, storyId])
+  @@index([storyId])
+}
+
+model ChatMessage {
+  id        String          @id @default(uuid())
+  threadId  String
+  role      ChatMessageRole
+  content   String          @db.Text
+  citations Json?
+  sequence  Int             @default(autoincrement())
+  createdAt DateTime        @default(now())
+  thread    ChatThread      @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt, sequence])
 }

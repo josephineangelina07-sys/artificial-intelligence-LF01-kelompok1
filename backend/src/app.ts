@@ -5,6 +5,10 @@ import {
   createDefaultAuthVerifier,
   type AuthVerifier,
 } from "./lib/auth.js";
+import {
+  createDefaultStoryChatAgent,
+  type StoryChatAgent,
+} from "./lib/chat/gemini.js";
 import { ok } from "./lib/envelope.js";
 import {
   createDefaultRssFetcher,
@@ -25,6 +29,7 @@ import {
   createErrorHandler,
   notFoundHandler,
 } from "./middleware/errorHandler.js";
+import { createStoryChatRouter } from "./routes/chat.js";
 import { createDigestRouter } from "./routes/digest.js";
 import { createInternalRouter } from "./routes/internal.js";
 import { createStoriesRouter } from "./routes/stories.js";
@@ -44,6 +49,7 @@ export interface AppDeps {
   rssFetcher?: RssFetcher;
   articleExtractor?: ArticleExtractor;
   storySynthesizer?: StorySynthesizer;
+  storyChatAgent?: StoryChatAgent;
   ingestConfig?: IngestConfig;
 }
 
@@ -101,9 +107,21 @@ export function createApp(deps: AppDeps): Express {
 
   app.use(
     "/api/v1/stories",
-    optionalAuth,
     createStoriesRouter({
       prisma: deps.prisma,
+      optionalAuth,
+    }),
+  );
+
+  app.use(
+    "/api/v1/stories",
+    createStoryChatRouter({
+      prisma: deps.prisma,
+      requireAuth,
+      dailyQuotaLimit,
+      now,
+      storyChatAgent: deps.storyChatAgent ?? createDefaultStoryChatAgent(),
+      logger,
     }),
   );
 

@@ -1,3 +1,4 @@
+import type { PrismaClient } from "../generated/prisma/client.js";
 import {
   getNextWibMidnightIso,
   getWibDateString,
@@ -39,4 +40,24 @@ export function buildQuotaStatus(
     remaining: Math.max(0, limit - used),
     resetsAt: getNextWibMidnightIso(now),
   };
+}
+
+export async function getUserQuotaStatus(
+  prisma: PrismaClient,
+  userId: string,
+  dailyQuotaLimit: number,
+  now: Date,
+): Promise<QuotaStatus> {
+  const dateWib = getWibDateString(now);
+  const dailyQuota = await prisma.dailyQuota.findUnique({
+    where: {
+      userId_dateWib: {
+        userId,
+        dateWib,
+      },
+    },
+    select: { usedCount: true },
+  });
+
+  return buildQuotaStatus(dailyQuota?.usedCount ?? 0, dailyQuotaLimit, now);
 }

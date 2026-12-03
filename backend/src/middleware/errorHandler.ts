@@ -16,7 +16,12 @@ export const notFoundHandler: RequestHandler = (_req, res) => {
 };
 
 export function createErrorHandler(logger: Logger): ErrorRequestHandler {
-  return (err, req, res, _next) => {
+  return (err, req, res, next) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+
     if (err instanceof AppError) {
       res.status(err.statusCode).json(fail(err.code, err.message, err.details));
       return;

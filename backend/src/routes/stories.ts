@@ -1,9 +1,10 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
 
 export interface StoriesRouterDeps {
   prisma: PrismaClient;
+  optionalAuth: RequestHandler;
 }
 
 const STORY_DETAIL_SELECT = {
@@ -32,7 +33,7 @@ const STORY_DETAIL_SELECT = {
 export function createStoriesRouter(deps: StoriesRouterDeps): Router {
   const router = Router();
 
-  router.get("/:id", async (req, res) => {
+  router.get("/:id", deps.optionalAuth, async (req, res) => {
     const id = req.params["id"];
     if (typeof id !== "string" || id.trim() === "") {
       throw new AppError(404, "NOT_FOUND", "Story not found");

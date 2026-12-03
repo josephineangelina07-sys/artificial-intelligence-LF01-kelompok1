@@ -1,0 +1,359 @@
+import { randomUUID } from "node:crypto";
+import { Router, type RequestHandler, type Response } from "express";
+import { z } from "zod";
+import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import {
+  capSourceArticlesForContext,
+  CHAT_SYSTEM_INSTRUCTION,
+  MAX_CHAT_HISTORY_MESSAGES,
+  normalizeCitations,
+  type ChatCitation,
+  type ChatStoryContext,
+  type StoryChatAgent,
+} from "../lib/chat/gemini.js";
+import { AppError, ok } from "../lib/envelope.js";
+import type { Logger } from "../lib/logger.js";
+import { getUserQuotaStatus } from "../lib/quota.js";
+
+export interface StoryChatRouterDeps {
+  prisma: PrismaClient;
+  requireAuth: RequestHandler;
+  dailyQuotaLimit: number;
+  now: () => Date;
+  storyChatAgent: StoryChatAgent;
+  logger: Logger;
+}
+
+const createChatMessageSchema = z.object({
+  content: z.string().trim().min(1).max(2000),
+});
+
+const STORY_CHAT_CONTEXT_SELECT = {
+  id: true,
+  title: true,
+  summary: true,
+  keyPoints: true,
+  perspectiveComparison: true,
+  digest: { select: { digestDate: true } },
+  topic: { select: { slug: true, name: true } },
+  sourceArticles: {
+    select: {
+      id: true,
+      sourceName: true,
+      title: true,
+      canonicalUrl: true,
+      extractedText: true,
+      isExcerptOnly: true,
+      publishedAt: true,
+    },
+    orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
+  },
+} satisfies Prisma.StorySelect;
+
+type StoryWithChatContext = Prisma.StoryGetPayload<{
+  select: typeof STORY_CHAT_CONTEXT_SELECT;
+}>;
+
+function isPrismaUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code: unknown }).code === "P2002"
+  );
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+function asPerspectiveComparison(
+  value: unknown,
+): Array<{ sourceName: string; angle: string }> {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const items: Array<{ sourceName: string; angle: string }> = [];
+  for (const entry of value) {
+    if (
+      typeof entry === "object" &&
+      entry !== null &&
+      "sourceName" in entry &&
+      "angle" in entry &&
+      typeof entry.sourceName === "string" &&
+      typeof entry.angle === "string"
+    ) {
+      items.push({ sourceName: entry.sourceName, angle: entry.angle });
+    }
+  }
+  return items;
+}
+
+function buildChatStoryContext(story: StoryWithChatContext): ChatStoryContext {
+  const cappedArticles = capSourceArticlesForContext(
+    story.sourceArticles.map((article) => ({
+      id: article.id,
+      sourceName: article.sourceName,
+      title: article.title,
+      url: article.canonicalUrl,
+      extractedText: article.extractedText,
+      isExcerptOnly: article.isExcerptOnly,
+      publishedAt: article.publishedAt,
+    })),
+  );
+
+  return {
+    id: story.id,
+    digestDate: story.digest.digestDate,
+    topicSlug: story.topic.slug,
+    topicName: story.topic.name,
+    title: story.title,
+    summary: story.summary,
+    keyPoints: asStringArray(story.keyPoints),
+    perspectiveComparison: asPerspectiveComparison(story.perspectiveComparison),
+    sourceArticles: cappedArticles,
+  };
+}
+
+async function findOrCreateChatThread(
+  prisma: PrismaClient,
+  userId: string,
+  storyId: string,
+): Promise<{ id: string }> {
+  try {
+    return await prisma.chatThread.upsert({
+      where: { userId_storyId: { userId, storyId } },
+      create: { userId, storyId },
+      update: {},
+      select: { id: true },
+    });
+  } catch (err: unknown) {
+    if (!isPrismaUniqueViolation(err)) {
+      throw err;
+    }
+    return prisma.chatThread.findUniqueOrThrow({
+      where: { userId_storyId: { userId, storyId } },
+      select: { id: true },
+    });
+  }
+}
+
+function writeSseEvent(res: Response, event: string, data: unknown): void {
+  if (res.writableEnded || res.destroyed) {
+    return;
+  }
+  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
+  const router = Router();
+
+  router.get("/:id/chat", deps.requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const storyId = req.params["id"];
+    if (typeof storyId !== "string" || storyId.trim() === "") {
+      throw new AppError(404, "NOT_FOUND", "Story not found");
+    }
+
+    const story = await deps.prisma.story.findUnique({
+      where: { id: storyId },
+      select: { id: true },
+    });
+    if (!story) {
+      throw new AppError(404, "NOT_FOUND", "Story not found");
+    }
+
+    const [thread, quota] = await Promise.all([
+      deps.prisma.chatThread.findUnique({
+        where: { userId_storyId: { userId: authUser.id, storyId: story.id } },
+        select: {
+          id: true,
+          messages: {
+            orderBy: [{ createdAt: "asc" }, { sequence: "asc" }],
+            select: {
+              id: true,
+              role: true,
+              content: true,
+              citations: true,
+              createdAt: true,
+            },
+          },
+        },
+      }),
+      getUserQuotaStatus(
+        deps.prisma,
+        authUser.id,
+        deps.dailyQuotaLimit,
+        deps.now(),
+      ),
+    ]);
+
+    res.status(200).json(
+      ok({
+        threadId: thread?.id ?? null,
+        messages: (thread?.messages ?? []).map((message) => ({
+          id: message.id,
+          role: message.role,
+          content: message.content,
+          citations: message.citations ?? null,
+          isPinned: false,
+          createdAt: message.createdAt,
+        })),
+        quota,
+      }),
+    );
+  });
+
+  router.post("/:id/chat/messages", deps.requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const parsed = createChatMessageSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid chat message",
+        z.flattenError(parsed.error),
+      );
+    }
+
+    const storyId = req.params["id"];
+    if (typeof storyId !== "string" || storyId.trim() === "") {
+      throw new AppError(404, "NOT_FOUND", "Story not found");
+    }
+
+    const story = await deps.prisma.story.findUnique({
+      where: { id: storyId },
+      select: STORY_CHAT_CONTEXT_SELECT,
+    });
+    if (!story) {
+      throw new AppError(404, "NOT_FOUND", "Story not found");
+    }
+
+    const thread = await findOrCreateChatThread(
+      deps.prisma,
+      authUser.id,
+      story.id,
+    );
+
+    const recentMessagesDesc = await deps.prisma.chatMessage.findMany({
+      where: { threadId: thread.id },
+      orderBy: [{ createdAt: "desc" }, { sequence: "desc" }],
+      take: MAX_CHAT_HISTORY_MESSAGES,
+      select: { role: true, content: true },
+    });
+    const history = recentMessagesDesc.reverse();
+
+    const userMessage = await deps.prisma.chatMessage.create({
+      data: {
+        threadId: thread.id,
+        role: "USER",
+        content: parsed.data.content,
+      },
+      select: { id: true },
+    });
+
+    const assistantMessageId = randomUUID();
+
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+
+    const abortController = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+
+    writeSseEvent(res, "message_start", {
+      userMessageId: userMessage.id,
+      assistantMessageId,
+    });
+
+    try {
+      let fullText = "";
+      const rawCitations: ChatCitation[] = [];
+
+      const stream = deps.storyChatAgent.streamReply({
+        story: buildChatStoryContext(story),
+        history,
+        userMessage: parsed.data.content,
+        systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+        enableGoogleSearchGrounding: true,
+        signal: abortController.signal,
+      });
+
+      for await (const chunk of stream) {
+        if (chunk.type === "delta" && chunk.text.length > 0) {
+          fullText += chunk.text;
+          writeSseEvent(res, "delta", { text: chunk.text });
+        } else if (chunk.type === "citations") {
+          rawCitations.push(...chunk.citations);
+        }
+      }
+
+      if (fullText.trim().length === 0) {
+        throw new Error("Empty AI response");
+      }
+
+      const citations = normalizeCitations(rawCitations);
+      writeSseEvent(res, "sources", { citations });
+
+      const assistantMessage = await deps.prisma.$transaction(async (tx) => {
+        const created = await tx.chatMessage.create({
+          data: {
+            id: assistantMessageId,
+            threadId: thread.id,
+            role: "ASSISTANT",
+            content: fullText,
+            citations: citations as unknown as Prisma.InputJsonValue,
+          },
+          select: { id: true, createdAt: true },
+        });
+
+        await tx.chatThread.update({
+          where: { id: thread.id },
+          data: { updatedAt: new Date() },
+        });
+
+        return created;
+      });
+
+      const quota = await getUserQuotaStatus(
+        deps.prisma,
+        authUser.id,
+        deps.dailyQuotaLimit,
+        deps.now(),
+      );
+
+      writeSseEvent(res, "message_end", {
+        messageId: assistantMessage.id,
+        createdAt: assistantMessage.createdAt.toISOString(),
+        quota,
+      });
+      res.end();
+    } catch (err: unknown) {
+      deps.logger.error("Story chat stream failed", {
+        storyId: story.id,
+        threadId: thread.id,
+        errorName: err instanceof Error ? err.name : "UnknownError",
+      });
+
+      if (!res.writableEnded && !res.destroyed) {
+        writeSseEvent(res, "error", {
+          code: "AI_PROVIDER_ERROR",
+          message: "Failed to generate AI response",
+        });
+        res.end();
+      }
+    }
+  });
+
+  return router;
+}
