@@ -33,6 +33,10 @@ export interface IngestConfig {
   freshnessWindowMs?: number;
   minExtractedTextLength?: number;
   extractionConcurrency?: number;
+  geminiTimeoutMs?: number;
+  maxArticlesPerTopic?: number;
+  maxArticlePromptChars?: number;
+  synthesisConcurrency?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -43,6 +47,7 @@ export interface CollectDigestArticlesDeps {
   rssFetcher: RssFetcher;
   articleExtractor: ArticleExtractor;
   now: () => Date;
+  force?: boolean;
   config?: IngestConfig;
 }
 
@@ -132,7 +137,7 @@ function buildExcerptFallback(title: string, description: string): string {
   return combined.slice(0, MAX_EXTRACTED_TEXT_LENGTH);
 }
 
-async function withTimeout<T>(
+export async function withTimeout<T>(
   fn: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number,
   label: string,
@@ -195,7 +200,7 @@ async function fetchFeedWithRetries(
   throw lastError;
 }
 
-async function mapWithConcurrency<T, R>(
+export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   concurrency: number,
   mapper: (item: T) => Promise<R>,
@@ -249,7 +254,7 @@ async function findOrCreateDigest(
 
   try {
     return await prisma.digest.create({
-      data: { digestDate },
+      data: { digestDate, createdAt: now, updatedAt: now },
       select: { id: true },
     });
   } catch (err: unknown) {
@@ -399,6 +404,7 @@ function summarizePublisherOutcomes(feedOutcomes: readonly FeedOutcome[]): {
 async function deduplicateCandidates(
   prisma: PrismaClient,
   feedOutcomes: readonly FeedOutcome[],
+  excludeDigestId?: string,
 ): Promise<CandidateArticle[]> {
   const dedupedByUrl = new Map<string, CandidateArticle>();
   for (const outcome of feedOutcomes) {
@@ -421,7 +427,12 @@ async function deduplicateCandidates(
   }
 
   const existingRows = await prisma.sourceArticle.findMany({
-    where: { canonicalUrl: { in: candidateUrls } },
+    where: excludeDigestId
+      ? {
+          canonicalUrl: { in: candidateUrls },
+          digestId: { not: excludeDigestId },
+        }
+      : { canonicalUrl: { in: candidateUrls } },
     select: { canonicalUrl: true },
   });
   const existingUrlSet = new Set(existingRows.map((row) => row.canonicalUrl));
@@ -498,15 +509,17 @@ async function extractArticleBodies(
 
 async function persistCollectedArticles(
   prisma: PrismaClient,
+  logger: Logger,
   digestDate: string,
   runNow: Date,
   extractedArticles: readonly ExtractedCandidate[],
+  options: {
+    force: boolean;
+    existingDigestId: string | null;
+    succeededSourcesCount: number;
+    failedSourcesCount: number;
+  },
 ): Promise<{ digestId: string | null; persistedArticles: PersistedIngestArticle[] }> {
-  if (extractedArticles.length === 0) {
-    return { digestId: null, persistedArticles: [] };
-  }
-
-  const digest = await findOrCreateDigest(prisma, digestDate, runNow);
   const topicByUrl = new Map(
     extractedArticles.map((item) => [
       item.candidate.canonicalUrl,
@@ -514,36 +527,86 @@ async function persistCollectedArticles(
     ]),
   );
 
-  const created = await prisma.sourceArticle.createManyAndReturn({
-    data: extractedArticles.map((item) => ({
-      digestId: digest.id,
-      sourceName: item.candidate.sourceName,
-      canonicalUrl: item.candidate.canonicalUrl,
-      title: item.candidate.title,
-      extractedText: item.extractedText,
-      isExcerptOnly: item.isExcerptOnly,
-      publishedAt: item.candidate.publishedAt,
-      fetchedAt: runNow,
-    })),
-    skipDuplicates: true,
-    select: {
-      id: true,
-      digestId: true,
-      sourceName: true,
-      canonicalUrl: true,
-      title: true,
-      extractedText: true,
-      isExcerptOnly: true,
-      publishedAt: true,
-    },
-  });
+  const insertArticles = async (
+    db: Pick<PrismaClient, "sourceArticle">,
+    digestId: string,
+  ): Promise<PersistedIngestArticle[]> => {
+    const created = await db.sourceArticle.createManyAndReturn({
+      data: extractedArticles.map((item) => ({
+        digestId,
+        sourceName: item.candidate.sourceName,
+        canonicalUrl: item.candidate.canonicalUrl,
+        title: item.candidate.title,
+        extractedText: item.extractedText,
+        isExcerptOnly: item.isExcerptOnly,
+        publishedAt: item.candidate.publishedAt,
+        fetchedAt: runNow,
+      })),
+      skipDuplicates: true,
+      select: {
+        id: true,
+        digestId: true,
+        sourceName: true,
+        canonicalUrl: true,
+        title: true,
+        extractedText: true,
+        isExcerptOnly: true,
+        publishedAt: true,
+      },
+    });
 
-  const persistedArticles = created.map((row) => ({
-    ...row,
-    sourceName: row.sourceName as PublisherName,
-    topicSlug: topicByUrl.get(row.canonicalUrl) ?? null,
-  }));
+    return created.map((row) => ({
+      ...row,
+      sourceName: row.sourceName as PublisherName,
+      topicSlug: topicByUrl.get(row.canonicalUrl) ?? null,
+    }));
+  };
 
+  if (options.force && options.existingDigestId) {
+    const isTotalOutage =
+      options.succeededSourcesCount === 0 && options.failedSourcesCount > 0;
+    if (isTotalOutage) {
+      logger.warn("Skipping force rebuild during total RSS outage", {
+        digestDate,
+        existingDigestId: options.existingDigestId,
+      });
+      return { digestId: options.existingDigestId, persistedArticles: [] };
+    }
+
+    const existingDigestId = options.existingDigestId;
+    return prisma.$transaction(async (tx) => {
+      await tx.story.deleteMany({ where: { digestId: existingDigestId } });
+      await tx.sourceArticle.deleteMany({
+        where: { digestId: existingDigestId },
+      });
+
+      if (extractedArticles.length === 0) {
+        await tx.digest.delete({ where: { id: existingDigestId } });
+        return { digestId: null, persistedArticles: [] };
+      }
+
+      await tx.digest.update({
+        where: { id: existingDigestId },
+        data: { updatedAt: runNow },
+      });
+      const persistedArticles = await insertArticles(tx, existingDigestId);
+      return { digestId: existingDigestId, persistedArticles };
+    });
+  }
+
+  if (extractedArticles.length === 0) {
+    if (options.existingDigestId && options.succeededSourcesCount > 0) {
+      await prisma.digest.update({
+        where: { id: options.existingDigestId },
+        data: { updatedAt: runNow },
+      });
+      return { digestId: options.existingDigestId, persistedArticles: [] };
+    }
+    return { digestId: null, persistedArticles: [] };
+  }
+
+  const digest = await findOrCreateDigest(prisma, digestDate, runNow);
+  const persistedArticles = await insertArticles(prisma, digest.id);
   return { digestId: digest.id, persistedArticles };
 }
 
@@ -553,6 +616,7 @@ export async function collectDigestArticles(
   const startedAt = Date.now();
   const runNow = deps.now();
   const digestDate = getWibDateString(runNow);
+  const force = deps.force ?? false;
 
   const retryOptions: FeedRetryOptions = {
     timeoutMs: deps.config?.feedTimeoutMs ?? DEFAULT_FEED_TIMEOUT_MS,
@@ -572,6 +636,11 @@ export async function collectDigestArticles(
 
   const cutoffMs = runNow.getTime() - freshnessWindowMs;
 
+  const existingDigest = await deps.prisma.digest.findUnique({
+    where: { digestDate },
+    select: { id: true },
+  });
+
   const feedOutcomes = await Promise.all(
     deps.feedRegistry.map((feed) =>
       collectSingleFeed(feed, deps.rssFetcher, deps.logger, cutoffMs, retryOptions),
@@ -581,7 +650,11 @@ export async function collectDigestArticles(
   const { succeededSources, failedSources } =
     summarizePublisherOutcomes(feedOutcomes);
 
-  const newCandidates = await deduplicateCandidates(deps.prisma, feedOutcomes);
+  const newCandidates = await deduplicateCandidates(
+    deps.prisma,
+    feedOutcomes,
+    force ? existingDigest?.id : undefined,
+  );
 
   const { items: extractedArticles, excerptOnlyCount } =
     await extractArticleBodies(
@@ -597,9 +670,16 @@ export async function collectDigestArticles(
 
   const { digestId, persistedArticles } = await persistCollectedArticles(
     deps.prisma,
+    deps.logger,
     digestDate,
     runNow,
     extractedArticles,
+    {
+      force,
+      existingDigestId: existingDigest?.id ?? null,
+      succeededSourcesCount: succeededSources.length,
+      failedSourcesCount: failedSources.length,
+    },
   );
 
   const durationMs = Date.now() - startedAt;

@@ -2,6 +2,23 @@ import "dotenv/config";
 import { createApp, DEFAULT_CORS_ORIGIN } from "./app.js";
 import { createPrismaClient } from "./db/prisma.js";
 import { createSupabaseAuthVerifier } from "./lib/auth.js";
+import {
+  createDefaultRssFetcher,
+  createReadabilityArticleExtractor,
+} from "./lib/ingest/adapters.js";
+import {
+  parseEnableInProcessCron,
+  startInProcessIngestScheduler,
+  type InProcessIngestScheduler,
+} from "./lib/ingest/cron.js";
+import { loadFeedRegistry } from "./lib/ingest/feeds.js";
+import {
+  createDefaultStorySynthesizer,
+  createGeminiStorySynthesizer,
+  DEFAULT_GEMINI_MODEL,
+  type StorySynthesizer,
+} from "./lib/ingest/gemini.js";
+import { runIngestPipeline } from "./lib/ingest/pipeline.js";
 import { createLogger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 
@@ -47,6 +64,33 @@ if (!ingestSecret) {
   );
 }
 
+let enableInProcessCron: boolean;
+try {
+  enableInProcessCron = parseEnableInProcessCron(
+    process.env["ENABLE_IN_PROCESS_CRON"],
+  );
+} catch (err: unknown) {
+  logger.error("Invalid ENABLE_IN_PROCESS_CRON environment variable", {
+    error: err instanceof Error ? err.message : String(err),
+  });
+  process.exit(1);
+}
+
+const geminiApiKey = process.env["GEMINI_API_KEY"]?.trim();
+const geminiModel = process.env["GEMINI_MODEL"]?.trim() || DEFAULT_GEMINI_MODEL;
+let storySynthesizer: StorySynthesizer | undefined;
+if (!geminiApiKey) {
+  logger.warn(
+    "GEMINI_API_KEY is not set; Story synthesis will fail until configured",
+  );
+} else {
+  storySynthesizer = createGeminiStorySynthesizer(geminiApiKey, geminiModel);
+}
+
+const feedRegistry = loadFeedRegistry();
+const rssFetcher = createDefaultRssFetcher();
+const articleExtractor = createReadabilityArticleExtractor();
+
 const prisma = createPrismaClient(databaseUrl);
 const authVerifier = createSupabaseAuthVerifier(supabaseUrl, supabaseAnonKey);
 const app = createApp({
@@ -56,7 +100,35 @@ const app = createApp({
   authVerifier,
   dailyQuotaLimit,
   ingestSecret,
+  feedRegistry,
+  rssFetcher,
+  articleExtractor,
+  storySynthesizer,
 });
+
+let ingestScheduler: InProcessIngestScheduler | null = null;
+if (enableInProcessCron) {
+  if (!storySynthesizer) {
+    logger.warn(
+      "ENABLE_IN_PROCESS_CRON is true without GEMINI_API_KEY; scheduled runs will collect articles without Stories",
+    );
+  }
+  const resolvedSynthesizer: StorySynthesizer =
+    storySynthesizer ?? createDefaultStorySynthesizer();
+  ingestScheduler = startInProcessIngestScheduler({
+    logger,
+    runIngest: () =>
+      runIngestPipeline({
+        prisma,
+        logger,
+        feedRegistry,
+        rssFetcher,
+        articleExtractor,
+        storySynthesizer: resolvedSynthesizer,
+        now: () => new Date(),
+      }),
+  });
+}
 
 const server = app.listen(port, () => {
   logger.info("NewsBit backend listening", { port, corsOrigin });
@@ -64,6 +136,7 @@ const server = app.listen(port, () => {
 
 async function shutdown(signal: string): Promise<void> {
   logger.info("Shutting down server", { signal });
+  ingestScheduler?.stop();
   server.close(async () => {
     try {
       await prisma.$disconnect();

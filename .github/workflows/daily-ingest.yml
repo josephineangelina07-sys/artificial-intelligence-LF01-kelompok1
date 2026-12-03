@@ -1,0 +1,41 @@
+name: Daily NewsBit Ingest
+
+on:
+  schedule:
+    # 07:00, 12:00, and 18:00 WIB (UTC+7)
+    - cron: "0 0,5,11 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force rebuild today's Digest from scratch"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  trigger-ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger POST /api/v1/internal/ingest
+        env:
+          INGEST_API_URL: ${{ secrets.INGEST_API_URL }}
+          INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
+          FORCE_REBUILD: ${{ inputs.force || false }}
+        run: |
+          if [ -z "${INGEST_API_URL}" ] || [ -z "${INGEST_SECRET}" ]; then
+            echo "Missing required secrets: INGEST_API_URL or INGEST_SECRET" >&2
+            exit 1
+          fi
+
+          if [ "${FORCE_REBUILD}" = "true" ]; then
+            FORCE_FLAG="true"
+          else
+            FORCE_FLAG="false"
+          fi
+
+          curl --fail-with-body --silent --show-error --max-time 300 \
+            -X POST "${INGEST_API_URL%/}/api/v1/internal/ingest" \
+            -H "Content-Type: application/json" \
+            -H "X-Ingest-Secret: ${INGEST_SECRET}" \
+            -d "{\"force\": ${FORCE_FLAG}}"

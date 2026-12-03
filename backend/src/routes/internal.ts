@@ -1,16 +1,16 @@
 import crypto from "node:crypto";
 import { Router } from "express";
+import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
 import type {
   ArticleExtractor,
   RssFetcher,
 } from "../lib/ingest/adapters.js";
-import {
-  collectDigestArticles,
-  type IngestConfig,
-} from "../lib/ingest/collector.js";
+import type { IngestConfig } from "../lib/ingest/collector.js";
 import type { FeedConfig } from "../lib/ingest/feeds.js";
+import type { StorySynthesizer } from "../lib/ingest/gemini.js";
+import { runIngestPipeline } from "../lib/ingest/pipeline.js";
 import type { Logger } from "../lib/logger.js";
 
 export interface InternalRouterDeps {
@@ -20,9 +20,14 @@ export interface InternalRouterDeps {
   feedRegistry: readonly FeedConfig[];
   rssFetcher: RssFetcher;
   articleExtractor: ArticleExtractor;
+  storySynthesizer: StorySynthesizer;
   now: () => Date;
   ingestConfig?: IngestConfig;
 }
+
+const ingestBodySchema = z.object({
+  force: z.boolean().optional().default(false),
+});
 
 export function verifyIngestSecret(
   provided: string | undefined,
@@ -55,13 +60,25 @@ export function createInternalRouter(deps: InternalRouterDeps): Router {
       );
     }
 
-    const result = await collectDigestArticles({
+    const parsedBody = ingestBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid ingest request body",
+        z.flattenError(parsedBody.error),
+      );
+    }
+
+    const result = await runIngestPipeline({
       prisma: deps.prisma,
       logger: deps.logger,
       feedRegistry: deps.feedRegistry,
       rssFetcher: deps.rssFetcher,
       articleExtractor: deps.articleExtractor,
+      storySynthesizer: deps.storySynthesizer,
       now: deps.now,
+      force: parsedBody.data.force,
       config: deps.ingestConfig,
     });
 

@@ -14,6 +14,10 @@ import {
 } from "./lib/ingest/adapters.js";
 import type { IngestConfig } from "./lib/ingest/collector.js";
 import { loadFeedRegistry, type FeedConfig } from "./lib/ingest/feeds.js";
+import {
+  createDefaultStorySynthesizer,
+  type StorySynthesizer,
+} from "./lib/ingest/gemini.js";
 import { createLogger, type Logger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
@@ -39,6 +43,7 @@ export interface AppDeps {
   feedRegistry?: readonly FeedConfig[];
   rssFetcher?: RssFetcher;
   articleExtractor?: ArticleExtractor;
+  storySynthesizer?: StorySynthesizer;
   ingestConfig?: IngestConfig;
 }
 
@@ -122,6 +127,8 @@ export function createApp(deps: AppDeps): Express {
       rssFetcher: deps.rssFetcher ?? createDefaultRssFetcher(),
       articleExtractor:
         deps.articleExtractor ?? createReadabilityArticleExtractor(),
+      storySynthesizer:
+        deps.storySynthesizer ?? createDefaultStorySynthesizer(),
       now,
       ingestConfig: deps.ingestConfig,
     }),
