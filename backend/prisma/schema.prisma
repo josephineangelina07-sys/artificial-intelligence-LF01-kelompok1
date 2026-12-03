@@ -1,0 +1,16 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Topic {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  name      String
+  isCustom  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
