@@ -141,6 +141,13 @@ async function findOrCreateChatThread(
   }
 }
 
+function parseStoryIdParam(rawId: unknown): string {
+  if (typeof rawId !== "string" || rawId.trim() === "") {
+    throw new AppError(404, "NOT_FOUND", "Story not found");
+  }
+  return rawId;
+}
+
 function writeSseEvent(res: Response, event: string, data: unknown): void {
   if (res.writableEnded || res.destroyed) {
     return;
@@ -153,10 +160,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
 
   router.get("/:id/chat", deps.requireAuth, async (req, res) => {
     const authUser = req.authUser!;
-    const storyId = req.params["id"];
-    if (typeof storyId !== "string" || storyId.trim() === "") {
-      throw new AppError(404, "NOT_FOUND", "Story not found");
-    }
+    const storyId = parseStoryIdParam(req.params["id"]);
 
     const story = await deps.prisma.story.findUnique({
       where: { id: storyId },
@@ -219,10 +223,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
       );
     }
 
-    const storyId = req.params["id"];
-    if (typeof storyId !== "string" || storyId.trim() === "") {
-      throw new AppError(404, "NOT_FOUND", "Story not found");
-    }
+    const storyId = parseStoryIdParam(req.params["id"]);
 
     const story = await deps.prisma.story.findUnique({
       where: { id: storyId },

@@ -96,17 +96,15 @@ export function normalizeCitations(
 
 export function capSourceArticlesForContext(
   articles: readonly ChatStorySourceContext[],
-  perArticleLimit: number = MAX_ARTICLE_CONTEXT_CHARS,
-  totalLimit: number = MAX_TOTAL_ARTICLES_CONTEXT_CHARS,
 ): ChatStorySourceContext[] {
-  let remainingBudget = Math.max(0, totalLimit);
+  let remainingBudget = MAX_TOTAL_ARTICLES_CONTEXT_CHARS;
 
   return articles.map((article) => {
     if (article.extractedText === null) {
       return { ...article };
     }
 
-    const allowedChars = Math.min(perArticleLimit, remainingBudget);
+    const allowedChars = Math.min(MAX_ARTICLE_CONTEXT_CHARS, remainingBudget);
     const cappedText = article.extractedText.slice(0, allowedChars);
     remainingBudget -= cappedText.length;
 
@@ -167,9 +165,7 @@ export function createGeminiStoryChatAgent(
         contents,
         config: {
           systemInstruction: buildGroundedSystemInstruction(input),
-          tools: input.enableGoogleSearchGrounding
-            ? [{ googleSearch: {} }]
-            : undefined,
+          tools: [{ googleSearch: {} }],
           abortSignal: input.signal,
         },
       });
