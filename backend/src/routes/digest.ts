@@ -46,6 +46,24 @@ const STORY_DIGEST_SELECT = {
   },
 } satisfies Prisma.StorySelect;
 
+function buildEmptyDigestPayload(
+  digestDate: string | null,
+  page: number,
+  limit: number,
+) {
+  return ok({
+    digestDate,
+    updatedAt: null,
+    items: [],
+    pagination: {
+      page,
+      limit,
+      total: 0,
+      totalPages: 0,
+    },
+  });
+}
+
 export function createDigestRouter(deps: DigestRouterDeps): Router {
   const router = Router();
 
@@ -82,19 +100,7 @@ export function createDigestRouter(deps: DigestRouterDeps): Router {
       });
 
       if (!digest) {
-        res.status(200).json(
-          ok({
-            digestDate: date,
-            updatedAt: null,
-            items: [],
-            pagination: {
-              page,
-              limit,
-              total: 0,
-              totalPages: 0,
-            },
-          }),
-        );
+        res.status(200).json(buildEmptyDigestPayload(date, page, limit));
         return;
       }
     } else {
@@ -110,19 +116,7 @@ export function createDigestRouter(deps: DigestRouterDeps): Router {
         }));
 
       if (!digest) {
-        res.status(200).json(
-          ok({
-            digestDate: null,
-            updatedAt: null,
-            items: [],
-            pagination: {
-              page,
-              limit,
-              total: 0,
-              totalPages: 0,
-            },
-          }),
-        );
+        res.status(200).json(buildEmptyDigestPayload(null, page, limit));
         return;
       }
     }
