@@ -1,0 +1,3 @@
+{
+  "*.{ts,js,mjs,json,md,yml,yaml}": "prettier --ignore-unknown --write"
+}

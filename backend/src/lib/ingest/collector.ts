@@ -217,7 +217,7 @@ export async function mapWithConcurrency<T, R>(
     while (nextIndex < items.length) {
       const currentIndex = nextIndex;
       nextIndex += 1;
-      results[currentIndex] = await mapper(items[currentIndex]!);
+      results[currentIndex] = await mapper(items[currentIndex]);
     }
   }
 
@@ -230,7 +230,7 @@ function isPrismaUniqueViolation(err: unknown): boolean {
     typeof err === "object" &&
     err !== null &&
     "code" in err &&
-    (err as { code: unknown }).code === "P2002"
+    err.code === "P2002"
   );
 }
 
@@ -519,7 +519,10 @@ async function persistCollectedArticles(
     succeededSourcesCount: number;
     failedSourcesCount: number;
   },
-): Promise<{ digestId: string | null; persistedArticles: PersistedIngestArticle[] }> {
+): Promise<{
+  digestId: string | null;
+  persistedArticles: PersistedIngestArticle[];
+}> {
   const topicByUrl = new Map(
     extractedArticles.map((item) => [
       item.candidate.canonicalUrl,
@@ -643,7 +646,13 @@ export async function collectDigestArticles(
 
   const feedOutcomes = await Promise.all(
     deps.feedRegistry.map((feed) =>
-      collectSingleFeed(feed, deps.rssFetcher, deps.logger, cutoffMs, retryOptions),
+      collectSingleFeed(
+        feed,
+        deps.rssFetcher,
+        deps.logger,
+        cutoffMs,
+        retryOptions,
+      ),
     ),
   );
 

@@ -76,9 +76,7 @@ async function rejectReservation(
 ): Promise<ReserveDailyQuotaResult> {
   const status = await getUserQuotaStatus(prisma, userId, dailyQuotaLimit, now);
   const used =
-    dailyQuotaLimit > 0
-      ? Math.max(status.used, dailyQuotaLimit)
-      : status.used;
+    dailyQuotaLimit > 0 ? Math.max(status.used, dailyQuotaLimit) : status.used;
 
   return {
     reserved: false,
@@ -110,7 +108,7 @@ export async function reserveDailyQuota(
     RETURNING "usedCount"
   `;
 
-  const reservedRow = rows[0];
+  const reservedRow = rows.at(0);
   if (reservedRow) {
     return {
       reserved: true,

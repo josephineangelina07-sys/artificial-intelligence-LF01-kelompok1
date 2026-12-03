@@ -116,7 +116,8 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
             return JSON.stringify({
               stories: [
                 {
-                  title: "BI Pertahankan Suku Bunga Acuan di Tengah Stabilitas Rupiah",
+                  title:
+                    "BI Pertahankan Suku Bunga Acuan di Tengah Stabilitas Rupiah",
                   summary:
                     "Bank Indonesia mempertahankan suku bunga acuan sementara pasar merespons positif stabilitas nilai tukar.",
                   keyPoints: [
@@ -126,7 +127,8 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
                   perspectiveComparison: [
                     {
                       sourceName: "CNN Indonesia",
-                      angle: "Menyoroti dampak kebijakan terhadap sektor perbankan",
+                      angle:
+                        "Menyoroti dampak kebijakan terhadap sektor perbankan",
                     },
                     {
                       sourceName: "Detik",
@@ -233,10 +235,12 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
 
       expect(classifyCalls).toHaveLength(1);
       expect(classifyCalls[0]).toHaveLength(1);
-      expect(classifyCalls[0]![0]!.sourceName).toBe("ANTARA");
+      expect(classifyCalls[0][0].sourceName).toBe("ANTARA");
 
       expect(synthesizeCalls).toHaveLength(2);
-      const ekonomiCall = synthesizeCalls.find((c) => c.topicSlug === "ekonomi");
+      const ekonomiCall = synthesizeCalls.find(
+        (c) => c.topicSlug === "ekonomi",
+      );
       const techCall = synthesizeCalls.find((c) => c.topicSlug === "teknologi");
       expect(ekonomiCall?.articles).toHaveLength(3);
       expect(techCall?.articles).toHaveLength(1);
@@ -246,12 +250,12 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
         orderBy: { sourceCount: "desc" },
       });
       expect(storedStories).toHaveLength(2);
-      expect(storedStories[0]!.topic.slug).toBe("ekonomi");
-      expect(storedStories[0]!.sourceCount).toBe(3);
-      expect(storedStories[0]!.sourceArticles).toHaveLength(3);
-      expect(storedStories[1]!.topic.slug).toBe("teknologi");
-      expect(storedStories[1]!.sourceCount).toBe(1);
-      expect(storedStories[1]!.sourceArticles).toHaveLength(1);
+      expect(storedStories[0].topic.slug).toBe("ekonomi");
+      expect(storedStories[0].sourceCount).toBe(3);
+      expect(storedStories[0].sourceArticles).toHaveLength(3);
+      expect(storedStories[1].topic.slug).toBe("teknologi");
+      expect(storedStories[1].sourceCount).toBe(1);
+      expect(storedStories[1].sourceArticles).toHaveLength(1);
 
       const digestRes = await request(app).get("/api/v1/digest");
       expect(digestRes.status).toBe(200);
@@ -264,7 +268,7 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
       ]);
 
       const storyDetailRes = await request(app).get(
-        `/api/v1/stories/${storedStories[0]!.id}`,
+        `/api/v1/stories/${storedStories[0].id}`,
       );
       expect(storyDetailRes.status).toBe(200);
       expect(storyDetailRes.body.data.sourceCount).toBe(3);
@@ -302,10 +306,8 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
       ];
 
       let techMode:
-        | "bad-json"
-        | "zod-fail"
-        | "hallucinated-id"
-        | "duplicate-id" = "bad-json";
+        "bad-json" | "zod-fail" | "hallucinated-id" | "duplicate-id" =
+        "bad-json";
 
       const app = createApp({
         prisma,
@@ -405,7 +407,7 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
               });
             }
             // duplicate-id across two stories in same batch
-            const firstId = articles[0]!.id;
+            const firstId = articles[0].id;
             return JSON.stringify({
               stories: [
                 {
@@ -446,9 +448,11 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
         expect(res.body.data.articleCount).toBe(4);
         expect(res.body.data.storyCount).toBe(1);
 
-        const stories = await prisma.story.findMany({ include: { topic: true } });
+        const stories = await prisma.story.findMany({
+          include: { topic: true },
+        });
         expect(stories).toHaveLength(1);
-        expect(stories[0]!.topic.slug).toBe("ekonomi");
+        expect(stories[0].topic.slug).toBe("ekonomi");
 
         const unclustered = await prisma.sourceArticle.findMany({
           where: { storyId: null },
@@ -588,7 +592,7 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
 
       expect(synthesizeBatches).toHaveLength(2);
       expect(synthesizeBatches[1]).toHaveLength(2);
-      expect(synthesizeBatches[1]!.map((a) => a.title).sort()).toEqual([
+      expect(synthesizeBatches[1].map((a) => a.title).sort()).toEqual([
         "Berita Siang CNN",
         "Berita Siang Detik",
       ]);
@@ -685,7 +689,9 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
         articleExtractor: {
           async extract(url: string) {
             extractCount += 1;
-            return { text: `Extracted #${extractCount} for ${url}. `.repeat(15) };
+            return {
+              text: `Extracted #${extractCount} for ${url}. `.repeat(15),
+            };
           },
         },
         storySynthesizer: {
@@ -701,7 +707,10 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
                   summary: `Summary v${synthesisBatch}`,
                   keyPoints: [`Point v${synthesisBatch}`],
                   perspectiveComparison: [
-                    { sourceName: "CNN Indonesia", angle: `Angle v${synthesisBatch}` },
+                    {
+                      sourceName: "CNN Indonesia",
+                      angle: `Angle v${synthesisBatch}`,
+                    },
                   ],
                   sourceArticleIds: articles.map((a) => a.id),
                 },
@@ -750,15 +759,15 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
         where: { digest: { digestDate: "2026-12-03" } },
       });
       expect(rebuiltStories).toHaveLength(1);
-      expect(rebuiltStories[0]!.id).not.toBe(originalStory.id);
-      expect(rebuiltStories[0]!.title).toBe("Rebuild Story v2");
+      expect(rebuiltStories[0].id).not.toBe(originalStory.id);
+      expect(rebuiltStories[0].title).toBe("Rebuild Story v2");
 
       const rebuiltArticles = await prisma.sourceArticle.findMany({
         where: { digest: { digestDate: "2026-12-03" } },
       });
       expect(rebuiltArticles).toHaveLength(1);
-      expect(rebuiltArticles[0]!.id).not.toBe(originalArticle.id);
-      expect(rebuiltArticles[0]!.storyId).toBe(rebuiltStories[0]!.id);
+      expect(rebuiltArticles[0].id).not.toBe(originalArticle.id);
+      expect(rebuiltArticles[0].storyId).toBe(rebuiltStories[0].id);
 
       // Yesterday's digest and article remain untouched
       const preservedYesterday = await prisma.sourceArticle.findUnique({
@@ -797,24 +806,34 @@ describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () =>
 
       // Before 00:00 UTC (06:59 WIB) -> 00:00 UTC same day
       expect(
-        getNextIngestSlotUtc(new Date("2026-12-03T00:00:00.000Z")).toISOString(),
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T00:00:00.000Z"),
+        ).toISOString(),
       ).toBe("2026-12-03T05:00:00.000Z"); // strictly future -> next slot 05:00 UTC (12:00 WIB)
 
       expect(
-        getNextIngestSlotUtc(new Date("2026-12-02T23:59:00.000Z")).toISOString(),
+        getNextIngestSlotUtc(
+          new Date("2026-12-02T23:59:00.000Z"),
+        ).toISOString(),
       ).toBe("2026-12-03T00:00:00.000Z"); // 07:00 WIB
 
       expect(
-        getNextIngestSlotUtc(new Date("2026-12-03T04:59:59.000Z")).toISOString(),
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T04:59:59.000Z"),
+        ).toISOString(),
       ).toBe("2026-12-03T05:00:00.000Z"); // 12:00 WIB
 
       expect(
-        getNextIngestSlotUtc(new Date("2026-12-03T05:00:00.000Z")).toISOString(),
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T05:00:00.000Z"),
+        ).toISOString(),
       ).toBe("2026-12-03T11:00:00.000Z"); // 18:00 WIB
 
       // At or after 11:00 UTC (18:00 WIB) -> next day 00:00 UTC (07:00 WIB)
       expect(
-        getNextIngestSlotUtc(new Date("2026-12-03T11:00:00.000Z")).toISOString(),
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T11:00:00.000Z"),
+        ).toISOString(),
       ).toBe("2026-12-04T00:00:00.000Z");
     });
   });

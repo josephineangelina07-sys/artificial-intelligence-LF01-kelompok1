@@ -63,7 +63,7 @@ function isPrismaUniqueViolation(err: unknown): boolean {
     typeof err === "object" &&
     err !== null &&
     "code" in err &&
-    (err as { code: unknown }).code === "P2002"
+    err.code === "P2002"
   );
 }
 
@@ -81,7 +81,7 @@ function asPerspectiveComparison(
     return [];
   }
   const items: Array<{ sourceName: string; angle: string }> = [];
-  for (const entry of value) {
+  for (const entry of value as unknown[]) {
     if (
       typeof entry === "object" &&
       entry !== null &&
@@ -275,11 +275,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
     let userMessage: { id: string };
 
     try {
-      thread = await findOrCreateChatThread(
-        deps.prisma,
-        authUser.id,
-        story.id,
-      );
+      thread = await findOrCreateChatThread(deps.prisma, authUser.id, story.id);
 
       const recentMessagesDesc = await deps.prisma.chatMessage.findMany({
         where: { threadId: thread.id },
