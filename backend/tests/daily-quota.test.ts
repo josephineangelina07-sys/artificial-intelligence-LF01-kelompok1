@@ -6,7 +6,7 @@ import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
 import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
-import type { StoryChatAgent } from "../src/lib/chat/gemini.js";
+import type { StoryChatAgent } from "../src/lib/chat/groq.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
@@ -539,7 +539,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         storyChatAgent: {
           async *streamReply() {
             if (shouldFail) {
-              throw new Error("Gemini API unavailable");
+              throw new Error("LLM API unavailable");
             }
             yield { type: "delta", text: "Berhasil setelah retry." };
           },
@@ -615,7 +615,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         now: () => fixedNow,
         storyChatAgent: {
           streamReply() {
-            throw new Error("Missing GEMINI_API_KEY environment variable");
+            throw new Error("Missing GROQ_API_KEY environment variable");
           },
         },
       });
@@ -657,7 +657,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
           async *streamReply() {
             if (shouldFail) {
               yield { type: "delta", text: "Sebagian jawaban..." };
-              throw new Error("Upstream Gemini stream reset");
+              throw new Error("Upstream LLM stream reset");
             }
             yield { type: "delta", text: "Jawaban penuh." };
           },
@@ -709,7 +709,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
       ]);
     });
 
-    it("refunds reserved DailyQuota when Gemini yields empty response", async () => {
+    it("refunds reserved DailyQuota when the LLM yields empty response", async () => {
       const { storyId } = await seedStoryWithArticles();
       const authVerifier = createFakeAuthVerifier({
         "token-a": {

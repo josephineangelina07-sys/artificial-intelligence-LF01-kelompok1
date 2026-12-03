@@ -13,7 +13,7 @@ import {
   type StoryChatAgent,
   type StoryChatStreamChunk,
   type StoryChatStreamInput,
-} from "../src/lib/chat/gemini.js";
+} from "../src/lib/chat/groq.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
@@ -466,7 +466,6 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
       // Verify grounding inputs passed to StoryChatAgent
       expect(capturedInputs).toHaveLength(1);
       const agentInput = capturedInputs[0]!;
-      expect(agentInput.enableGoogleSearchGrounding).toBe(true);
       expect(agentInput.systemInstruction.toLowerCase()).toContain("cite");
       expect(agentInput.systemInstruction.toLowerCase()).toContain(
         "tidak ditemukan",
@@ -593,7 +592,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
     });
   });
 
-  describe("Slice 4: Pre-Stream & Mid-Stream Gemini Error Handling", () => {
+  describe("Slice 4: Pre-Stream & Mid-Stream LLM Error Handling", () => {
     it("emits SSE error event cleanly on mid-stream provider error without persisting broken ASSISTANT message", async () => {
       const { storyId } = await seedStoryWithArticles();
       const authVerifier = createFakeAuthVerifier({
@@ -610,7 +609,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
         storyChatAgent: {
           async *streamReply() {
             yield { type: "delta", text: "Sebagian jawaban..." };
-            throw new Error("Upstream Gemini stream reset");
+            throw new Error("Upstream LLM stream reset");
           },
         },
       });
@@ -655,7 +654,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
         authVerifier,
         storyChatAgent: {
           async *streamReply() {
-            throw new Error("Gemini API unavailable");
+            throw new Error("LLM API unavailable");
           },
         },
       });

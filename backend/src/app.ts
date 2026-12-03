@@ -8,7 +8,7 @@ import {
 import {
   createDefaultStoryChatAgent,
   type StoryChatAgent,
-} from "./lib/chat/gemini.js";
+} from "./lib/chat/groq.js";
 import { ok } from "./lib/envelope.js";
 import {
   createDefaultRssFetcher,
@@ -21,7 +21,7 @@ import { loadFeedRegistry, type FeedConfig } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
   type StorySynthesizer,
-} from "./lib/ingest/gemini.js";
+} from "./lib/ingest/groq.js";
 import { createLogger, type Logger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";

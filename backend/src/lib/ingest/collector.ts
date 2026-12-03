@@ -33,7 +33,7 @@ export interface IngestConfig {
   freshnessWindowMs?: number;
   minExtractedTextLength?: number;
   extractionConcurrency?: number;
-  geminiTimeoutMs?: number;
+  llmTimeoutMs?: number;
   maxArticlesPerTopic?: number;
   maxArticlePromptChars?: number;
   synthesisConcurrency?: number;

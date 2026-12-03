@@ -7,3 +7,5 @@
 - **Title-similarity heuristics**: Brittle on Indonesian headline paraphrasing across publishers.
 - **Embedding vector clustering + separate synthesis pass**: Adds extra API calls, similarity threshold tuning, and pipeline complexity unnecessary for Wave 1.
 - **Deterministic dedup + per-Topic structured Gemini clustering & synthesis (chosen)**: Produces accurate cross-source grouping and perspective comparisons while bounding LLM usage to roughly 8 calls per ingest run.
+
+> **Provider update:** the LLM provider is now Groq `openai/gpt-oss-120b` (see ADR-0006). The per-Topic structured clustering design is unchanged; "Gemini" above reads as "the LLM".

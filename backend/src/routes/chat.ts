@@ -10,7 +10,7 @@ import {
   type ChatCitation,
   type ChatStoryContext,
   type StoryChatAgent,
-} from "../lib/chat/gemini.js";
+} from "../lib/chat/groq.js";
 import { AppError, ok } from "../lib/envelope.js";
 import type { Logger } from "../lib/logger.js";
 import {
@@ -334,7 +334,6 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         history,
         userMessage: parsed.data.content,
         systemInstruction: CHAT_SYSTEM_INSTRUCTION,
-        enableGoogleSearchGrounding: true,
         signal: abortController.signal,
       });
 

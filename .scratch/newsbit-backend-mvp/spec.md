@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+> **Provider update (ADR-0006):** Gemini has been replaced by Groq `openai/gpt-oss-120b`. Read "Gemini" below as "the LLM". Google Search Grounding is no longer used, so the chat agent is grounded only in the **Story** and its **SourceArticle** texts.
+
 ## Problem Statement
 
 Indonesian readers face information overload from verbose, repetitive, and sometimes misleading news coverage, making it time-consuming to understand the core events of the day or verify claims across publishers. Many resort to headline-only skimming, missing important context and cross-source perspectives. They need a way to grasp trustworthy daily news in under 15 seconds and ask follow-up questions grounded in verified reporting.

@@ -1,1 +1,0 @@
-# artificial-intelligence-LF01-kelompok1

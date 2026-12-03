@@ -9,7 +9,7 @@ import type {
 } from "../lib/ingest/adapters.js";
 import type { IngestConfig } from "../lib/ingest/collector.js";
 import type { FeedConfig } from "../lib/ingest/feeds.js";
-import type { StorySynthesizer } from "../lib/ingest/gemini.js";
+import type { StorySynthesizer } from "../lib/ingest/groq.js";
 import { runIngestPipeline } from "../lib/ingest/pipeline.js";
 import type { Logger } from "../lib/logger.js";
 

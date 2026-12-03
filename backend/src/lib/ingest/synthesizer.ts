@@ -15,12 +15,15 @@ import {
 import type {
   StorySynthesizer,
   SynthesisArticleInput,
-} from "./gemini.js";
+} from "./groq.js";
 
-export const DEFAULT_GEMINI_TIMEOUT_MS = 60_000;
-export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 25;
-export const DEFAULT_MAX_ARTICLE_PROMPT_CHARS = 2_000;
-export const DEFAULT_SYNTHESIS_CONCURRENCY = 3;
+// Sized for Groq gpt-oss-120b's tight per-minute token limit (~8K TPM on the
+// base plan): small batches, short excerpts, one call at a time. The timeout
+// leaves room for groq-sdk's own retry-after waits on 429.
+export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
+export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 8;
+export const DEFAULT_MAX_ARTICLE_PROMPT_CHARS = 700;
+export const DEFAULT_SYNTHESIS_CONCURRENCY = 1;
 
 export const topicClassificationResponseSchema = z.object({
   classifications: z.array(
@@ -99,7 +102,7 @@ async function classifyGeneralArticles(
   generalArticles: readonly PersistedIngestArticle[],
   deps: Pick<SynthesizeDigestStoriesDeps, "storySynthesizer" | "logger">,
   options: {
-    geminiTimeoutMs: number;
+    llmTimeoutMs: number;
     maxArticlesPerTopic: number;
     maxArticlePromptChars: number;
   },
@@ -119,8 +122,8 @@ async function classifyGeneralArticles(
     try {
       const raw = await withTimeout(
         (signal) => deps.storySynthesizer.classifyTopics(inputs, { signal }),
-        options.geminiTimeoutMs,
-        "Gemini classifyTopics",
+        options.llmTimeoutMs,
+        "LLM classifyTopics",
       );
       const parsedJson: unknown = JSON.parse(raw);
       const validated = topicClassificationResponseSchema.safeParse(parsedJson);
@@ -160,7 +163,7 @@ function validateSynthesisStories(
   } catch (err: unknown) {
     return {
       ok: false,
-      reason: `Malformed JSON from Gemini: ${formatErrorReason(err)}`,
+      reason: `Malformed JSON from LLM: ${formatErrorReason(err)}`,
     };
   }
 
@@ -217,7 +220,7 @@ async function processTopicChunk(
     "prisma" | "logger" | "storySynthesizer" | "digestId" | "runNow"
   >,
   options: {
-    geminiTimeoutMs: number;
+    llmTimeoutMs: number;
     maxArticlePromptChars: number;
   },
 ): Promise<number> {
@@ -231,8 +234,8 @@ async function processTopicChunk(
     const raw = await withTimeout(
       (signal) =>
         deps.storySynthesizer.synthesizeTopic(topicSlug, inputs, { signal }),
-      options.geminiTimeoutMs,
-      `Gemini synthesizeTopic (${topicSlug})`,
+      options.llmTimeoutMs,
+      `LLM synthesizeTopic (${topicSlug})`,
     );
     validation = validateSynthesisStories(raw, allowedIds);
   } catch (err: unknown) {
@@ -306,8 +309,8 @@ export async function synthesizeDigestStories(
     return { storyCount: 0 };
   }
 
-  const geminiTimeoutMs =
-    deps.config?.geminiTimeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS;
+  const llmTimeoutMs =
+    deps.config?.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
   const maxArticlesPerTopic =
     deps.config?.maxArticlesPerTopic ?? DEFAULT_MAX_ARTICLES_PER_TOPIC;
   const maxArticlePromptChars =
@@ -323,7 +326,7 @@ export async function synthesizeDigestStories(
       logger: deps.logger,
     },
     {
-      geminiTimeoutMs,
+      llmTimeoutMs,
       maxArticlesPerTopic,
       maxArticlePromptChars,
     },
@@ -391,7 +394,7 @@ export async function synthesizeDigestStories(
           runNow: deps.runNow,
         },
         {
-          geminiTimeoutMs,
+          llmTimeoutMs,
           maxArticlePromptChars,
         },
       ),

@@ -3,9 +3,9 @@ import { createApp, DEFAULT_CORS_ORIGIN } from "./app.js";
 import { createPrismaClient } from "./db/prisma.js";
 import { createSupabaseAuthVerifier } from "./lib/auth.js";
 import {
-  createGeminiStoryChatAgent,
+  createGroqStoryChatAgent,
   type StoryChatAgent,
-} from "./lib/chat/gemini.js";
+} from "./lib/chat/groq.js";
 import {
   createDefaultRssFetcher,
   createReadabilityArticleExtractor,
@@ -18,10 +18,10 @@ import {
 import { loadFeedRegistry } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
-  createGeminiStorySynthesizer,
-  DEFAULT_GEMINI_MODEL,
+  createGroqStorySynthesizer,
+  DEFAULT_GROQ_MODEL,
   type StorySynthesizer,
-} from "./lib/ingest/gemini.js";
+} from "./lib/ingest/groq.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
 import { createLogger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
@@ -80,17 +80,17 @@ try {
   process.exit(1);
 }
 
-const geminiApiKey = process.env["GEMINI_API_KEY"]?.trim();
-const geminiModel = process.env["GEMINI_MODEL"]?.trim() || DEFAULT_GEMINI_MODEL;
+const groqApiKey = process.env["GROQ_API_KEY"]?.trim();
+const groqModel = process.env["GROQ_MODEL"]?.trim() || DEFAULT_GROQ_MODEL;
 let storySynthesizer: StorySynthesizer | undefined;
 let storyChatAgent: StoryChatAgent | undefined;
-if (!geminiApiKey) {
+if (!groqApiKey) {
   logger.warn(
-    "GEMINI_API_KEY is not set; Story synthesis and chat will fail until configured",
+    "GROQ_API_KEY is not set; Story synthesis and chat will fail until configured",
   );
 } else {
-  storySynthesizer = createGeminiStorySynthesizer(geminiApiKey, geminiModel);
-  storyChatAgent = createGeminiStoryChatAgent(geminiApiKey, geminiModel);
+  storySynthesizer = createGroqStorySynthesizer(groqApiKey, groqModel);
+  storyChatAgent = createGroqStoryChatAgent(groqApiKey, groqModel);
 }
 
 const feedRegistry = loadFeedRegistry();
@@ -117,7 +117,7 @@ let ingestScheduler: InProcessIngestScheduler | null = null;
 if (enableInProcessCron) {
   if (!storySynthesizer) {
     logger.warn(
-      "ENABLE_IN_PROCESS_CRON is true without GEMINI_API_KEY; scheduled runs will collect articles without Stories",
+      "ENABLE_IN_PROCESS_CRON is true without GROQ_API_KEY; scheduled runs will collect articles without Stories",
     );
   }
   const resolvedSynthesizer: StorySynthesizer =

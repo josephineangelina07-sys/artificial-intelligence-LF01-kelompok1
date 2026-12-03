@@ -7,7 +7,7 @@ import {
   type IngestConfig,
 } from "./collector.js";
 import type { FeedConfig } from "./feeds.js";
-import type { StorySynthesizer } from "./gemini.js";
+import type { StorySynthesizer } from "./groq.js";
 import { synthesizeDigestStories } from "./synthesizer.js";
 
 export interface RunIngestPipelineDeps {

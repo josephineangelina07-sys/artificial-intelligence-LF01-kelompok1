@@ -34,7 +34,7 @@ jobs:
             FORCE_FLAG="false"
           fi
 
-          curl --fail-with-body --silent --show-error --max-time 300 \
+          curl --fail-with-body --silent --show-error --max-time 540 \
             -X POST "${INGEST_API_URL%/}/api/v1/internal/ingest" \
             -H "Content-Type: application/json" \
             -H "X-Ingest-Secret: ${INGEST_SECRET}" \

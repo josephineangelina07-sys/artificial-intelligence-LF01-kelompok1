@@ -17,7 +17,7 @@ import type { FeedConfig } from "../src/lib/ingest/feeds.js";
 import type {
   StorySynthesizer,
   SynthesisArticleInput,
-} from "../src/lib/ingest/gemini.js";
+} from "../src/lib/ingest/groq.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
@@ -45,7 +45,7 @@ async function resetDatabase(prisma: PrismaClient): Promise<void> {
   await prisma.topic.deleteMany();
 }
 
-describe("POST /api/v1/internal/ingest Gemini synthesis & cron HTTP seam", () => {
+describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
   let prisma: PrismaClient;
 
   beforeAll(() => {
