@@ -593,7 +593,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
   });
 
   describe("Slice 4: Pre-Stream & Mid-Stream LLM Error Handling", () => {
-    it("emits SSE error event cleanly on mid-stream provider error without persisting broken ASSISTANT message", async () => {
+    it("emits SSE error event cleanly on mid-stream provider error without persisting any ChatMessage for the turn", async () => {
       const { storyId } = await seedStoryWithArticles();
       const authVerifier = createFakeAuthVerifier({
         "token-a": {
@@ -635,8 +635,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
       const savedMessages = await prisma.chatMessage.findMany({
         orderBy: { sequence: "asc" },
       });
-      expect(savedMessages).toHaveLength(1);
-      expect(savedMessages[0]?.role).toBe("USER");
+      expect(savedMessages).toHaveLength(0);
     });
 
     it("emits SSE error event cleanly when provider throws before first delta", async () => {

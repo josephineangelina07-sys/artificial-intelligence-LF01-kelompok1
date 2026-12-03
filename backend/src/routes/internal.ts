@@ -3,14 +3,14 @@ import { Router } from "express";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
-import type {
-  ArticleExtractor,
-  RssFetcher,
-} from "../lib/ingest/adapters.js";
+import type { ArticleExtractor, RssFetcher } from "../lib/ingest/adapters.js";
 import type { IngestConfig } from "../lib/ingest/collector.js";
 import type { FeedConfig } from "../lib/ingest/feeds.js";
 import type { StorySynthesizer } from "../lib/ingest/groq.js";
-import { runIngestPipeline } from "../lib/ingest/pipeline.js";
+import {
+  IngestAlreadyRunningError,
+  runIngestPipeline,
+} from "../lib/ingest/pipeline.js";
 import type { Logger } from "../lib/logger.js";
 
 export interface InternalRouterDeps {
@@ -53,11 +53,7 @@ export function createInternalRouter(deps: InternalRouterDeps): Router {
   router.post("/ingest", async (req, res) => {
     const providedSecret = req.header("x-ingest-secret");
     if (!verifyIngestSecret(providedSecret, deps.ingestSecret)) {
-      throw new AppError(
-        403,
-        "FORBIDDEN",
-        "Invalid or missing ingest secret",
-      );
+      throw new AppError(403, "FORBIDDEN", "Invalid or missing ingest secret");
     }
 
     const parsedBody = ingestBodySchema.safeParse(req.body ?? {});
@@ -70,17 +66,25 @@ export function createInternalRouter(deps: InternalRouterDeps): Router {
       );
     }
 
-    const result = await runIngestPipeline({
-      prisma: deps.prisma,
-      logger: deps.logger,
-      feedRegistry: deps.feedRegistry,
-      rssFetcher: deps.rssFetcher,
-      articleExtractor: deps.articleExtractor,
-      storySynthesizer: deps.storySynthesizer,
-      now: deps.now,
-      force: parsedBody.data.force,
-      config: deps.ingestConfig,
-    });
+    let result: Awaited<ReturnType<typeof runIngestPipeline>>;
+    try {
+      result = await runIngestPipeline({
+        prisma: deps.prisma,
+        logger: deps.logger,
+        feedRegistry: deps.feedRegistry,
+        rssFetcher: deps.rssFetcher,
+        articleExtractor: deps.articleExtractor,
+        storySynthesizer: deps.storySynthesizer,
+        now: deps.now,
+        force: parsedBody.data.force,
+        config: deps.ingestConfig,
+      });
+    } catch (err: unknown) {
+      if (err instanceof IngestAlreadyRunningError) {
+        throw new AppError(409, "CONFLICT", "Ingest already running");
+      }
+      throw err;
+    }
 
     res.status(200).json(
       ok({

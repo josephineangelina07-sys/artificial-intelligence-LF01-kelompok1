@@ -272,7 +272,6 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
 
     let thread: { id: string };
     let history: Array<{ role: "USER" | "ASSISTANT"; content: string }>;
-    let userMessage: { id: string };
 
     try {
       thread = await findOrCreateChatThread(deps.prisma, authUser.id, story.id);
@@ -284,20 +283,14 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         select: { role: true, content: true },
       });
       history = recentMessagesDesc.reverse();
-
-      userMessage = await deps.prisma.chatMessage.create({
-        data: {
-          threadId: thread.id,
-          role: "USER",
-          content: parsed.data.content,
-        },
-        select: { id: true },
-      });
     } catch (preStreamErr: unknown) {
       await tryRefundQuota();
       throw preStreamErr;
     }
 
+    // Both turns are written only after the stream succeeds, so a failed AI
+    // call leaves no unanswered USER message behind in the thread.
+    const userMessageId = randomUUID();
     const assistantMessageId = randomUUID();
 
     res.status(200);
@@ -315,7 +308,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
     });
 
     writeSseEvent(res, "message_start", {
-      userMessageId: userMessage.id,
+      userMessageId,
       assistantMessageId,
     });
 
@@ -350,6 +343,16 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
       writeSseEvent(res, "sources", { citations });
 
       const assistantMessage = await deps.prisma.$transaction(async (tx) => {
+        await tx.chatMessage.create({
+          data: {
+            id: userMessageId,
+            threadId: thread.id,
+            role: "USER",
+            content: parsed.data.content,
+          },
+          select: { id: true },
+        });
+
         const created = await tx.chatMessage.create({
           data: {
             id: assistantMessageId,

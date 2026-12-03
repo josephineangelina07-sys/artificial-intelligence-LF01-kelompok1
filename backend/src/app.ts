@@ -1,15 +1,19 @@
 import cors from "cors";
 import express, { type Express } from "express";
+import helmet from "helmet";
 import type { PrismaClient } from "./generated/prisma/client.js";
-import {
-  createDefaultAuthVerifier,
-  type AuthVerifier,
-} from "./lib/auth.js";
+import { createDefaultAuthVerifier, type AuthVerifier } from "./lib/auth.js";
 import {
   createDefaultStoryChatAgent,
   type StoryChatAgent,
 } from "./lib/chat/groq.js";
 import { ok } from "./lib/envelope.js";
+import {
+  createPerMinuteRateLimiter,
+  DEFAULT_INGEST_RATE_LIMIT_PER_MINUTE,
+  DEFAULT_PUBLIC_RATE_LIMIT_PER_MINUTE,
+  type RateLimitConfig,
+} from "./lib/httpGuards.js";
 import {
   createDefaultRssFetcher,
   createReadabilityArticleExtractor,
@@ -51,6 +55,9 @@ export interface AppDeps {
   storySynthesizer?: StorySynthesizer;
   storyChatAgent?: StoryChatAgent;
   ingestConfig?: IngestConfig;
+  rateLimits?: RateLimitConfig;
+  /** Value for Express's `trust proxy` setting; off by default. */
+  trustProxy?: boolean | number | string;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -67,6 +74,15 @@ export function createApp(deps: AppDeps): Express {
     authVerifier,
   });
 
+  const publicRateLimiter = createPerMinuteRateLimiter(
+    deps.rateLimits?.publicPerMinute ?? DEFAULT_PUBLIC_RATE_LIMIT_PER_MINUTE,
+  );
+  const ingestRateLimiter = createPerMinuteRateLimiter(
+    deps.rateLimits?.ingestPerMinute ?? DEFAULT_INGEST_RATE_LIMIT_PER_MINUTE,
+  );
+
+  app.set("trust proxy", deps.trustProxy ?? false);
+  app.use(helmet());
   app.use(cors({ origin: [corsOrigin] }));
   app.use(express.json());
 
@@ -80,6 +96,12 @@ export function createApp(deps: AppDeps): Express {
       }),
     );
   });
+
+  // `/health` is deliberately mounted before and outside every rate limiter.
+  app.use("/api/v1/topics", publicRateLimiter);
+  app.use("/api/v1/digest", publicRateLimiter);
+  app.use("/api/v1/stories", publicRateLimiter);
+  app.use("/api/v1/internal", ingestRateLimiter);
 
   app.get("/api/v1/topics", async (_req, res) => {
     const topics = await deps.prisma.topic.findMany({

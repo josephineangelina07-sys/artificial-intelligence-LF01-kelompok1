@@ -24,6 +24,11 @@ import {
 } from "./lib/ingest/groq.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
 import { createLogger } from "./lib/logger.js";
+import {
+  parseRateLimitConfig,
+  parseTrustProxy,
+  type RateLimitConfig,
+} from "./lib/httpGuards.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 
 const logger = createLogger();
@@ -59,6 +64,17 @@ if (!Number.isInteger(port) || port <= 0) {
   logger.error("Invalid PORT environment variable", { port: rawPort });
   process.exit(1);
 }
+
+let rateLimits: RateLimitConfig;
+try {
+  rateLimits = parseRateLimitConfig(process.env);
+} catch (err: unknown) {
+  logger.error("Invalid rate limit environment variable", {
+    error: err instanceof Error ? err.message : String(err),
+  });
+  process.exit(1);
+}
+const trustProxy = parseTrustProxy(process.env["TRUST_PROXY"]);
 
 const corsOrigin = process.env["CORS_ORIGIN"] || DEFAULT_CORS_ORIGIN;
 const ingestSecret = process.env["INGEST_SECRET"];
@@ -111,6 +127,8 @@ const app = createApp({
   articleExtractor,
   storySynthesizer,
   storyChatAgent,
+  rateLimits,
+  trustProxy,
 });
 
 let ingestScheduler: InProcessIngestScheduler | null = null;
