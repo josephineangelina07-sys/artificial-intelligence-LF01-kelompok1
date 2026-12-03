@@ -534,6 +534,13 @@ describe("Auth and Users HTTP seam", () => {
         data: { authUser: null },
         error: null,
       });
+
+      const emptyRes = await request(app)
+        .get("/test-optional")
+        .set("Authorization", "");
+      expect(emptyRes.status).toBe(200);
+      expect(emptyRes.body.data.authUser).toBeNull();
+
       expect(await prisma.user.count()).toBe(0);
     });
 

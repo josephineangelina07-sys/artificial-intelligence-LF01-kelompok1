@@ -66,13 +66,24 @@ async function upsertAuthUser(
     });
 
     if (existingById) {
-      return prisma.user.update({
-        where: { id: verified.id },
-        data: {
-          email: verified.email,
-          displayName: verified.displayName,
-        },
-      });
+      try {
+        return await prisma.user.update({
+          where: { id: verified.id },
+          data: {
+            email: verified.email,
+            displayName: verified.displayName,
+          },
+        });
+      } catch (retryErr: unknown) {
+        if (isPrismaUniqueViolation(retryErr)) {
+          throw new AppError(
+            409,
+            "CONFLICT",
+            "Email is already associated with another user",
+          );
+        }
+        throw retryErr;
+      }
     }
 
     throw new AppError(
@@ -122,7 +133,7 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): AuthMiddleware {
 
   const optionalAuth: RequestHandler = async (req, _res, next) => {
     const authHeader = req.header("authorization");
-    if (authHeader === undefined) {
+    if (!authHeader || authHeader.trim() === "") {
       req.authUser = undefined;
       next();
       return;
