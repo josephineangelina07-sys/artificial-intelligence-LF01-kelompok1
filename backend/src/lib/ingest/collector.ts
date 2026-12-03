@@ -157,27 +157,31 @@ async function withTimeout<T>(
   }
 }
 
+interface FeedRetryOptions {
+  timeoutMs: number;
+  maxRetries: number;
+  retryBaseDelayMs: number;
+  sleep: (ms: number) => Promise<void>;
+}
+
 async function fetchFeedWithRetries(
   feed: FeedConfig,
   rssFetcher: RssFetcher,
-  timeoutMs: number,
-  maxRetries: number,
-  retryBaseDelayMs: number,
-  sleep: (ms: number) => Promise<void>,
+  options: FeedRetryOptions,
 ): Promise<RawRssItem[]> {
   assertAllowedHttpsUrl(feed.url);
 
   let lastError: unknown;
-  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+  for (let attempt = 0; attempt <= options.maxRetries; attempt += 1) {
     if (attempt > 0) {
-      const delayMs = retryBaseDelayMs * 2 ** (attempt - 1);
-      await sleep(delayMs);
+      const delayMs = options.retryBaseDelayMs * 2 ** (attempt - 1);
+      await options.sleep(delayMs);
     }
 
     try {
       return await withTimeout(
         (signal) => rssFetcher.fetchFeed(feed.url, { signal }),
-        timeoutMs,
+        options.timeoutMs,
         `Feed ${feed.id}`,
       );
     } catch (err: unknown) {
@@ -264,126 +268,103 @@ async function findOrCreateDigest(
   }
 }
 
-export async function collectDigestArticles(
-  deps: CollectDigestArticlesDeps,
-): Promise<IngestCollectionResult> {
-  const startedAt = Date.now();
-  const runNow = deps.now();
-  const digestDate = getWibDateString(runNow);
+async function collectSingleFeed(
+  feed: FeedConfig,
+  rssFetcher: RssFetcher,
+  logger: Logger,
+  cutoffMs: number,
+  retryOptions: FeedRetryOptions,
+): Promise<FeedOutcome> {
+  let items: RawRssItem[];
+  try {
+    items = await fetchFeedWithRetries(feed, rssFetcher, retryOptions);
+  } catch (err: unknown) {
+    const reason = formatErrorReason(err);
+    logger.warn("RSS feed fetch failed", {
+      feedId: feed.id,
+      sourceName: feed.sourceName,
+      reason,
+    });
+    return { feed, ok: false, reason, candidates: [] };
+  }
 
-  const feedTimeoutMs =
-    deps.config?.feedTimeoutMs ?? DEFAULT_FEED_TIMEOUT_MS;
-  const articleTimeoutMs =
-    deps.config?.articleTimeoutMs ?? DEFAULT_ARTICLE_TIMEOUT_MS;
-  const maxRetries = deps.config?.maxRetries ?? DEFAULT_MAX_RETRIES;
-  const retryBaseDelayMs =
-    deps.config?.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
-  const freshnessWindowMs =
-    deps.config?.freshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
-  const minExtractedTextLength =
-    deps.config?.minExtractedTextLength ?? DEFAULT_MIN_EXTRACTED_TEXT_LENGTH;
-  const extractionConcurrency =
-    deps.config?.extractionConcurrency ?? DEFAULT_EXTRACTION_CONCURRENCY;
-  const sleep = deps.config?.sleep ?? defaultSleep;
+  if (items.length === 0) {
+    const reason = "Feed returned zero items";
+    logger.warn("RSS feed empty", {
+      feedId: feed.id,
+      sourceName: feed.sourceName,
+    });
+    return { feed, ok: false, reason, candidates: [] };
+  }
 
-  const cutoffMs = runNow.getTime() - freshnessWindowMs;
-
-  const feedOutcomes: FeedOutcome[] = await Promise.all(
-    deps.feedRegistry.map(async (feed): Promise<FeedOutcome> => {
-      let items: RawRssItem[];
-      try {
-        items = await fetchFeedWithRetries(
-          feed,
-          deps.rssFetcher,
-          feedTimeoutMs,
-          maxRetries,
-          retryBaseDelayMs,
-          sleep,
-        );
-      } catch (err: unknown) {
-        const reason = formatErrorReason(err);
-        deps.logger.warn("RSS feed fetch failed", {
-          feedId: feed.id,
-          sourceName: feed.sourceName,
-          reason,
-        });
-        return { feed, ok: false, reason, candidates: [] };
+  let latestPubDateMs = -Infinity;
+  const parsedItems: Array<{ item: RawRssItem; publishedAt: Date }> = [];
+  for (const item of items) {
+    const parsedDate = parsePubDate(item.pubDate);
+    if (parsedDate) {
+      const ts = parsedDate.getTime();
+      if (ts > latestPubDateMs) {
+        latestPubDateMs = ts;
       }
+      parsedItems.push({ item, publishedAt: parsedDate });
+    }
+  }
 
-      if (items.length === 0) {
-        const reason = "Feed returned zero items";
-        deps.logger.warn("RSS feed empty", {
-          feedId: feed.id,
-          sourceName: feed.sourceName,
-        });
-        return { feed, ok: false, reason, candidates: [] };
-      }
+  if (!Number.isFinite(latestPubDateMs) || latestPubDateMs < cutoffMs) {
+    const reason = Number.isFinite(latestPubDateMs)
+      ? `Zombie RSS feed: latest pubDate (${new Date(latestPubDateMs).toISOString()}) is older than 24h`
+      : "Zombie RSS feed: missing valid pubDate";
+    logger.warn("Skipping zombie/stale RSS feed", {
+      feedId: feed.id,
+      sourceName: feed.sourceName,
+      reason,
+    });
+    return { feed, ok: false, reason, candidates: [] };
+  }
 
-      let latestPubDateMs = -Infinity;
-      const parsedItems: Array<{ item: RawRssItem; publishedAt: Date }> = [];
-      for (const item of items) {
-        const parsedDate = parsePubDate(item.pubDate);
-        if (parsedDate) {
-          const ts = parsedDate.getTime();
-          if (ts > latestPubDateMs) {
-            latestPubDateMs = ts;
-          }
-          parsedItems.push({ item, publishedAt: parsedDate });
-        }
-      }
+  const candidates: CandidateArticle[] = [];
+  for (const { item, publishedAt } of parsedItems) {
+    if (publishedAt.getTime() < cutoffMs) {
+      continue;
+    }
 
-      if (!Number.isFinite(latestPubDateMs) || latestPubDateMs < cutoffMs) {
-        const reason = Number.isFinite(latestPubDateMs)
-          ? `Zombie RSS feed: latest pubDate (${new Date(latestPubDateMs).toISOString()}) is older than 24h`
-          : "Zombie RSS feed: missing valid pubDate";
-        deps.logger.warn("Skipping zombie/stale RSS feed", {
-          feedId: feed.id,
-          sourceName: feed.sourceName,
-          reason,
-        });
-        return { feed, ok: false, reason, candidates: [] };
-      }
+    const title = item.title.trim();
+    if (!title) {
+      continue;
+    }
 
-      const candidates: CandidateArticle[] = [];
-      for (const { item, publishedAt } of parsedItems) {
-        if (publishedAt.getTime() < cutoffMs) {
-          continue;
-        }
+    const canonicalUrl = normalizeCanonicalUrl(item.link);
+    if (!canonicalUrl) {
+      logger.warn("Skipping RSS item with invalid or disallowed URL", {
+        feedId: feed.id,
+        sourceName: feed.sourceName,
+        link: item.link,
+      });
+      continue;
+    }
 
-        const title = item.title.trim();
-        if (!title) {
-          continue;
-        }
+    candidates.push({
+      sourceName: feed.sourceName,
+      topicSlug: feed.topicSlug,
+      canonicalUrl,
+      title,
+      description: item.description ?? "",
+      publishedAt,
+    });
+  }
 
-        const canonicalUrl = normalizeCanonicalUrl(item.link);
-        if (!canonicalUrl) {
-          deps.logger.warn("Skipping RSS item with invalid or disallowed URL", {
-            feedId: feed.id,
-            sourceName: feed.sourceName,
-            link: item.link,
-          });
-          continue;
-        }
+  return { feed, ok: true, candidates };
+}
 
-        candidates.push({
-          sourceName: feed.sourceName,
-          topicSlug: feed.topicSlug,
-          canonicalUrl,
-          title,
-          description: item.description ?? "",
-          publishedAt,
-        });
-      }
-
-      return { feed, ok: true, candidates };
-    }),
-  );
-
-  // Aggregate per-publisher status
+function summarizePublisherOutcomes(feedOutcomes: readonly FeedOutcome[]): {
+  succeededSources: string[];
+  failedSources: FailedSourceSummary[];
+} {
   const publisherStats = new Map<
     PublisherName,
     { succeeded: number; failedReasons: string[] }
   >();
+
   for (const outcome of feedOutcomes) {
     const entry = publisherStats.get(outcome.feed.sourceName) ?? {
       succeeded: 0,
@@ -412,7 +393,13 @@ export async function collectDigestArticles(
   succeededSources.sort();
   failedSources.sort((a, b) => a.sourceName.localeCompare(b.sourceName));
 
-  // Deduplicate within batch by canonicalUrl (prefer non-null topicSlug)
+  return { succeededSources, failedSources };
+}
+
+async function deduplicateCandidates(
+  prisma: PrismaClient,
+  feedOutcomes: readonly FeedOutcome[],
+): Promise<CandidateArticle[]> {
   const dedupedByUrl = new Map<string, CandidateArticle>();
   for (const outcome of feedOutcomes) {
     if (!outcome.ok) {
@@ -429,43 +416,60 @@ export async function collectDigestArticles(
   }
 
   const candidateUrls = Array.from(dedupedByUrl.keys());
-  let newCandidates: CandidateArticle[] = [];
-
-  if (candidateUrls.length > 0) {
-    const existingRows = await deps.prisma.sourceArticle.findMany({
-      where: { canonicalUrl: { in: candidateUrls } },
-      select: { canonicalUrl: true },
-    });
-    const existingUrlSet = new Set(existingRows.map((row) => row.canonicalUrl));
-    newCandidates = Array.from(dedupedByUrl.values()).filter(
-      (candidate) => !existingUrlSet.has(candidate.canonicalUrl),
-    );
+  if (candidateUrls.length === 0) {
+    return [];
   }
 
-  // Extract bodies with bounded concurrency
+  const existingRows = await prisma.sourceArticle.findMany({
+    where: { canonicalUrl: { in: candidateUrls } },
+    select: { canonicalUrl: true },
+  });
+  const existingUrlSet = new Set(existingRows.map((row) => row.canonicalUrl));
+  return Array.from(dedupedByUrl.values()).filter(
+    (candidate) => !existingUrlSet.has(candidate.canonicalUrl),
+  );
+}
+
+interface ExtractedCandidate {
+  candidate: CandidateArticle;
+  extractedText: string;
+  isExcerptOnly: boolean;
+}
+
+async function extractArticleBodies(
+  candidates: readonly CandidateArticle[],
+  articleExtractor: ArticleExtractor,
+  logger: Logger,
+  options: {
+    articleTimeoutMs: number;
+    minExtractedTextLength: number;
+    extractionConcurrency: number;
+  },
+): Promise<{ items: ExtractedCandidate[]; excerptOnlyCount: number }> {
   let excerptOnlyCount = 0;
-  const extractedArticles = await mapWithConcurrency(
-    newCandidates,
-    extractionConcurrency,
-    async (candidate) => {
+
+  const items = await mapWithConcurrency(
+    candidates,
+    options.extractionConcurrency,
+    async (candidate): Promise<ExtractedCandidate> => {
       let extractedText: string | null = null;
       let isExcerptOnly = false;
 
       try {
         const extracted = await withTimeout(
           (signal) =>
-            deps.articleExtractor.extract(candidate.canonicalUrl, { signal }),
-          articleTimeoutMs,
+            articleExtractor.extract(candidate.canonicalUrl, { signal }),
+          options.articleTimeoutMs,
           `Article ${candidate.canonicalUrl}`,
         );
         const cleaned = extracted?.text
           ? normalizeExtractedText(extracted.text)
           : "";
-        if (cleaned.length >= minExtractedTextLength) {
+        if (cleaned.length >= options.minExtractedTextLength) {
           extractedText = cleaned.slice(0, MAX_EXTRACTED_TEXT_LENGTH);
         }
       } catch (err: unknown) {
-        deps.logger.warn("Article extraction failed; falling back to excerpt", {
+        logger.warn("Article extraction failed; falling back to excerpt", {
           sourceName: candidate.sourceName,
           canonicalUrl: candidate.canonicalUrl,
           reason: formatErrorReason(err),
@@ -489,50 +493,114 @@ export async function collectDigestArticles(
     },
   );
 
-  let digestId: string | null = null;
-  let persistedArticles: PersistedIngestArticle[] = [];
+  return { items, excerptOnlyCount };
+}
 
-  if (extractedArticles.length > 0) {
-    const digest = await findOrCreateDigest(deps.prisma, digestDate, runNow);
-    digestId = digest.id;
+async function persistCollectedArticles(
+  prisma: PrismaClient,
+  digestDate: string,
+  runNow: Date,
+  extractedArticles: readonly ExtractedCandidate[],
+): Promise<{ digestId: string | null; persistedArticles: PersistedIngestArticle[] }> {
+  if (extractedArticles.length === 0) {
+    return { digestId: null, persistedArticles: [] };
+  }
 
-    const topicByUrl = new Map(
-      extractedArticles.map((item) => [
-        item.candidate.canonicalUrl,
-        item.candidate.topicSlug,
-      ]),
+  const digest = await findOrCreateDigest(prisma, digestDate, runNow);
+  const topicByUrl = new Map(
+    extractedArticles.map((item) => [
+      item.candidate.canonicalUrl,
+      item.candidate.topicSlug,
+    ]),
+  );
+
+  const created = await prisma.sourceArticle.createManyAndReturn({
+    data: extractedArticles.map((item) => ({
+      digestId: digest.id,
+      sourceName: item.candidate.sourceName,
+      canonicalUrl: item.candidate.canonicalUrl,
+      title: item.candidate.title,
+      extractedText: item.extractedText,
+      isExcerptOnly: item.isExcerptOnly,
+      publishedAt: item.candidate.publishedAt,
+      fetchedAt: runNow,
+    })),
+    skipDuplicates: true,
+    select: {
+      id: true,
+      digestId: true,
+      sourceName: true,
+      canonicalUrl: true,
+      title: true,
+      extractedText: true,
+      isExcerptOnly: true,
+      publishedAt: true,
+    },
+  });
+
+  const persistedArticles = created.map((row) => ({
+    ...row,
+    sourceName: row.sourceName as PublisherName,
+    topicSlug: topicByUrl.get(row.canonicalUrl) ?? null,
+  }));
+
+  return { digestId: digest.id, persistedArticles };
+}
+
+export async function collectDigestArticles(
+  deps: CollectDigestArticlesDeps,
+): Promise<IngestCollectionResult> {
+  const startedAt = Date.now();
+  const runNow = deps.now();
+  const digestDate = getWibDateString(runNow);
+
+  const retryOptions: FeedRetryOptions = {
+    timeoutMs: deps.config?.feedTimeoutMs ?? DEFAULT_FEED_TIMEOUT_MS,
+    maxRetries: deps.config?.maxRetries ?? DEFAULT_MAX_RETRIES,
+    retryBaseDelayMs:
+      deps.config?.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS,
+    sleep: deps.config?.sleep ?? defaultSleep,
+  };
+  const articleTimeoutMs =
+    deps.config?.articleTimeoutMs ?? DEFAULT_ARTICLE_TIMEOUT_MS;
+  const freshnessWindowMs =
+    deps.config?.freshnessWindowMs ?? DEFAULT_FRESHNESS_WINDOW_MS;
+  const minExtractedTextLength =
+    deps.config?.minExtractedTextLength ?? DEFAULT_MIN_EXTRACTED_TEXT_LENGTH;
+  const extractionConcurrency =
+    deps.config?.extractionConcurrency ?? DEFAULT_EXTRACTION_CONCURRENCY;
+
+  const cutoffMs = runNow.getTime() - freshnessWindowMs;
+
+  const feedOutcomes = await Promise.all(
+    deps.feedRegistry.map((feed) =>
+      collectSingleFeed(feed, deps.rssFetcher, deps.logger, cutoffMs, retryOptions),
+    ),
+  );
+
+  const { succeededSources, failedSources } =
+    summarizePublisherOutcomes(feedOutcomes);
+
+  const newCandidates = await deduplicateCandidates(deps.prisma, feedOutcomes);
+
+  const { items: extractedArticles, excerptOnlyCount } =
+    await extractArticleBodies(
+      newCandidates,
+      deps.articleExtractor,
+      deps.logger,
+      {
+        articleTimeoutMs,
+        minExtractedTextLength,
+        extractionConcurrency,
+      },
     );
 
-    const created = await deps.prisma.sourceArticle.createManyAndReturn({
-      data: extractedArticles.map((item) => ({
-        digestId: digest.id,
-        sourceName: item.candidate.sourceName,
-        canonicalUrl: item.candidate.canonicalUrl,
-        title: item.candidate.title,
-        extractedText: item.extractedText,
-        isExcerptOnly: item.isExcerptOnly,
-        publishedAt: item.candidate.publishedAt,
-        fetchedAt: runNow,
-      })),
-      skipDuplicates: true,
-      select: {
-        id: true,
-        digestId: true,
-        sourceName: true,
-        canonicalUrl: true,
-        title: true,
-        extractedText: true,
-        isExcerptOnly: true,
-        publishedAt: true,
-      },
-    });
-
-    persistedArticles = created.map((row) => ({
-      ...row,
-      sourceName: row.sourceName as PublisherName,
-      topicSlug: topicByUrl.get(row.canonicalUrl) ?? null,
-    }));
-  }
+  const { digestId, persistedArticles } = await persistCollectedArticles(
+    deps.prisma,
+    digestDate,
+    runNow,
+    extractedArticles,
+  );
 
   const durationMs = Date.now() - startedAt;
 
