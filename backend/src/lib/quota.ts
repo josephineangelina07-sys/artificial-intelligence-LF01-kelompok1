@@ -67,6 +67,26 @@ export type ReserveDailyQuotaResult =
   | { reserved: true; dateWib: string; usedCount: number }
   | { reserved: false; dateWib: string; quota: QuotaStatus };
 
+async function rejectReservation(
+  prisma: PrismaClient,
+  userId: string,
+  dailyQuotaLimit: number,
+  now: Date,
+  dateWib: string,
+): Promise<ReserveDailyQuotaResult> {
+  const status = await getUserQuotaStatus(prisma, userId, dailyQuotaLimit, now);
+  const used =
+    dailyQuotaLimit > 0
+      ? Math.max(status.used, dailyQuotaLimit)
+      : status.used;
+
+  return {
+    reserved: false,
+    dateWib,
+    quota: buildQuotaStatus(used, dailyQuotaLimit, now),
+  };
+}
+
 export async function reserveDailyQuota(
   prisma: PrismaClient,
   userId: string,
@@ -76,15 +96,7 @@ export async function reserveDailyQuota(
   const dateWib = getWibDateString(now);
 
   if (dailyQuotaLimit <= 0) {
-    const existing = await prisma.dailyQuota.findUnique({
-      where: { userId_dateWib: { userId, dateWib } },
-      select: { usedCount: true },
-    });
-    return {
-      reserved: false,
-      dateWib,
-      quota: buildQuotaStatus(existing?.usedCount ?? 0, dailyQuotaLimit, now),
-    };
+    return rejectReservation(prisma, userId, dailyQuotaLimit, now, dateWib);
   }
 
   const rows = await prisma.$queryRaw<Array<{ usedCount: number }>>`
@@ -107,17 +119,7 @@ export async function reserveDailyQuota(
     };
   }
 
-  const existing = await prisma.dailyQuota.findUnique({
-    where: { userId_dateWib: { userId, dateWib } },
-    select: { usedCount: true },
-  });
-  const used = Math.max(existing?.usedCount ?? dailyQuotaLimit, dailyQuotaLimit);
-
-  return {
-    reserved: false,
-    dateWib,
-    quota: buildQuotaStatus(used, dailyQuotaLimit, now),
-  };
+  return rejectReservation(prisma, userId, dailyQuotaLimit, now, dateWib);
 }
 
 export async function refundDailyQuota(
