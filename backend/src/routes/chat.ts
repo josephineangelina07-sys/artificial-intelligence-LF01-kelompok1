@@ -13,7 +13,11 @@ import {
 } from "../lib/chat/gemini.js";
 import { AppError, ok } from "../lib/envelope.js";
 import type { Logger } from "../lib/logger.js";
-import { getUserQuotaStatus } from "../lib/quota.js";
+import {
+  getUserQuotaStatus,
+  refundDailyQuota,
+  reserveDailyQuota,
+} from "../lib/quota.js";
 
 export interface StoryChatRouterDeps {
   prisma: PrismaClient;
@@ -233,28 +237,70 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
       throw new AppError(404, "NOT_FOUND", "Story not found");
     }
 
-    const thread = await findOrCreateChatThread(
+    const reservation = await reserveDailyQuota(
       deps.prisma,
       authUser.id,
-      story.id,
+      deps.dailyQuotaLimit,
+      deps.now(),
     );
+    if (!reservation.reserved) {
+      throw new AppError(
+        429,
+        "RATE_LIMITED",
+        "Daily AI chat quota exceeded",
+        reservation.quota,
+      );
+    }
 
-    const recentMessagesDesc = await deps.prisma.chatMessage.findMany({
-      where: { threadId: thread.id },
-      orderBy: [{ createdAt: "desc" }, { sequence: "desc" }],
-      take: MAX_CHAT_HISTORY_MESSAGES,
-      select: { role: true, content: true },
-    });
-    const history = recentMessagesDesc.reverse();
+    let refunded = false;
+    const tryRefundQuota = async (): Promise<void> => {
+      if (refunded) {
+        return;
+      }
+      refunded = true;
+      try {
+        await refundDailyQuota(deps.prisma, authUser.id, reservation.dateWib);
+      } catch (refundErr: unknown) {
+        deps.logger.error("Failed to refund DailyQuota", {
+          storyId: story.id,
+          dateWib: reservation.dateWib,
+          errorName:
+            refundErr instanceof Error ? refundErr.name : "UnknownError",
+        });
+      }
+    };
 
-    const userMessage = await deps.prisma.chatMessage.create({
-      data: {
-        threadId: thread.id,
-        role: "USER",
-        content: parsed.data.content,
-      },
-      select: { id: true },
-    });
+    let thread: { id: string };
+    let history: Array<{ role: "USER" | "ASSISTANT"; content: string }>;
+    let userMessage: { id: string };
+
+    try {
+      thread = await findOrCreateChatThread(
+        deps.prisma,
+        authUser.id,
+        story.id,
+      );
+
+      const recentMessagesDesc = await deps.prisma.chatMessage.findMany({
+        where: { threadId: thread.id },
+        orderBy: [{ createdAt: "desc" }, { sequence: "desc" }],
+        take: MAX_CHAT_HISTORY_MESSAGES,
+        select: { role: true, content: true },
+      });
+      history = recentMessagesDesc.reverse();
+
+      userMessage = await deps.prisma.chatMessage.create({
+        data: {
+          threadId: thread.id,
+          role: "USER",
+          content: parsed.data.content,
+        },
+        select: { id: true },
+      });
+    } catch (preStreamErr: unknown) {
+      await tryRefundQuota();
+      throw preStreamErr;
+    }
 
     const assistantMessageId = randomUUID();
 
@@ -276,6 +322,8 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
       userMessageId: userMessage.id,
       assistantMessageId,
     });
+
+    let messageEndEmitted = false;
 
     try {
       let fullText = "";
@@ -338,6 +386,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         createdAt: assistantMessage.createdAt.toISOString(),
         quota,
       });
+      messageEndEmitted = true;
       res.end();
     } catch (err: unknown) {
       deps.logger.error("Story chat stream failed", {
@@ -345,6 +394,10 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         threadId: thread.id,
         errorName: err instanceof Error ? err.name : "UnknownError",
       });
+
+      if (!messageEndEmitted) {
+        await tryRefundQuota();
+      }
 
       if (!res.writableEnded && !res.destroyed) {
         writeSseEvent(res, "error", {

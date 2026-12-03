@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CANONICAL_TOPIC_SLUGS } from "../db/seedTopics.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
-import { buildQuotaStatus, getWibDateString } from "../lib/quota.js";
+import { getUserQuotaStatus } from "../lib/quota.js";
 
 export interface UsersRouterDeps {
   prisma: PrismaClient;
@@ -29,26 +29,20 @@ export function createUsersRouter(deps: UsersRouterDeps): Router {
   router.get("/me", async (req, res) => {
     const authUser = req.authUser!;
     const currentNow = deps.now();
-    const dateWib = getWibDateString(currentNow);
 
-    const [userTopics, dailyQuota] = await Promise.all([
+    const [userTopics, quota] = await Promise.all([
       deps.prisma.userTopic.findMany({
         where: { userId: authUser.id },
         orderBy: { topic: { slug: "asc" } },
         select: { topic: { select: TOPIC_SELECT } },
       }),
-      deps.prisma.dailyQuota.findUnique({
-        where: {
-          userId_dateWib: {
-            userId: authUser.id,
-            dateWib,
-          },
-        },
-        select: { usedCount: true },
-      }),
+      getUserQuotaStatus(
+        deps.prisma,
+        authUser.id,
+        deps.dailyQuotaLimit,
+        currentNow,
+      ),
     ]);
-
-    const used = dailyQuota?.usedCount ?? 0;
 
     res.status(200).json(
       ok({
@@ -58,7 +52,7 @@ export function createUsersRouter(deps: UsersRouterDeps): Router {
         createdAt: authUser.createdAt,
         updatedAt: authUser.updatedAt,
         topics: userTopics.map((ut) => ut.topic),
-        quota: buildQuotaStatus(used, deps.dailyQuotaLimit, currentNow),
+        quota,
       }),
     );
   });

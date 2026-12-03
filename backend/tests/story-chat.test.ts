@@ -457,9 +457,9 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
       expect(endPayload.messageId).toBe(startPayload.assistantMessageId);
       expect(Number.isNaN(Date.parse(endPayload.createdAt))).toBe(false);
       expect(endPayload.quota).toEqual({
-        used: 0,
+        used: 1,
         limit: 15,
-        remaining: 15,
+        remaining: 14,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 

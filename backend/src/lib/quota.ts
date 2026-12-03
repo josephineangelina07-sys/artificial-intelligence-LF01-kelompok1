@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import {
   getNextWibMidnightIso,
@@ -60,4 +61,78 @@ export async function getUserQuotaStatus(
   });
 
   return buildQuotaStatus(dailyQuota?.usedCount ?? 0, dailyQuotaLimit, now);
+}
+
+export type ReserveDailyQuotaResult =
+  | { reserved: true; dateWib: string; usedCount: number }
+  | { reserved: false; dateWib: string; quota: QuotaStatus };
+
+export async function reserveDailyQuota(
+  prisma: PrismaClient,
+  userId: string,
+  dailyQuotaLimit: number,
+  now: Date,
+): Promise<ReserveDailyQuotaResult> {
+  const dateWib = getWibDateString(now);
+
+  if (dailyQuotaLimit <= 0) {
+    const existing = await prisma.dailyQuota.findUnique({
+      where: { userId_dateWib: { userId, dateWib } },
+      select: { usedCount: true },
+    });
+    return {
+      reserved: false,
+      dateWib,
+      quota: buildQuotaStatus(existing?.usedCount ?? 0, dailyQuotaLimit, now),
+    };
+  }
+
+  const rows = await prisma.$queryRaw<Array<{ usedCount: number }>>`
+    INSERT INTO "DailyQuota" ("id", "userId", "dateWib", "usedCount", "updatedAt")
+    VALUES (${randomUUID()}, ${userId}::uuid, ${dateWib}, 1, NOW())
+    ON CONFLICT ("userId", "dateWib")
+    DO UPDATE SET
+      "usedCount" = "DailyQuota"."usedCount" + 1,
+      "updatedAt" = NOW()
+    WHERE "DailyQuota"."usedCount" < ${dailyQuotaLimit}
+    RETURNING "usedCount"
+  `;
+
+  const reservedRow = rows[0];
+  if (reservedRow) {
+    return {
+      reserved: true,
+      dateWib,
+      usedCount: reservedRow.usedCount,
+    };
+  }
+
+  const existing = await prisma.dailyQuota.findUnique({
+    where: { userId_dateWib: { userId, dateWib } },
+    select: { usedCount: true },
+  });
+  const used = Math.max(existing?.usedCount ?? dailyQuotaLimit, dailyQuotaLimit);
+
+  return {
+    reserved: false,
+    dateWib,
+    quota: buildQuotaStatus(used, dailyQuotaLimit, now),
+  };
+}
+
+export async function refundDailyQuota(
+  prisma: PrismaClient,
+  userId: string,
+  dateWib: string,
+): Promise<void> {
+  await prisma.dailyQuota.updateMany({
+    where: {
+      userId,
+      dateWib,
+      usedCount: { gt: 0 },
+    },
+    data: {
+      usedCount: { decrement: 1 },
+    },
+  });
 }
