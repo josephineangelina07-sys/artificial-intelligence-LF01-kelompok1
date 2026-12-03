@@ -13,6 +13,8 @@ import {
   createErrorHandler,
   notFoundHandler,
 } from "./middleware/errorHandler.js";
+import { createDigestRouter } from "./routes/digest.js";
+import { createStoriesRouter } from "./routes/stories.js";
 import { createUsersRouter } from "./routes/users.js";
 
 export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
@@ -35,7 +37,7 @@ export function createApp(deps: AppDeps): Express {
     deps.dailyQuotaLimit ??
     parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
   const now = deps.now ?? (() => new Date());
-  const { requireAuth } = createAuthMiddleware({
+  const { requireAuth, optionalAuth } = createAuthMiddleware({
     prisma: deps.prisma,
     authVerifier,
   });
@@ -68,6 +70,23 @@ export function createApp(deps: AppDeps): Express {
     });
     res.status(200).json(ok(topics));
   });
+
+  app.use(
+    "/api/v1/digest",
+    optionalAuth,
+    createDigestRouter({
+      prisma: deps.prisma,
+      now,
+    }),
+  );
+
+  app.use(
+    "/api/v1/stories",
+    optionalAuth,
+    createStoriesRouter({
+      prisma: deps.prisma,
+    }),
+  );
 
   app.use(
     "/api/v1/users",

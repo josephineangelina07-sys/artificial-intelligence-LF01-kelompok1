@@ -14,6 +14,7 @@ model Topic {
   isCustom   Boolean     @default(false)
   createdAt  DateTime    @default(now())
   userTopics UserTopic[]
+  stories    Story[]
 }
 
 model User {
@@ -46,4 +47,50 @@ model DailyQuota {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, dateWib])
+}
+
+model Digest {
+  id             String          @id @default(uuid())
+  digestDate     String          @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  stories        Story[]
+  sourceArticles SourceArticle[]
+}
+
+model Story {
+  id                    String          @id @default(uuid())
+  digestId              String
+  topicId               String
+  title                 String
+  summary               String
+  keyPoints             Json
+  perspectiveComparison Json
+  sourceCount           Int             @default(1)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  digest                Digest          @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  topic                 Topic           @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  sourceArticles        SourceArticle[]
+
+  @@index([digestId, topicId])
+  @@index([digestId, sourceCount, updatedAt])
+}
+
+model SourceArticle {
+  id            String   @id @default(uuid())
+  digestId      String
+  storyId       String?
+  sourceName    String
+  canonicalUrl  String   @unique
+  title         String
+  extractedText String?  @db.Text
+  isExcerptOnly Boolean  @default(false)
+  publishedAt   DateTime
+  fetchedAt     DateTime @default(now())
+  digest        Digest   @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  story         Story?   @relation(fields: [storyId], references: [id], onDelete: SetNull)
+
+  @@index([digestId])
+  @@index([storyId])
 }
