@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 
 export interface VerifiedAuthUser {
   id: string;
@@ -48,7 +48,7 @@ export function createSupabaseAuthVerifier(
   supabaseUrl: string,
   supabaseKey: string,
 ): AuthVerifier {
-  const client: SupabaseClient = createClient(supabaseUrl, supabaseKey, {
+  const client = createClient(supabaseUrl, supabaseKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -76,7 +76,6 @@ export function createSupabaseAuthVerifier(
 
       const user = data.user;
       if (
-        !user ||
         !UUID_REGEX.test(user.id) ||
         typeof user.email !== "string" ||
         user.email.trim().length === 0
@@ -89,9 +88,7 @@ export function createSupabaseAuthVerifier(
         user: {
           id: user.id,
           email: user.email,
-          displayName: extractDisplayName(
-            user.user_metadata as Record<string, unknown> | undefined,
-          ),
+          displayName: extractDisplayName(user.user_metadata),
         },
       };
     },

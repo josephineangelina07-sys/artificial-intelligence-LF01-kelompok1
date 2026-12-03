@@ -12,6 +12,7 @@ export interface AuthenticatedUser {
 }
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       authUser?: AuthenticatedUser;
@@ -35,7 +36,7 @@ function isPrismaUniqueViolation(
     typeof err === "object" &&
     err !== null &&
     "code" in err &&
-    (err as { code: unknown }).code === "P2002"
+    err.code === "P2002"
   );
 }
 

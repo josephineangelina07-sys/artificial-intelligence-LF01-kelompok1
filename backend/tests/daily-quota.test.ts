@@ -434,7 +434,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
       expect(okResponses).toHaveLength(1);
       expect(rateLimitedResponses).toHaveLength(5);
 
-      const okEvents = parseSseEvents(okResponses[0]!.text);
+      const okEvents = parseSseEvents(okResponses[0].text);
       const endData = okEvents.find((e) => e.event === "message_end")?.data as {
         quota: unknown;
       };
@@ -554,7 +554,10 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
 
       expect(failRes.status).toBe(200);
       const failEvents = parseSseEvents(failRes.text);
-      expect(failEvents.map((e) => e.event)).toEqual(["message_start", "error"]);
+      expect(failEvents.map((e) => e.event)).toEqual([
+        "message_start",
+        "error",
+      ]);
 
       const [meRes, chatRes] = await Promise.all([
         request(app)
@@ -587,7 +590,8 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
 
       expect(retryRes.status).toBe(200);
       const retryEvents = parseSseEvents(retryRes.text);
-      const endData = retryEvents.find((e) => e.event === "message_end")?.data as {
+      const endData = retryEvents.find((e) => e.event === "message_end")
+        ?.data as {
         quota: unknown;
       };
       expect(endData.quota).toEqual({
@@ -896,8 +900,14 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         orderBy: { dateWib: "asc" },
       });
       expect(quotaRows).toHaveLength(2);
-      expect(quotaRows[0]).toMatchObject({ dateWib: "2026-12-03", usedCount: 1 });
-      expect(quotaRows[1]).toMatchObject({ dateWib: "2026-12-04", usedCount: 1 });
+      expect(quotaRows[0]).toMatchObject({
+        dateWib: "2026-12-03",
+        usedCount: 1,
+      });
+      expect(quotaRows[1]).toMatchObject({
+        dateWib: "2026-12-04",
+        usedCount: 1,
+      });
     });
   });
 });

@@ -57,19 +57,17 @@ async function readTextWithLimit(
   let totalBytes = 0;
 
   try {
-    while (true) {
+    for (;;) {
       const { done, value } = await reader.read();
       if (done) {
         break;
       }
-      if (value) {
-        totalBytes += value.byteLength;
-        if (totalBytes > maxBytes) {
-          await reader.cancel();
-          throw new Error(`Response exceeded max size of ${maxBytes} bytes`);
-        }
-        chunks.push(value);
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error(`Response exceeded max size of ${maxBytes} bytes`);
       }
+      chunks.push(value);
     }
   } finally {
     reader.releaseLock();
@@ -138,7 +136,7 @@ export function createDefaultRssFetcher(): RssFetcher {
           "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
       });
       const feed = await parser.parseString(xml);
-      return (feed.items ?? []).map((item) => ({
+      return feed.items.map((item) => ({
         title: typeof item.title === "string" ? item.title : "",
         link: typeof item.link === "string" ? item.link : "",
         description:
@@ -169,10 +167,7 @@ export function normalizeExtractedText(text: string): string {
 }
 
 export function createReadabilityArticleExtractor(options?: {
-  fetchHtml?: (
-    url: string,
-    opts?: { signal?: AbortSignal },
-  ) => Promise<string>;
+  fetchHtml?: (url: string, opts?: { signal?: AbortSignal }) => Promise<string>;
 }): ArticleExtractor {
   const fetchHtml =
     options?.fetchHtml ??

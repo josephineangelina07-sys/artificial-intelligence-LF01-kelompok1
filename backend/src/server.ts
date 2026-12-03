@@ -141,19 +141,21 @@ const server = app.listen(port, () => {
   logger.info("NewsBit backend listening", { port, corsOrigin });
 });
 
-async function shutdown(signal: string): Promise<void> {
+function shutdown(signal: string): void {
   logger.info("Shutting down server", { signal });
   ingestScheduler?.stop();
-  server.close(async () => {
-    try {
-      await prisma.$disconnect();
-    } catch (err: unknown) {
-      logger.error("Failed to disconnect Prisma cleanly", {
-        error: err instanceof Error ? err.message : String(err),
+  server.close(() => {
+    void prisma
+      .$disconnect()
+      .then(() => {
+        process.exit(0);
+      })
+      .catch((err: unknown) => {
+        logger.error("Failed to disconnect Prisma cleanly", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        process.exit(1);
       });
-      process.exit(1);
-    }
-    process.exit(0);
   });
 }
 

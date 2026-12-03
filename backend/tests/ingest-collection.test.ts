@@ -61,8 +61,16 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         logger: silentLogger,
         ingestSecret: "super-secret-ingest-key",
         feedRegistry: [],
-        rssFetcher: { async fetchFeed() { return []; } },
-        articleExtractor: { async extract() { return null; } },
+        rssFetcher: {
+          async fetchFeed() {
+            return [];
+          },
+        },
+        articleExtractor: {
+          async extract() {
+            return null;
+          },
+        },
       });
 
       const missingRes = await request(appWithSecret).post(
@@ -95,8 +103,16 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         logger: silentLogger,
         ingestSecret: "",
         feedRegistry: [],
-        rssFetcher: { async fetchFeed() { return []; } },
-        articleExtractor: { async extract() { return null; } },
+        rssFetcher: {
+          async fetchFeed() {
+            return [];
+          },
+        },
+        articleExtractor: {
+          async extract() {
+            return null;
+          },
+        },
       });
 
       const unsetRes = await request(appWithoutSecret)
@@ -239,7 +255,10 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
           },
         },
         rssFetcher: {
-          async fetchFeed(url: string, opts?: { signal?: AbortSignal }): Promise<RawRssItem[]> {
+          async fetchFeed(
+            url: string,
+            opts?: { signal?: AbortSignal },
+          ): Promise<RawRssItem[]> {
             const attempt = (attemptsByUrl.get(url) ?? 0) + 1;
             attemptsByUrl.set(url, attempt);
 
@@ -321,9 +340,13 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       });
 
       // CNN retried 2 times (3 attempts total), Detik retried 2 times (3 attempts total)
-      expect(attemptsByUrl.get("https://www.cnnindonesia.com/ekonomi/rss")).toBe(3);
+      expect(
+        attemptsByUrl.get("https://www.cnnindonesia.com/ekonomi/rss"),
+      ).toBe(3);
       expect(attemptsByUrl.get("https://finance.detik.com/rss")).toBe(3);
-      expect(attemptsByUrl.get("https://www.antaranews.com/rss/politik.xml")).toBe(1);
+      expect(
+        attemptsByUrl.get("https://www.antaranews.com/rss/politik.xml"),
+      ).toBe(1);
       // Exponential backoff: 25ms, 50ms
       expect(sleepDelays).toEqual(expect.arrayContaining([25, 50]));
 
@@ -473,7 +496,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         logger: silentLogger,
         ingestSecret: "secret-123",
         now: () => now,
-        feedRegistry: [testFeeds[0]!],
+        feedRegistry: [testFeeds[0]],
         ingestConfig: { maxRetries: 0 },
         rssFetcher: {
           async fetchFeed() {
@@ -486,7 +509,11 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
             ];
           },
         },
-        articleExtractor: { async extract() { return null; } },
+        articleExtractor: {
+          async extract() {
+            return null;
+          },
+        },
       });
 
       const outageRes = await request(totalOutageApp)
@@ -598,9 +625,8 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       ];
 
-      const longParagraph = "Berita ekonomi Indonesia tumbuh stabil tahun ini. ".repeat(
-        400,
-      ); // > 15,000 chars
+      const longParagraph =
+        "Berita ekonomi Indonesia tumbuh stabil tahun ini. ".repeat(400); // > 15,000 chars
 
       const readabilityExtractor = createReadabilityArticleExtractor({
         async fetchHtml(url: string) {

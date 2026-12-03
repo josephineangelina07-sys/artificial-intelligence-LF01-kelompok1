@@ -428,18 +428,18 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
         "message_end",
       ]);
 
-      const startPayload = events[0]!.data as {
+      const startPayload = events[0].data as {
         userMessageId: string;
         assistantMessageId: string;
       };
       expect(startPayload.userMessageId).toBeTruthy();
       expect(startPayload.assistantMessageId).toBeTruthy();
 
-      expect(events[1]!.data).toEqual({ text: "Berdasarkan laporan, " });
-      expect(events[2]!.data).toEqual({
+      expect(events[1].data).toEqual({ text: "Berdasarkan laporan, " });
+      expect(events[2].data).toEqual({
         text: "BI menahan suku bunga di 6,00%.",
       });
-      expect(events[3]!.data).toEqual({
+      expect(events[3].data).toEqual({
         citations: [
           { title: "CNN Indonesia", url: "https://example.com/news/1" },
           {
@@ -449,7 +449,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
         ],
       });
 
-      const endPayload = events[4]!.data as {
+      const endPayload = events[4].data as {
         messageId: string;
         createdAt: string;
         quota: unknown;
@@ -465,7 +465,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
 
       // Verify grounding inputs passed to StoryChatAgent
       expect(capturedInputs).toHaveLength(1);
-      const agentInput = capturedInputs[0]!;
+      const agentInput = capturedInputs[0];
       expect(agentInput.systemInstruction.toLowerCase()).toContain("cite");
       expect(agentInput.systemInstruction.toLowerCase()).toContain(
         "tidak ditemukan",
@@ -575,7 +575,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
 
       expect(res.status).toBe(200);
       expect(capturedInputs).toHaveLength(1);
-      const history = capturedInputs[0]!.history;
+      const history = capturedInputs[0].history;
       expect(history).toHaveLength(MAX_CHAT_HISTORY_MESSAGES);
       expect(history.map((m) => m.content)).toEqual([
         "History message 3",
@@ -627,7 +627,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
         "delta",
         "error",
       ]);
-      expect(events[2]!.data).toEqual({
+      expect(events[2].data).toEqual({
         code: "AI_PROVIDER_ERROR",
         message: "Failed to generate AI response",
       });
@@ -668,7 +668,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
       expect(res.status).toBe(200);
       const events = parseSseEvents(res.text);
       expect(events.map((e) => e.event)).toEqual(["message_start", "error"]);
-      expect(events[1]!.data).toEqual({
+      expect(events[1].data).toEqual({
         code: "AI_PROVIDER_ERROR",
         message: "Failed to generate AI response",
       });

@@ -11,3 +11,10 @@ Default five canonical roles (`needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context (`GLOSSARY.md` + `docs/adr/` at repo root). See `docs/agents/domain.md`.
+
+## Workspace
+
+- **Backend**: Express + TypeScript + Prisma 7 service in `backend/` (test DB in `backend/.env.test`). Run `npm run check` from `backend/`.
+- **Review standards**: Read `CODING_STANDARDS.md` during code review.
+- **Local DB & shell**: See `docs/dev-setup.md` for Postgres container, test migrations, and Windows PowerShell tips.
+- **File listing**: List repository files with `git ls-files`.
