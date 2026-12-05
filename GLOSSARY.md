@@ -43,3 +43,7 @@ _Avoid_: Favorite, saved item, pin
 **ReadingHistory**:
 The record of which **Story** items a **User** opened while signed in, keeping one entry per **Story** with its first and most recent read times.
 _Avoid_: Log, recently viewed, activity
+
+**Storyline**:
+A chain of **Story** items from successive **Digest**s that cover one ongoing event, each linked to its predecessor with a short note of what changed.
+_Avoid_: Thread (clashes with **ChatThread**), saga, follow-up

@@ -243,4 +243,77 @@ describe("Groq token usage structured logging", () => {
 
     expect(infoCalls).toEqual([]);
   });
+
+  it("keeps the synthesis prompt and schema unchanged when storyline candidates are omitted or empty, and includes recentStories + storyline fields when candidates exist", async () => {
+    createCompletionMock
+      .mockResolvedValueOnce({
+        choices: [{ message: { content: JSON.stringify({ stories: [] }) } }],
+      })
+      .mockResolvedValueOnce({
+        choices: [{ message: { content: JSON.stringify({ stories: [] }) } }],
+      })
+      .mockResolvedValueOnce({
+        choices: [{ message: { content: JSON.stringify({ stories: [] }) } }],
+      });
+
+    const synthesizer = createGroqStorySynthesizer(
+      "test-key",
+      "openai/gpt-oss-120b",
+    );
+    const sampleArticle = {
+      id: "a1",
+      sourceName: "CNN Indonesia" as const,
+      title: "Sidang Lanjutan Kasus Korupsi",
+      extractedText: "Isi berita sidang lanjutan.",
+      publishedAt: new Date("2026-12-03T00:00:00.000Z"),
+    };
+
+    await synthesizer.synthesizeTopic("nasional", [sampleArticle]);
+    await synthesizer.synthesizeTopic("nasional", [sampleArticle], {
+      candidates: [],
+    });
+
+    const firstCall = createCompletionMock.mock.calls[0][0];
+    const secondCall = createCompletionMock.mock.calls[1][0];
+    expect(secondCall).toEqual(firstCall);
+
+    const firstPayload = JSON.parse(firstCall.messages[1].content);
+    expect(firstPayload.recentStories).toBeUndefined();
+    const firstStoryProps =
+      firstCall.response_format.json_schema.schema.properties.stories.items
+        .properties;
+    expect(firstStoryProps.continuesStoryId).toBeUndefined();
+    expect(firstStoryProps.whatsNew).toBeUndefined();
+
+    const candidates = [
+      {
+        id: "prev-story-1",
+        digestDate: "2026-12-02",
+        title: "Sidang Perdana Kasus Korupsi",
+        summary: "Terdakwa menjalani sidang perdana di Tipikor.",
+      },
+    ];
+    await synthesizer.synthesizeTopic("nasional", [sampleArticle], {
+      candidates,
+    });
+
+    const thirdCall = createCompletionMock.mock.calls[2][0];
+    const thirdPayload = JSON.parse(thirdCall.messages[1].content);
+    expect(thirdPayload.recentStories).toEqual(candidates);
+    expect(thirdCall.messages[0].content).toContain("continuesStoryId");
+    expect(thirdCall.messages[0].content).toContain("whatsNew");
+
+    const thirdStorySchema =
+      thirdCall.response_format.json_schema.schema.properties.stories.items;
+    expect(thirdStorySchema.properties.continuesStoryId).toEqual({
+      type: ["string", "null"],
+    });
+    expect(thirdStorySchema.properties.whatsNew).toEqual({
+      type: ["string", "null"],
+    });
+    expect(thirdStorySchema.required).toEqual(
+      expect.arrayContaining(["continuesStoryId", "whatsNew"]),
+    );
+    expect(thirdStorySchema.additionalProperties).toBe(false);
+  });
 });

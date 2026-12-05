@@ -8,6 +8,7 @@ import type {
   Me,
   Paginated,
   StoryDetail,
+  StorylineEntry,
   Topic,
   TopicSlug,
 } from "./types";
@@ -49,6 +50,14 @@ export function getStory(storyId: string, accessToken?: Token) {
   return apiRequest<StoryDetail>(`/stories/${encodeURIComponent(storyId)}`, {
     accessToken,
   });
+}
+
+/** Returns the Storyline containing `storyId` (oldest first, capped at 14). */
+export function getStoryTimeline(storyId: string, accessToken?: Token) {
+  return apiRequest<StorylineEntry[]>(
+    `/stories/${encodeURIComponent(storyId)}/timeline`,
+    { accessToken },
+  );
 }
 
 // ---- Login required ----

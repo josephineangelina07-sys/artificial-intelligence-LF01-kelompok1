@@ -7,12 +7,18 @@ import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { Logger } from "../logger.js";
 import {
   formatErrorReason,
+  isPrismaUniqueViolation,
   mapWithConcurrency,
   withTimeout,
   type IngestConfig,
   type PersistedIngestArticle,
 } from "./collector.js";
-import type { StorySynthesizer, SynthesisArticleInput } from "./groq.js";
+import type {
+  StorylineCandidateInput,
+  StorySynthesizer,
+  SynthesisArticleInput,
+} from "./groq.js";
+import { getPreviousWibDateStrings } from "../wib.js";
 
 // Sized for Groq Developer Plan (~250K TPM / 1,000 RPM) with a per-Topic
 // cap as a cost guardrail. The timeout leaves room for groq-sdk's retry-after
@@ -22,6 +28,9 @@ export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 20;
 export const DEFAULT_SYNTHESIS_CHUNK_SIZE = 20;
 export const DEFAULT_MAX_ARTICLE_PROMPT_CHARS = 1_500;
 export const DEFAULT_SYNTHESIS_CONCURRENCY = 3;
+export const DEFAULT_STORYLINE_LOOKBACK_DAYS = 2;
+export const DEFAULT_MAX_STORYLINE_CANDIDATES = 10;
+export const DEFAULT_MAX_CANDIDATE_SUMMARY_CHARS = 200;
 
 const FRESHNESS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -108,6 +117,8 @@ export const synthesizedStorySchema = z.object({
   keyPoints: z.array(z.string().trim().min(1)).min(1),
   perspectiveComparison: z.array(perspectiveComparisonItemSchema),
   sourceArticleIds: z.array(z.string().trim().min(1)).min(1),
+  continuesStoryId: z.string().trim().nullable().optional().default(null),
+  whatsNew: z.string().trim().nullable().optional().default(null),
 });
 
 export const topicSynthesisResponseSchema = z.object({
@@ -134,6 +145,8 @@ interface ValidatedStoryOutput {
   keyPoints: string[];
   perspectiveComparison: Array<{ sourceName: string; angle: string }>;
   uniqueSourceArticleIds: string[];
+  previousStoryId: string | null;
+  whatsNew: string | null;
 }
 
 function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
@@ -383,6 +396,9 @@ async function classifyGeneralArticles(
 function validateSynthesisStories(
   raw: string,
   allowedIds: ReadonlySet<string>,
+  allowedCandidateIds: ReadonlySet<string>,
+  logger: Logger,
+  topicSlug: CanonicalTopicSlug,
 ):
   | { ok: true; stories: ValidatedStoryOutput[] }
   | { ok: false; reason: string } {
@@ -405,6 +421,7 @@ function validateSynthesisStories(
   }
 
   const claimedIds = new Set<string>();
+  const claimedCandidateIds = new Set<string>();
   const validatedStories: ValidatedStoryOutput[] = [];
 
   for (const story of zodResult.data.stories) {
@@ -428,22 +445,174 @@ function validateSynthesisStories(
       claimedIds.add(articleId);
     }
 
+    const rawContinuesId =
+      story.continuesStoryId && story.continuesStoryId.length > 0
+        ? story.continuesStoryId
+        : null;
+    const rawWhatsNew =
+      story.whatsNew && story.whatsNew.length > 0 ? story.whatsNew : null;
+
+    let previousStoryId: string | null = null;
+    let whatsNew: string | null = null;
+
+    if (rawContinuesId !== null) {
+      if (!allowedCandidateIds.has(rawContinuesId)) {
+        logger.warn("Dropping invalid storyline link: candidate not in batch", {
+          topicSlug,
+          continuesStoryId: rawContinuesId,
+        });
+      } else if (claimedCandidateIds.has(rawContinuesId)) {
+        logger.warn("Dropping duplicate storyline link claimed in same batch", {
+          topicSlug,
+          continuesStoryId: rawContinuesId,
+        });
+      } else {
+        claimedCandidateIds.add(rawContinuesId);
+        previousStoryId = rawContinuesId;
+        whatsNew = rawWhatsNew;
+        if (whatsNew === null) {
+          logger.warn("Storyline link has empty whatsNew", {
+            topicSlug,
+            continuesStoryId: rawContinuesId,
+          });
+        }
+      }
+    } else if (rawWhatsNew !== null) {
+      logger.warn("Dropping whatsNew without a storyline link", {
+        topicSlug,
+      });
+    }
+
     validatedStories.push({
       title: story.title,
       summary: story.summary,
       keyPoints: story.keyPoints,
       perspectiveComparison: story.perspectiveComparison,
       uniqueSourceArticleIds,
+      previousStoryId,
+      whatsNew,
     });
   }
 
   return { ok: true, stories: validatedStories };
 }
 
+async function loadStorylineCandidates(
+  prisma: PrismaClient,
+  options: {
+    topicId: string;
+    currentDigestId: string;
+    runNow: Date;
+    lookbackDays: number;
+    maxCandidates: number;
+    maxSummaryChars: number;
+  },
+): Promise<StorylineCandidateInput[]> {
+  const lookbackDates = getPreviousWibDateStrings(
+    options.runNow,
+    options.lookbackDays,
+  );
+  if (lookbackDates.length === 0 || options.maxCandidates <= 0) {
+    return [];
+  }
+
+  const rows = await prisma.story.findMany({
+    where: {
+      topicId: options.topicId,
+      digestId: { not: options.currentDigestId },
+      digest: { digestDate: { in: lookbackDates } },
+      nextStory: { is: null },
+    },
+    orderBy: [
+      { digest: { digestDate: "desc" } },
+      { updatedAt: "desc" },
+      { id: "asc" },
+    ],
+    take: options.maxCandidates,
+    select: {
+      id: true,
+      title: true,
+      summary: true,
+      digest: { select: { digestDate: true } },
+    },
+  });
+
+  const summaryLimit = Math.max(0, options.maxSummaryChars);
+  return rows.map((row) => ({
+    id: row.id,
+    digestDate: row.digest.digestDate,
+    title: row.title,
+    summary: row.summary.slice(0, summaryLimit),
+  }));
+}
+
+type PrismaTx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
+
+async function createStoryWithRaceFallback(
+  tx: PrismaTx,
+  logger: Logger,
+  topicSlug: CanonicalTopicSlug,
+  storyInput: ValidatedStoryOutput,
+  baseData: {
+    digestId: string;
+    topicId: string;
+    title: string;
+    summary: string;
+    keyPoints: string[];
+    perspectiveComparison: Array<{ sourceName: string; angle: string }>;
+    sourceCount: number;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+): Promise<{ id: string; usedCandidateId: string | null }> {
+  if (storyInput.previousStoryId === null) {
+    const created = await tx.story.create({
+      data: { ...baseData, previousStoryId: null, whatsNew: null },
+      select: { id: true },
+    });
+    return { id: created.id, usedCandidateId: null };
+  }
+
+  // Savepoint prevents a P2002 unique-constraint race from aborting the
+  // surrounding PostgreSQL transaction (25P02).
+  await tx.$executeRaw`SAVEPOINT storyline_link`;
+  try {
+    const created = await tx.story.create({
+      data: {
+        ...baseData,
+        previousStoryId: storyInput.previousStoryId,
+        whatsNew: storyInput.whatsNew,
+      },
+      select: { id: true },
+    });
+    await tx.$executeRaw`RELEASE SAVEPOINT storyline_link`;
+    return { id: created.id, usedCandidateId: storyInput.previousStoryId };
+  } catch (err: unknown) {
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT storyline_link`;
+    await tx.$executeRaw`RELEASE SAVEPOINT storyline_link`;
+    if (!isPrismaUniqueViolation(err)) {
+      throw err;
+    }
+    logger.warn(
+      "Storyline link lost unique-constraint race; creating Story without link",
+      {
+        topicSlug,
+        continuesStoryId: storyInput.previousStoryId,
+      },
+    );
+    const created = await tx.story.create({
+      data: { ...baseData, previousStoryId: null, whatsNew: null },
+      select: { id: true },
+    });
+    return { id: created.id, usedCandidateId: null };
+  }
+}
+
 async function processTopicChunk(
   topicSlug: CanonicalTopicSlug,
   topicId: string,
   chunk: readonly PersistedIngestArticle[],
+  candidates: readonly StorylineCandidateInput[],
   deps: Pick<
     SynthesizeDigestStoriesDeps,
     "prisma" | "logger" | "storySynthesizer" | "digestId" | "runNow"
@@ -452,21 +621,31 @@ async function processTopicChunk(
     llmTimeoutMs: number;
     maxArticlePromptChars: number;
   },
-): Promise<number> {
+): Promise<{ createdCount: number; linkedCandidateIds: string[] }> {
   const inputs = chunk.map((a) =>
     toSynthesisInput(a, options.maxArticlePromptChars),
   );
   const allowedIds = new Set(chunk.map((a) => a.id));
+  const allowedCandidateIds = new Set(candidates.map((c) => c.id));
 
   let validation: ReturnType<typeof validateSynthesisStories>;
   try {
     const raw = await withTimeout(
       (signal) =>
-        deps.storySynthesizer.synthesizeTopic(topicSlug, inputs, { signal }),
+        deps.storySynthesizer.synthesizeTopic(topicSlug, inputs, {
+          signal,
+          candidates,
+        }),
       options.llmTimeoutMs,
       `LLM synthesizeTopic (${topicSlug})`,
     );
-    validation = validateSynthesisStories(raw, allowedIds);
+    validation = validateSynthesisStories(
+      raw,
+      allowedIds,
+      allowedCandidateIds,
+      deps.logger,
+      topicSlug,
+    );
   } catch (err: unknown) {
     validation = { ok: false, reason: formatErrorReason(err) };
   }
@@ -477,31 +656,36 @@ async function processTopicChunk(
       reason: validation.reason,
       articleCount: chunk.length,
     });
-    return 0;
+    return { createdCount: 0, linkedCandidateIds: [] };
   }
 
   if (validation.stories.length === 0) {
-    return 0;
+    return { createdCount: 0, linkedCandidateIds: [] };
   }
 
   return deps.prisma.$transaction(async (tx) => {
     let createdCount = 0;
+    const linkedCandidateIds: string[] = [];
 
     for (const storyInput of validation.stories) {
-      const createdStory = await tx.story.create({
-        data: {
-          digestId: deps.digestId,
-          topicId,
-          title: storyInput.title,
-          summary: storyInput.summary,
-          keyPoints: storyInput.keyPoints,
-          perspectiveComparison: storyInput.perspectiveComparison,
-          sourceCount: storyInput.uniqueSourceArticleIds.length,
-          createdAt: deps.runNow,
-          updatedAt: deps.runNow,
-        },
-        select: { id: true },
-      });
+      const { id: createdStoryId, usedCandidateId } =
+        await createStoryWithRaceFallback(
+          tx,
+          deps.logger,
+          topicSlug,
+          storyInput,
+          {
+            digestId: deps.digestId,
+            topicId,
+            title: storyInput.title,
+            summary: storyInput.summary,
+            keyPoints: storyInput.keyPoints,
+            perspectiveComparison: storyInput.perspectiveComparison,
+            sourceCount: storyInput.uniqueSourceArticleIds.length,
+            createdAt: deps.runNow,
+            updatedAt: deps.runNow,
+          },
+        );
 
       const linked = await tx.sourceArticle.updateMany({
         where: {
@@ -509,57 +693,43 @@ async function processTopicChunk(
           digestId: deps.digestId,
           storyId: null,
         },
-        data: { storyId: createdStory.id },
+        data: { storyId: createdStoryId },
       });
 
       if (linked.count === 0) {
-        await tx.story.delete({ where: { id: createdStory.id } });
+        await tx.story.delete({ where: { id: createdStoryId } });
         continue;
       }
 
       if (linked.count !== storyInput.uniqueSourceArticleIds.length) {
         await tx.story.update({
-          where: { id: createdStory.id },
+          where: { id: createdStoryId },
           data: { sourceCount: linked.count },
         });
       }
 
+      if (usedCandidateId !== null) {
+        linkedCandidateIds.push(usedCandidateId);
+      }
       createdCount += 1;
     }
 
-    return createdCount;
+    return { createdCount, linkedCandidateIds };
   });
 }
 
-export async function synthesizeDigestStories(
-  deps: SynthesizeDigestStoriesDeps,
-): Promise<SynthesizeDigestStoriesResult> {
-  if (deps.articles.length === 0) {
-    return { storyCount: 0 };
-  }
-
-  const llmTimeoutMs = deps.config?.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
-  const maxArticlesPerTopic =
-    deps.config?.maxArticlesPerTopic ?? DEFAULT_MAX_ARTICLES_PER_TOPIC;
-  const maxArticlePromptChars =
-    deps.config?.maxArticlePromptChars ?? DEFAULT_MAX_ARTICLE_PROMPT_CHARS;
-  const synthesisConcurrency =
-    deps.config?.synthesisConcurrency ?? DEFAULT_SYNTHESIS_CONCURRENCY;
-
-  const generalArticles = deps.articles.filter((a) => a.topicSlug === null);
-  const classifiedGeneral = await classifyGeneralArticles(
-    generalArticles,
-    {
-      storySynthesizer: deps.storySynthesizer,
-      logger: deps.logger,
-    },
-    {
-      llmTimeoutMs,
-      maxArticlesPerTopic,
-      maxArticlePromptChars,
-    },
-  );
-
+async function buildTopicSynthesisPlans(
+  deps: Pick<SynthesizeDigestStoriesDeps, "prisma" | "logger" | "runNow">,
+  articles: readonly PersistedIngestArticle[],
+  classifiedGeneral: ReadonlyMap<string, CanonicalTopicSlug>,
+  maxArticlesPerTopic: number,
+): Promise<
+  Array<{
+    topicSlug: CanonicalTopicSlug;
+    topicId: string;
+    chunks: PersistedIngestArticle[][];
+  }>
+> {
   const groupedByTopic = new Map<
     CanonicalTopicSlug,
     PersistedIngestArticle[]
@@ -568,7 +738,7 @@ export async function synthesizeDigestStories(
     groupedByTopic.set(slug, []);
   }
 
-  for (const article of deps.articles) {
+  for (const article of articles) {
     const resolvedSlug =
       article.topicSlug ?? classifiedGeneral.get(article.id) ?? null;
     if (resolvedSlug !== null) {
@@ -582,10 +752,10 @@ export async function synthesizeDigestStories(
   });
   const topicIdBySlug = new Map(topicRows.map((t) => [t.slug, t.id]));
 
-  const batches: Array<{
+  const topicPlans: Array<{
     topicSlug: CanonicalTopicSlug;
     topicId: string;
-    chunk: PersistedIngestArticle[];
+    chunks: PersistedIngestArticle[][];
   }> = [];
 
   for (const slug of CANONICAL_TOPIC_SLUGS) {
@@ -614,34 +784,104 @@ export async function synthesizeDigestStories(
         droppedArticles: topicArticles.length - selected.length,
       });
     }
-    for (const chunk of chunkArray(selected, DEFAULT_SYNTHESIS_CHUNK_SIZE)) {
-      batches.push({ topicSlug: slug, topicId, chunk });
-    }
+    topicPlans.push({
+      topicSlug: slug,
+      topicId,
+      chunks: chunkArray(selected, DEFAULT_SYNTHESIS_CHUNK_SIZE),
+    });
   }
 
-  const batchCounts = await mapWithConcurrency(
-    batches,
-    synthesisConcurrency,
-    (batch) =>
-      processTopicChunk(
-        batch.topicSlug,
-        batch.topicId,
-        batch.chunk,
-        {
-          prisma: deps.prisma,
-          logger: deps.logger,
-          storySynthesizer: deps.storySynthesizer,
-          digestId: deps.digestId,
-          runNow: deps.runNow,
-        },
-        {
-          llmTimeoutMs,
-          maxArticlePromptChars,
-        },
-      ),
+  return topicPlans;
+}
+
+export async function synthesizeDigestStories(
+  deps: SynthesizeDigestStoriesDeps,
+): Promise<SynthesizeDigestStoriesResult> {
+  if (deps.articles.length === 0) {
+    return { storyCount: 0 };
+  }
+
+  const llmTimeoutMs = deps.config?.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
+  const maxArticlesPerTopic =
+    deps.config?.maxArticlesPerTopic ?? DEFAULT_MAX_ARTICLES_PER_TOPIC;
+  const maxArticlePromptChars =
+    deps.config?.maxArticlePromptChars ?? DEFAULT_MAX_ARTICLE_PROMPT_CHARS;
+  const synthesisConcurrency =
+    deps.config?.synthesisConcurrency ?? DEFAULT_SYNTHESIS_CONCURRENCY;
+  const storylineLookbackDays =
+    deps.config?.storylineLookbackDays ?? DEFAULT_STORYLINE_LOOKBACK_DAYS;
+  const maxStorylineCandidates =
+    deps.config?.maxStorylineCandidates ?? DEFAULT_MAX_STORYLINE_CANDIDATES;
+  const maxCandidateSummaryChars =
+    deps.config?.maxCandidateSummaryChars ??
+    DEFAULT_MAX_CANDIDATE_SUMMARY_CHARS;
+
+  const generalArticles = deps.articles.filter((a) => a.topicSlug === null);
+  const classifiedGeneral = await classifyGeneralArticles(
+    generalArticles,
+    {
+      storySynthesizer: deps.storySynthesizer,
+      logger: deps.logger,
+    },
+    {
+      llmTimeoutMs,
+      maxArticlesPerTopic,
+      maxArticlePromptChars,
+    },
   );
 
-  const createdStoryCount = batchCounts.reduce((sum, count) => sum + count, 0);
+  const topicPlans = await buildTopicSynthesisPlans(
+    deps,
+    deps.articles,
+    classifiedGeneral,
+    maxArticlesPerTopic,
+  );
+
+  const topicCounts = await mapWithConcurrency(
+    topicPlans,
+    synthesisConcurrency,
+    async (plan) => {
+      let availableCandidates = await loadStorylineCandidates(deps.prisma, {
+        topicId: plan.topicId,
+        currentDigestId: deps.digestId,
+        runNow: deps.runNow,
+        lookbackDays: storylineLookbackDays,
+        maxCandidates: maxStorylineCandidates,
+        maxSummaryChars: maxCandidateSummaryChars,
+      });
+
+      let topicCreated = 0;
+      for (const chunk of plan.chunks) {
+        const result = await processTopicChunk(
+          plan.topicSlug,
+          plan.topicId,
+          chunk,
+          availableCandidates,
+          {
+            prisma: deps.prisma,
+            logger: deps.logger,
+            storySynthesizer: deps.storySynthesizer,
+            digestId: deps.digestId,
+            runNow: deps.runNow,
+          },
+          {
+            llmTimeoutMs,
+            maxArticlePromptChars,
+          },
+        );
+        topicCreated += result.createdCount;
+        if (result.linkedCandidateIds.length > 0) {
+          const usedSet = new Set(result.linkedCandidateIds);
+          availableCandidates = availableCandidates.filter(
+            (c) => !usedSet.has(c.id),
+          );
+        }
+      }
+      return topicCreated;
+    },
+  );
+
+  const createdStoryCount = topicCounts.reduce((sum, count) => sum + count, 0);
 
   if (createdStoryCount > 0) {
     await deps.prisma.digest.update({

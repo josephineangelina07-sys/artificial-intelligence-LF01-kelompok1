@@ -50,6 +50,8 @@ export function verifyIngestSecret(
 export function createInternalRouter(deps: InternalRouterDeps): Router {
   const router = Router();
 
+  // Note: `{ "force": true }` deletes that day's Stories; downstream Storyline
+  // links (`previousStoryId`) are cleared via `SetNull` and relink only if re-synthesized.
   router.post("/ingest", async (req, res) => {
     const providedSecret = req.header("x-ingest-secret");
     if (!verifyIngestSecret(providedSecret, deps.ingestSecret)) {

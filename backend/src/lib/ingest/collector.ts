@@ -37,6 +37,9 @@ export interface IngestConfig {
   maxArticlesPerTopic?: number;
   maxArticlePromptChars?: number;
   synthesisConcurrency?: number;
+  storylineLookbackDays?: number;
+  maxStorylineCandidates?: number;
+  maxCandidateSummaryChars?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -225,7 +228,7 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-function isPrismaUniqueViolation(err: unknown): boolean {
+export function isPrismaUniqueViolation(err: unknown): boolean {
   return (
     typeof err === "object" &&
     err !== null &&

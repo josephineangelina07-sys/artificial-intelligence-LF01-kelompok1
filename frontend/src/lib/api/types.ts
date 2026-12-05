@@ -57,12 +57,35 @@ export interface TopicRef {
   name: string;
 }
 
+export interface StoryContinuationRef {
+  id: string;
+  digestDate: string;
+}
+
+export interface StoryLinkRef {
+  id: string;
+  digestDate: string;
+  title: string;
+}
+
+export interface StorylineEntry {
+  id: string;
+  digestDate: string;
+  title: string;
+  whatsNew: string | null;
+  sourceCount: number;
+  isCurrent: boolean;
+  isRead: boolean;
+}
+
 /** Story as shown in lists (Digest, bookmarks, history). */
 export interface StoryCard {
   id: string;
   digestDate: string;
   title: string;
   summary: string;
+  whatsNew: string | null;
+  continuesFrom: StoryContinuationRef | null;
   topic: TopicRef;
   sourceCount: number;
   sourceNames: string[];
@@ -97,6 +120,9 @@ export interface StoryDetail {
   summary: string;
   keyPoints: string[];
   perspectiveComparison: PerspectiveComparison[];
+  whatsNew: string | null;
+  previousStory: StoryLinkRef | null;
+  nextStory: StoryLinkRef | null;
   topic: TopicRef;
   sourceCount: number;
   sourceArticles: SourceArticle[];

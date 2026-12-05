@@ -70,10 +70,16 @@ model Story {
   keyPoints             Json
   perspectiveComparison Json
   sourceCount           Int              @default(1)
+  // Linear Storyline chain across Digests. A `{ "force": true }` rebuild deletes
+  // that day's Stories, and `SetNull` clears downstream `previousStoryId` links.
+  previousStoryId       String?          @unique
+  whatsNew              String?
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
   digest                Digest           @relation(fields: [digestId], references: [id], onDelete: Cascade)
   topic                 Topic            @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  previousStory         Story?           @relation("Storyline", fields: [previousStoryId], references: [id], onDelete: SetNull)
+  nextStory             Story?           @relation("Storyline")
   sourceArticles        SourceArticle[]
   chatThreads           ChatThread[]
   bookmarks             Bookmark[]

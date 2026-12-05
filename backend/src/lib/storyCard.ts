@@ -36,9 +36,16 @@ export const STORY_CARD_SELECT = {
   title: true,
   summary: true,
   sourceCount: true,
+  whatsNew: true,
   updatedAt: true,
   digest: { select: { digestDate: true } },
   topic: { select: { id: true, slug: true, name: true } },
+  previousStory: {
+    select: {
+      id: true,
+      digest: { select: { digestDate: true } },
+    },
+  },
   sourceArticles: {
     select: { sourceName: true },
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
@@ -55,6 +62,13 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
     digestDate: story.digest.digestDate,
     title: story.title,
     summary: story.summary,
+    whatsNew: story.whatsNew,
+    continuesFrom: story.previousStory
+      ? {
+          id: story.previousStory.id,
+          digestDate: story.previousStory.digest.digestDate,
+        }
+      : null,
     topic: story.topic,
     sourceCount: story.sourceCount,
     sourceNames: Array.from(
