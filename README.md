@@ -18,6 +18,12 @@ cp .env.example .env.local   # Supabase URL + anon key for login
 npm run dev
 ```
 
+To configure Google OAuth (Google Cloud Console + Supabase Dashboard) and populate `frontend/.env.local` interactively in Git Bash:
+
+```bash
+bash scripts/setup-google-oauth.sh
+```
+
 ## Backend (`backend/`)
 
 Express 5 + TypeScript + Prisma on PostgreSQL (Supabase in production), Supabase Auth for identity, and Groq `openai/gpt-oss-120b` for synthesis and chat.
