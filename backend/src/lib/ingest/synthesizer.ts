@@ -12,18 +12,81 @@ import {
   type IngestConfig,
   type PersistedIngestArticle,
 } from "./collector.js";
-import type {
-  StorySynthesizer,
-  SynthesisArticleInput,
-} from "./groq.js";
+import type { StorySynthesizer, SynthesisArticleInput } from "./groq.js";
 
-// Sized for Groq gpt-oss-120b's tight per-minute token limit (~8K TPM on the
-// base plan): small batches, short excerpts, one call at a time. The timeout
-// leaves room for groq-sdk's own retry-after waits on 429.
+// Sized for Groq Developer Plan (~250K TPM / 1,000 RPM) with a per-Topic
+// cap as a cost guardrail. The timeout leaves room for groq-sdk's retry-after
+// waits on transient 429/5xx responses.
 export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
-export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 8;
-export const DEFAULT_MAX_ARTICLE_PROMPT_CHARS = 700;
-export const DEFAULT_SYNTHESIS_CONCURRENCY = 1;
+export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 20;
+export const DEFAULT_SYNTHESIS_CHUNK_SIZE = 20;
+export const DEFAULT_MAX_ARTICLE_PROMPT_CHARS = 1_500;
+export const DEFAULT_SYNTHESIS_CONCURRENCY = 3;
+
+const FRESHNESS_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const INDONESIAN_STOPWORDS = new Set([
+  "yang",
+  "dan",
+  "dari",
+  "untuk",
+  "dengan",
+  "pada",
+  "ini",
+  "itu",
+  "dalam",
+  "akan",
+  "atau",
+  "juga",
+  "oleh",
+  "atas",
+  "telah",
+  "agar",
+  "bagi",
+  "tidak",
+  "bisa",
+  "ada",
+  "saat",
+  "usai",
+  "kata",
+  "soal",
+  "masih",
+  "sudah",
+  "lebih",
+  "harus",
+  "karena",
+  "belum",
+  "setelah",
+  "hingga",
+  "antara",
+  "para",
+  "saja",
+  "pun",
+  "tak",
+  "jadi",
+  "namun",
+  "tetapi",
+  "sementara",
+  "kembali",
+  "terkait",
+  "sebut",
+  "minta",
+]);
+
+export function parseMaxArticlesPerTopic(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_MAX_ARTICLES_PER_TOPIC;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(
+      `Invalid INGEST_MAX_ARTICLES_PER_TOPIC environment variable: ${raw}`,
+    );
+  }
+
+  return parsed;
+}
 
 export const topicClassificationResponseSchema = z.object({
   classifications: z.array(
@@ -82,6 +145,153 @@ function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
   return chunks;
 }
 
+function tokenizeTitle(title: string): Set<string> {
+  const tokens = new Set<string>();
+  const parts = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ");
+  for (const part of parts) {
+    if (part.length >= 3 && !INDONESIAN_STOPWORDS.has(part)) {
+      tokens.add(part);
+    }
+  }
+  return tokens;
+}
+
+function hasTitleTokenOverlap(
+  a: ReadonlySet<string>,
+  b: ReadonlySet<string>,
+): boolean {
+  if (a.size === 0 || b.size === 0) {
+    return false;
+  }
+  let shared = 0;
+  for (const token of a) {
+    if (b.has(token)) {
+      shared += 1;
+    }
+  }
+  if (shared >= 2) {
+    return true;
+  }
+  const unionSize = a.size + b.size - shared;
+  return unionSize > 0 && shared / unionSize >= 0.25;
+}
+
+interface ScoredArticle {
+  article: PersistedIngestArticle;
+  score: number;
+}
+
+function compareScoredArticles(a: ScoredArticle, b: ScoredArticle): number {
+  if (b.score !== a.score) {
+    return b.score - a.score;
+  }
+  const pubDiff =
+    b.article.publishedAt.getTime() - a.article.publishedAt.getTime();
+  if (pubDiff !== 0) {
+    return pubDiff;
+  }
+  return a.article.id.localeCompare(b.article.id);
+}
+
+/**
+ * Selects up to `maxCount` articles for a Topic without extra LLM calls.
+ * When a Topic overflows the cap, prioritizes cross-publisher title-token
+ * overlap, full-text extractions, and 24-hour recency, then picks round-robin
+ * across publishers so cross-source perspective comparison is preserved.
+ */
+export function selectArticlesForTopic(
+  articles: readonly PersistedIngestArticle[],
+  maxCount: number,
+  runNow: Date,
+): PersistedIngestArticle[] {
+  const limit = Math.max(1, maxCount);
+  if (articles.length <= limit) {
+    return [...articles].sort(
+      (a, b) =>
+        b.publishedAt.getTime() - a.publishedAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  const tokenSets = articles.map((article) => tokenizeTitle(article.title));
+  const scored: ScoredArticle[] = articles.map((article, idx) => {
+    const tokens = tokenSets[idx] ?? new Set<string>();
+    const matchedPublishers = new Set<string>();
+
+    for (let j = 0; j < articles.length; j += 1) {
+      const other = articles[j];
+      if (other.sourceName === article.sourceName) {
+        continue;
+      }
+      const otherTokens = tokenSets[j] ?? new Set<string>();
+      if (hasTitleTokenOverlap(tokens, otherTokens)) {
+        matchedPublishers.add(other.sourceName);
+      }
+    }
+
+    const ageMs = Math.max(0, runNow.getTime() - article.publishedAt.getTime());
+    const recency = Math.max(0, 1 - ageMs / FRESHNESS_WINDOW_MS) * 2;
+    const completeness = article.isExcerptOnly ? 0 : 3;
+    const score = matchedPublishers.size * 10 + completeness + recency;
+
+    return { article, score };
+  });
+
+  const byPublisher = new Map<string, ScoredArticle[]>();
+  for (const item of scored) {
+    const list = byPublisher.get(item.article.sourceName);
+    if (list) {
+      list.push(item);
+    } else {
+      byPublisher.set(item.article.sourceName, [item]);
+    }
+  }
+
+  for (const list of byPublisher.values()) {
+    list.sort(compareScoredArticles);
+  }
+
+  const publisherQueues = Array.from(byPublisher.entries())
+    .sort((a, b) => {
+      const topA = a[1].at(0);
+      const topB = b[1].at(0);
+      if (topA && topB) {
+        const cmp = compareScoredArticles(topA, topB);
+        if (cmp !== 0) {
+          return cmp;
+        }
+      }
+      return a[0].localeCompare(b[0]);
+    })
+    .map(([, list]) => list);
+
+  const selected: ScoredArticle[] = [];
+  let passIndex = 0;
+  while (selected.length < limit) {
+    let addedInPass = false;
+    for (const queue of publisherQueues) {
+      const candidate = queue.at(passIndex);
+      if (candidate) {
+        selected.push(candidate);
+        addedInPass = true;
+        if (selected.length === limit) {
+          break;
+        }
+      }
+    }
+    if (!addedInPass) {
+      break;
+    }
+    passIndex += 1;
+  }
+
+  selected.sort(compareScoredArticles);
+  return selected.map((item) => item.article);
+}
+
 function toSynthesisInput(
   article: PersistedIngestArticle,
   maxPromptChars: number,
@@ -112,7 +322,23 @@ async function classifyGeneralArticles(
     return classifiedMap;
   }
 
-  const chunks = chunkArray(generalArticles, options.maxArticlesPerTopic);
+  const cap = Math.max(1, options.maxArticlesPerTopic);
+  const sortedGeneral = [...generalArticles].sort(
+    (a, b) =>
+      b.publishedAt.getTime() - a.publishedAt.getTime() ||
+      a.id.localeCompare(b.id),
+  );
+  const cappedGeneral = sortedGeneral.slice(0, cap);
+
+  if (generalArticles.length > cappedGeneral.length) {
+    deps.logger.info("Capped uncategorized articles for topic classification", {
+      totalArticles: generalArticles.length,
+      selectedArticles: cappedGeneral.length,
+      droppedArticles: generalArticles.length - cappedGeneral.length,
+    });
+  }
+
+  const chunks = chunkArray(cappedGeneral, DEFAULT_SYNTHESIS_CHUNK_SIZE);
   for (const chunk of chunks) {
     const allowedIds = new Set(chunk.map((a) => a.id));
     const inputs = chunk.map((a) =>
@@ -136,7 +362,10 @@ async function classifyGeneralArticles(
       }
 
       for (const item of validated.data.classifications) {
-        if (allowedIds.has(item.articleId) && !classifiedMap.has(item.articleId)) {
+        if (
+          allowedIds.has(item.articleId) &&
+          !classifiedMap.has(item.articleId)
+        ) {
           classifiedMap.set(item.articleId, item.topicSlug);
         }
       }
@@ -309,8 +538,7 @@ export async function synthesizeDigestStories(
     return { storyCount: 0 };
   }
 
-  const llmTimeoutMs =
-    deps.config?.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
+  const llmTimeoutMs = deps.config?.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
   const maxArticlesPerTopic =
     deps.config?.maxArticlesPerTopic ?? DEFAULT_MAX_ARTICLES_PER_TOPIC;
   const maxArticlePromptChars =
@@ -332,7 +560,10 @@ export async function synthesizeDigestStories(
     },
   );
 
-  const groupedByTopic = new Map<CanonicalTopicSlug, PersistedIngestArticle[]>();
+  const groupedByTopic = new Map<
+    CanonicalTopicSlug,
+    PersistedIngestArticle[]
+  >();
   for (const slug of CANONICAL_TOPIC_SLUGS) {
     groupedByTopic.set(slug, []);
   }
@@ -370,10 +601,20 @@ export async function synthesizeDigestStories(
       continue;
     }
 
-    const sorted = [...topicArticles].sort(
-      (a, b) => b.publishedAt.getTime() - a.publishedAt.getTime(),
+    const selected = selectArticlesForTopic(
+      topicArticles,
+      maxArticlesPerTopic,
+      deps.runNow,
     );
-    for (const chunk of chunkArray(sorted, maxArticlesPerTopic)) {
+    if (topicArticles.length > selected.length) {
+      deps.logger.info("Capped Topic articles for synthesis", {
+        topicSlug: slug,
+        totalArticles: topicArticles.length,
+        selectedArticles: selected.length,
+        droppedArticles: topicArticles.length - selected.length,
+      });
+    }
+    for (const chunk of chunkArray(selected, DEFAULT_SYNTHESIS_CHUNK_SIZE)) {
       batches.push({ topicSlug: slug, topicId, chunk });
     }
   }

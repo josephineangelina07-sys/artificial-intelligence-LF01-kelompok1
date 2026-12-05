@@ -26,6 +26,7 @@ import {
   createDefaultStorySynthesizer,
   type StorySynthesizer,
 } from "./lib/ingest/groq.js";
+import { parseMaxArticlesPerTopic } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
@@ -70,6 +71,12 @@ export function createApp(deps: AppDeps): Express {
   const dailyQuotaLimit =
     deps.dailyQuotaLimit ??
     parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
+  const resolvedIngestConfig: IngestConfig = {
+    ...deps.ingestConfig,
+    maxArticlesPerTopic:
+      deps.ingestConfig?.maxArticlesPerTopic ??
+      parseMaxArticlesPerTopic(process.env["INGEST_MAX_ARTICLES_PER_TOPIC"]),
+  };
   const now = deps.now ?? (() => new Date());
   const { requireAuth, optionalAuth } = createAuthMiddleware({
     prisma: deps.prisma,
@@ -148,7 +155,8 @@ export function createApp(deps: AppDeps): Express {
       requireAuth,
       dailyQuotaLimit,
       now,
-      storyChatAgent: deps.storyChatAgent ?? createDefaultStoryChatAgent(),
+      storyChatAgent:
+        deps.storyChatAgent ?? createDefaultStoryChatAgent(logger),
       logger,
     }),
   );
@@ -186,9 +194,9 @@ export function createApp(deps: AppDeps): Express {
       articleExtractor:
         deps.articleExtractor ?? createReadabilityArticleExtractor(),
       storySynthesizer:
-        deps.storySynthesizer ?? createDefaultStorySynthesizer(),
+        deps.storySynthesizer ?? createDefaultStorySynthesizer(logger),
       now,
-      ingestConfig: deps.ingestConfig,
+      ingestConfig: resolvedIngestConfig,
     }),
   );
 

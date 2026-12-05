@@ -1,4 +1,5 @@
 import Groq from "groq-sdk";
+import type { Logger } from "../logger.js";
 import { DEFAULT_GROQ_MODEL, readGroqConfigFromEnv } from "../ingest/groq.js";
 
 export const MAX_ARTICLE_CONTEXT_CHARS = 3_000;
@@ -160,6 +161,7 @@ export function collectSourceArticleCitations(
 export function createGroqStoryChatAgent(
   apiKey: string,
   model: string = DEFAULT_GROQ_MODEL,
+  logger?: Logger,
 ): StoryChatAgent {
   const client = new Groq({ apiKey });
 
@@ -192,12 +194,33 @@ export function createGroqStoryChatAgent(
       );
 
       let accumulatedText = "";
+      let usage:
+        | {
+            prompt_tokens: number;
+            completion_tokens: number;
+            total_tokens: number;
+          }
+        | undefined;
       for await (const chunk of stream) {
+        if (chunk.x_groq?.usage) {
+          usage = chunk.x_groq.usage;
+        }
         const text = chunk.choices[0]?.delta?.content;
         if (typeof text === "string" && text.length > 0) {
           accumulatedText += text;
           yield { type: "delta", text };
         }
+      }
+
+      if (usage) {
+        logger?.info("Groq completion usage", {
+          operation: "storyChat",
+          model,
+          storyId: input.story.id,
+          promptTokens: usage.prompt_tokens,
+          completionTokens: usage.completion_tokens,
+          totalTokens: usage.total_tokens,
+        });
       }
 
       const citations = collectSourceArticleCitations(
@@ -211,13 +234,13 @@ export function createGroqStoryChatAgent(
   };
 }
 
-export function createDefaultStoryChatAgent(): StoryChatAgent {
+export function createDefaultStoryChatAgent(logger?: Logger): StoryChatAgent {
   let cached: StoryChatAgent | null = null;
 
   function getAgent(): StoryChatAgent {
     if (!cached) {
       const { apiKey, model } = readGroqConfigFromEnv();
-      cached = createGroqStoryChatAgent(apiKey, model);
+      cached = createGroqStoryChatAgent(apiKey, model, logger);
     }
     return cached;
   }

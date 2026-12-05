@@ -23,6 +23,7 @@ import {
   type StorySynthesizer,
 } from "./lib/ingest/groq.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
+import { parseMaxArticlesPerTopic } from "./lib/ingest/synthesizer.js";
 import { createLogger } from "./lib/logger.js";
 import {
   parseRateLimitConfig,
@@ -96,6 +97,19 @@ try {
   process.exit(1);
 }
 
+let maxArticlesPerTopic: number;
+try {
+  maxArticlesPerTopic = parseMaxArticlesPerTopic(
+    process.env["INGEST_MAX_ARTICLES_PER_TOPIC"],
+  );
+} catch (err: unknown) {
+  logger.error("Invalid INGEST_MAX_ARTICLES_PER_TOPIC environment variable", {
+    error: err instanceof Error ? err.message : String(err),
+  });
+  process.exit(1);
+}
+const ingestConfig = { maxArticlesPerTopic };
+
 const groqApiKey = process.env["GROQ_API_KEY"]?.trim();
 const groqModel = process.env["GROQ_MODEL"]?.trim() || DEFAULT_GROQ_MODEL;
 let storySynthesizer: StorySynthesizer | undefined;
@@ -105,8 +119,8 @@ if (!groqApiKey) {
     "GROQ_API_KEY is not set; Story synthesis and chat will fail until configured",
   );
 } else {
-  storySynthesizer = createGroqStorySynthesizer(groqApiKey, groqModel);
-  storyChatAgent = createGroqStoryChatAgent(groqApiKey, groqModel);
+  storySynthesizer = createGroqStorySynthesizer(groqApiKey, groqModel, logger);
+  storyChatAgent = createGroqStoryChatAgent(groqApiKey, groqModel, logger);
 }
 
 const feedRegistry = loadFeedRegistry();
@@ -127,6 +141,7 @@ const app = createApp({
   articleExtractor,
   storySynthesizer,
   storyChatAgent,
+  ingestConfig,
   rateLimits,
   trustProxy,
 });
@@ -139,7 +154,7 @@ if (enableInProcessCron) {
     );
   }
   const resolvedSynthesizer: StorySynthesizer =
-    storySynthesizer ?? createDefaultStorySynthesizer();
+    storySynthesizer ?? createDefaultStorySynthesizer(logger);
   ingestScheduler = startInProcessIngestScheduler({
     logger,
     runIngest: () =>
@@ -151,6 +166,7 @@ if (enableInProcessCron) {
         articleExtractor,
         storySynthesizer: resolvedSynthesizer,
         now: () => new Date(),
+        config: ingestConfig,
       }),
   });
 }

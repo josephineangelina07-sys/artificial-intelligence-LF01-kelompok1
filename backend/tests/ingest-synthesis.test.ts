@@ -18,6 +18,13 @@ import type {
   StorySynthesizer,
   SynthesisArticleInput,
 } from "../src/lib/ingest/groq.js";
+import {
+  DEFAULT_MAX_ARTICLE_PROMPT_CHARS,
+  DEFAULT_MAX_ARTICLES_PER_TOPIC,
+  parseMaxArticlesPerTopic,
+  selectArticlesForTopic,
+} from "../src/lib/ingest/synthesizer.js";
+import type { PersistedIngestArticle } from "../src/lib/ingest/collector.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
@@ -835,6 +842,313 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
           new Date("2026-12-03T11:00:00.000Z"),
         ).toISOString(),
       ).toBe("2026-12-04T00:00:00.000Z");
+    });
+  });
+
+  describe("Slice 6: Per-Topic cap, pre-LLM selection, ANTARA cap & 1500-char prompt", () => {
+    it("parses INGEST_MAX_ARTICLES_PER_TOPIC with default 20 and rejects invalid values", () => {
+      expect(DEFAULT_MAX_ARTICLES_PER_TOPIC).toBe(20);
+      expect(DEFAULT_MAX_ARTICLE_PROMPT_CHARS).toBe(1_500);
+      expect(parseMaxArticlesPerTopic(undefined)).toBe(20);
+      expect(parseMaxArticlesPerTopic("   ")).toBe(20);
+      expect(parseMaxArticlesPerTopic("30")).toBe(30);
+      expect(() => parseMaxArticlesPerTopic("0")).toThrow(
+        /INGEST_MAX_ARTICLES_PER_TOPIC/,
+      );
+      expect(() => parseMaxArticlesPerTopic("-5")).toThrow(
+        /INGEST_MAX_ARTICLES_PER_TOPIC/,
+      );
+      expect(() => parseMaxArticlesPerTopic("abc")).toThrow(
+        /INGEST_MAX_ARTICLES_PER_TOPIC/,
+      );
+      expect(() => parseMaxArticlesPerTopic("2.5")).toThrow(
+        /INGEST_MAX_ARTICLES_PER_TOPIC/,
+      );
+    });
+
+    it("selects all articles when under cap, and on overflow prioritizes cross-publisher overlap, full text, recency, and publisher diversity", () => {
+      const runNow = new Date("2026-12-03T10:00:00.000Z");
+      const makeArticle = (
+        overrides: Partial<PersistedIngestArticle> & {
+          id: string;
+          sourceName: PersistedIngestArticle["sourceName"];
+          title: string;
+        },
+      ): PersistedIngestArticle => ({
+        digestId: "digest-1",
+        topicSlug: "ekonomi",
+        canonicalUrl: `https://example.com/${overrides.id}`,
+        extractedText: "Konten lengkap berita.",
+        isExcerptOnly: false,
+        publishedAt: new Date("2026-12-03T09:00:00.000Z"),
+        ...overrides,
+      });
+
+      const underCap = [
+        makeArticle({
+          id: "a1",
+          sourceName: "CNN Indonesia",
+          title: "Judul Satu",
+          publishedAt: new Date("2026-12-03T08:00:00.000Z"),
+        }),
+        makeArticle({
+          id: "a2",
+          sourceName: "Detik",
+          title: "Judul Dua",
+          publishedAt: new Date("2026-12-03T09:00:00.000Z"),
+        }),
+      ];
+      expect(
+        selectArticlesForTopic(underCap, 5, runNow).map((a) => a.id),
+      ).toEqual(["a2", "a1"]);
+
+      const overflowArticles: PersistedIngestArticle[] = [
+        // Flood of 4 single-source Detik articles (newer, full text)
+        makeArticle({
+          id: "detik-flood-1",
+          sourceName: "Detik",
+          title: "Saham Sektor Properti Menguat Tipis",
+          publishedAt: new Date("2026-12-03T09:50:00.000Z"),
+        }),
+        makeArticle({
+          id: "detik-flood-2",
+          sourceName: "Detik",
+          title: "Harga Emas Antam Stagnan Hari Ini",
+          publishedAt: new Date("2026-12-03T09:45:00.000Z"),
+        }),
+        makeArticle({
+          id: "detik-flood-3",
+          sourceName: "Detik",
+          title: "Kementerian Keuangan Gelar Rapat Anggaran",
+          publishedAt: new Date("2026-12-03T09:40:00.000Z"),
+        }),
+        // Excerpt-only vs full-text tie-breaker
+        makeArticle({
+          id: "detik-excerpt",
+          sourceName: "Detik",
+          title: "Ekspor Kopi Nusantara Meningkat",
+          isExcerptOnly: true,
+          publishedAt: new Date("2026-12-03T09:55:00.000Z"),
+        }),
+        // Cross-publisher event across CNN, Detik, and ANTARA (slightly older)
+        makeArticle({
+          id: "cnn-bi",
+          sourceName: "CNN Indonesia",
+          title: "Bank Indonesia Pertahankan Suku Bunga Acuan",
+          publishedAt: new Date("2026-12-03T07:00:00.000Z"),
+        }),
+        makeArticle({
+          id: "detik-bi",
+          sourceName: "Detik",
+          title: "Suku Bunga Acuan Bank Indonesia Tetap Stabil",
+          publishedAt: new Date("2026-12-03T07:10:00.000Z"),
+        }),
+        makeArticle({
+          id: "antara-bi",
+          sourceName: "ANTARA",
+          title: "Gubernur Bank Indonesia Jelaskan Suku Bunga Acuan",
+          publishedAt: new Date("2026-12-03T07:20:00.000Z"),
+        }),
+      ];
+
+      const selected = selectArticlesForTopic(overflowArticles, 4, runNow);
+      expect(selected).toHaveLength(4);
+      const selectedIds = selected.map((a) => a.id);
+      expect(selectedIds).toContain("cnn-bi");
+      expect(selectedIds).toContain("detik-bi");
+      expect(selectedIds).toContain("antara-bi");
+      expect(selectedIds).not.toContain("detik-excerpt");
+    });
+
+    it("caps per-Topic synthesis, leaves overflow SourceArticles unlinked for incremental dedup, caps ANTARA classifyTopics, and sends 1500-char excerpts", async () => {
+      const now = new Date("2026-12-03T00:00:00.000Z");
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "detik-finance",
+          sourceName: "Detik",
+          topicSlug: "ekonomi",
+          url: "https://finance.detik.com/rss",
+        },
+        {
+          id: "antara-ekonomi",
+          sourceName: "ANTARA",
+          topicSlug: "ekonomi",
+          url: "https://www.antaranews.com/rss/ekonomi-finansial.xml",
+        },
+        {
+          id: "antara-top-news",
+          sourceName: "ANTARA",
+          topicSlug: null,
+          url: "https://www.antaranews.com/rss/top-news.xml",
+        },
+      ];
+
+      const longBody = "A".repeat(2_200);
+      const classifyCalls: SynthesisArticleInput[][] = [];
+      const synthesizeCalls: Array<{
+        topicSlug: CanonicalTopicSlug;
+        articles: readonly SynthesisArticleInput[];
+      }> = [];
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0, maxArticlesPerTopic: 4 },
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            if (url.includes("cnnindonesia.com")) {
+              return [
+                {
+                  title: "Bank Indonesia Pertahankan Suku Bunga Acuan",
+                  link: "https://www.cnnindonesia.com/ekonomi/bi-rate",
+                  pubDate: "2026-12-02T22:00:00.000Z",
+                },
+              ];
+            }
+            if (url.includes("finance.detik.com")) {
+              return [
+                {
+                  title: "Suku Bunga Acuan Bank Indonesia Tetap",
+                  link: "https://finance.detik.com/berita/bi-rate",
+                  pubDate: "2026-12-02T22:05:00.000Z",
+                },
+                {
+                  title: "IHSG Melemah Tipis Awal Pekan",
+                  link: "https://finance.detik.com/berita/ihsg-1",
+                  pubDate: "2026-12-02T23:50:00.000Z",
+                },
+                {
+                  title: "Harga Sawit Menguat di Bursa",
+                  link: "https://finance.detik.com/berita/sawit-2",
+                  pubDate: "2026-12-02T23:45:00.000Z",
+                },
+                {
+                  title: "Ekspor Tekstil Hadapi Tantangan",
+                  link: "https://finance.detik.com/berita/tekstil-3",
+                  pubDate: "2026-12-02T23:40:00.000Z",
+                },
+                {
+                  title: "Nilai Tukar Yen Menguat",
+                  link: "https://finance.detik.com/berita/yen-4",
+                  pubDate: "2026-12-02T23:35:00.000Z",
+                },
+              ];
+            }
+            if (url.includes("ekonomi-finansial")) {
+              return [
+                {
+                  title: "Bank Indonesia Jelaskan Suku Bunga Acuan",
+                  link: "https://www.antaranews.com/berita/100/bi-rate",
+                  pubDate: "2026-12-02T22:10:00.000Z",
+                },
+              ];
+            }
+            // 6 uncategorized ANTARA items; cap=4 should classify only the 4 newest
+            return [1, 2, 3, 4, 5, 6].map((idx) => ({
+              title: `Berita Umum Antara ${idx}`,
+              link: `https://www.antaranews.com/berita/umum-${idx}`,
+              pubDate: new Date(
+                Date.UTC(2026, 11, 2, 20 + Math.floor(idx / 2), idx * 5, 0),
+              ).toISOString(),
+            }));
+          },
+        },
+        articleExtractor: {
+          async extract() {
+            return { text: longBody };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics(articles) {
+            classifyCalls.push([...articles]);
+            return JSON.stringify({
+              classifications: articles.map((a) => ({
+                articleId: a.id,
+                topicSlug: "teknologi",
+              })),
+            });
+          },
+          async synthesizeTopic(topicSlug, articles) {
+            synthesizeCalls.push({ topicSlug, articles });
+            return JSON.stringify({
+              stories: [
+                {
+                  title: `Story ${topicSlug}`,
+                  summary: "Ringkasan berita.",
+                  keyPoints: ["Poin 1"],
+                  perspectiveComparison: [
+                    { sourceName: "CNN Indonesia", angle: "Sudut CNN" },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      const res1 = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123");
+      expect(res1.status).toBe(200);
+      expect(res1.body.data.articleCount).toBe(13);
+
+      // Uncategorized ANTARA capped at 4 newest
+      expect(classifyCalls).toHaveLength(1);
+      expect(classifyCalls[0]).toHaveLength(4);
+      expect(classifyCalls[0].map((a) => a.title)).toEqual([
+        "Berita Umum Antara 6",
+        "Berita Umum Antara 5",
+        "Berita Umum Antara 4",
+        "Berita Umum Antara 3",
+      ]);
+
+      // Ekonomi had 7 articles -> capped at 4 in 1 LLM call, preserving cross-publisher BI event
+      const ekonomiCall = synthesizeCalls.find(
+        (c) => c.topicSlug === "ekonomi",
+      );
+      expect(ekonomiCall).toBeDefined();
+      expect(ekonomiCall?.articles).toHaveLength(4);
+      const ekonomiTitles = ekonomiCall?.articles.map((a) => a.title) ?? [];
+      expect(ekonomiTitles).toContain(
+        "Bank Indonesia Pertahankan Suku Bunga Acuan",
+      );
+      expect(ekonomiTitles).toContain("Suku Bunga Acuan Bank Indonesia Tetap");
+      expect(ekonomiTitles).toContain(
+        "Bank Indonesia Jelaskan Suku Bunga Acuan",
+      );
+      for (const article of ekonomiCall?.articles ?? []) {
+        expect(article.extractedText?.length).toBe(1_500);
+      }
+
+      // Overflow articles remain persisted in DB with storyId: null
+      const unlinkedEkonomi = await prisma.sourceArticle.findMany({
+        where: {
+          storyId: null,
+          canonicalUrl: { contains: "finance.detik.com" },
+        },
+      });
+      expect(unlinkedEkonomi).toHaveLength(3);
+
+      // Second incremental run with same URLs deduplicates overflow rows & makes 0 LLM calls
+      const callsBeforeRun2 = synthesizeCalls.length;
+      const res2 = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123");
+      expect(res2.status).toBe(200);
+      expect(res2.body.data.articleCount).toBe(0);
+      expect(res2.body.data.storyCount).toBe(0);
+      expect(synthesizeCalls).toHaveLength(callsBeforeRun2);
     });
   });
 });

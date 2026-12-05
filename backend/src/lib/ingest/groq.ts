@@ -3,12 +3,12 @@ import {
   CANONICAL_TOPIC_SLUGS,
   type CanonicalTopicSlug,
 } from "../../db/seedTopics.js";
+import type { Logger } from "../logger.js";
 import type { PublisherName } from "./feeds.js";
 
 export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_CLASSIFY_EXCERPT_CHARS = 500;
-// groq-sdk retries 429/5xx itself and honors `retry-after`; Groq's per-minute
-// token limits are tight, so allow a few more attempts during ingest.
+// groq-sdk retries transient 429/5xx responses itself and honors `retry-after`.
 const SYNTHESIS_MAX_RETRIES = 4;
 
 export interface SynthesisArticleInput {
@@ -116,6 +116,12 @@ async function completeJson(
   schemaName: string,
   schema: Record<string, unknown>,
   signal: AbortSignal | undefined,
+  logger: Logger | undefined,
+  logContext: {
+    operation: "classifyTopics" | "synthesizeTopic";
+    topicSlug?: CanonicalTopicSlug;
+    articleCount: number;
+  },
 ): Promise<string> {
   const response = await client.chat.completions.create(
     {
@@ -134,12 +140,25 @@ async function completeJson(
     { signal: signal ?? null },
   );
 
+  if (response.usage) {
+    logger?.info("Groq completion usage", {
+      operation: logContext.operation,
+      model,
+      ...(logContext.topicSlug ? { topicSlug: logContext.topicSlug } : {}),
+      articleCount: logContext.articleCount,
+      promptTokens: response.usage.prompt_tokens,
+      completionTokens: response.usage.completion_tokens,
+      totalTokens: response.usage.total_tokens,
+    });
+  }
+
   return response.choices[0]?.message?.content ?? "";
 }
 
 export function createGroqStorySynthesizer(
   apiKey: string,
   model: string = DEFAULT_GROQ_MODEL,
+  logger?: Logger,
 ): StorySynthesizer {
   const client = new Groq({ apiKey, maxRetries: SYNTHESIS_MAX_RETRIES });
 
@@ -165,6 +184,8 @@ export function createGroqStorySynthesizer(
         "topic_classification",
         CLASSIFICATION_RESPONSE_SCHEMA,
         options?.signal,
+        logger,
+        { operation: "classifyTopics", articleCount: articles.length },
       );
     },
 
@@ -188,6 +209,12 @@ export function createGroqStorySynthesizer(
         "topic_synthesis",
         TOPIC_SYNTHESIS_RESPONSE_SCHEMA,
         options?.signal,
+        logger,
+        {
+          operation: "synthesizeTopic",
+          topicSlug,
+          articleCount: articles.length,
+        },
       );
     },
   };
@@ -202,13 +229,15 @@ export function readGroqConfigFromEnv(): { apiKey: string; model: string } {
   return { apiKey, model };
 }
 
-export function createDefaultStorySynthesizer(): StorySynthesizer {
+export function createDefaultStorySynthesizer(
+  logger?: Logger,
+): StorySynthesizer {
   let cached: StorySynthesizer | null = null;
 
   function getSynthesizer(): StorySynthesizer {
     if (!cached) {
       const { apiKey, model } = readGroqConfigFromEnv();
-      cached = createGroqStorySynthesizer(apiKey, model);
+      cached = createGroqStorySynthesizer(apiKey, model, logger);
     }
     return cached;
   }
