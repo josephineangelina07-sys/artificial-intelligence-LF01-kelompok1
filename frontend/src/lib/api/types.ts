@@ -1,0 +1,172 @@
+// Types for the NewsBit backend API (Kontrak API v1, base path /api/v1).
+// Keep in sync with backend/src/routes/*. Timestamps are ISO 8601 UTC strings;
+// convert to WIB (Asia/Jakarta) only when displaying.
+
+export type TopicSlug =
+  | "nasional"
+  | "ekonomi"
+  | "teknologi"
+  | "internasional"
+  | "olahraga"
+  | "hiburan"
+  | "gaya-hidup"
+  | "otomotif";
+
+export type ApiErrorCode =
+  | "VALIDATION_ERROR"
+  | "UNAUTHORIZED"
+  | "TOKEN_EXPIRED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "RATE_LIMITED"
+  | "AI_PROVIDER_ERROR"
+  | "INTERNAL_ERROR";
+
+export type ApiEnvelope<T> =
+  | { success: true; data: T; error: null }
+  | {
+      success: false;
+      data: null;
+      error: { code: ApiErrorCode; message: string; details?: unknown };
+    };
+
+export interface Pagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  pagination: Pagination;
+}
+
+export interface Topic {
+  id: string;
+  slug: TopicSlug;
+  name: string;
+  isCustom: boolean;
+  createdAt: string;
+}
+
+export interface TopicRef {
+  id: string;
+  slug: TopicSlug;
+  name: string;
+}
+
+/** Story as shown in lists (Digest, bookmarks, history). */
+export interface StoryCard {
+  id: string;
+  digestDate: string;
+  title: string;
+  summary: string;
+  topic: TopicRef;
+  sourceCount: number;
+  sourceNames: string[];
+  isBookmarked: boolean;
+  updatedAt: string;
+}
+
+export interface DigestResponse extends Paginated<StoryCard> {
+  /** `YYYY-MM-DD` in WIB, or null when no Digest exists yet. */
+  digestDate: string | null;
+  updatedAt: string | null;
+}
+
+export interface PerspectiveComparison {
+  sourceName: string;
+  angle: string;
+}
+
+export interface SourceArticle {
+  id: string;
+  sourceName: string;
+  title: string;
+  url: string;
+  isExcerptOnly: boolean;
+  publishedAt: string;
+}
+
+export interface StoryDetail {
+  id: string;
+  digestDate: string;
+  title: string;
+  summary: string;
+  keyPoints: string[];
+  perspectiveComparison: PerspectiveComparison[];
+  topic: TopicRef;
+  sourceCount: number;
+  sourceArticles: SourceArticle[];
+  isBookmarked: boolean;
+  updatedAt: string;
+}
+
+export interface Quota {
+  used: number;
+  limit: number;
+  remaining: number;
+  /** Next 00:00 WIB, as an ISO 8601 UTC string. */
+  resetsAt: string;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  displayName: string | null;
+  createdAt: string;
+  updatedAt: string;
+  topics: Topic[];
+  quota: Quota;
+}
+
+export interface Citation {
+  title: string;
+  url: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "USER" | "ASSISTANT";
+  content: string;
+  citations: Citation[] | null;
+  isPinned: boolean;
+  createdAt: string;
+}
+
+export interface ChatThread {
+  /** null until the user sends their first question on this Story. */
+  threadId: string | null;
+  messages: ChatMessage[];
+  quota: Quota;
+}
+
+export interface BookmarkResult {
+  storyId: string;
+  isBookmarked: true;
+  bookmarkedAt: string;
+}
+
+export interface BookmarkItem extends StoryCard {
+  bookmarkedAt: string;
+}
+
+export interface HistoryItem extends StoryCard {
+  lastReadAt: string;
+}
+
+/** Events streamed by POST /stories/:id/chat/messages, in this order. */
+export type ChatStreamEvent =
+  | {
+      event: "message_start";
+      data: { userMessageId: string; assistantMessageId: string };
+    }
+  | { event: "delta"; data: { text: string } }
+  | { event: "sources"; data: { citations: Citation[] } }
+  | {
+      event: "message_end";
+      data: { messageId: string; createdAt: string; quota: Quota };
+    }
+  | { event: "error"; data: { code: ApiErrorCode; message: string } };

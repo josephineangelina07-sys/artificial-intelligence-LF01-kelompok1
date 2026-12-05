@@ -1,0 +1,840 @@
+import dotenv from "dotenv";
+import request from "supertest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { createPrismaClient } from "../src/db/prisma.js";
+import {
+  seedCanonicalTopics,
+  type CanonicalTopicSlug,
+} from "../src/db/seedTopics.js";
+import type { PrismaClient } from "../src/generated/prisma/client.js";
+import type { RawRssItem } from "../src/lib/ingest/adapters.js";
+import {
+  getNextIngestSlotUtc,
+  parseEnableInProcessCron,
+} from "../src/lib/ingest/cron.js";
+import type { FeedConfig } from "../src/lib/ingest/feeds.js";
+import type {
+  StorySynthesizer,
+  SynthesisArticleInput,
+} from "../src/lib/ingest/groq.js";
+import type { Logger } from "../src/lib/logger.js";
+
+dotenv.config({ path: ".env.test" });
+
+const testDatabaseUrl = process.env["DATABASE_URL"];
+if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
+  throw new Error(
+    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
+  );
+}
+
+const silentLogger: Logger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+async function resetDatabase(prisma: PrismaClient): Promise<void> {
+  await prisma.sourceArticle.deleteMany();
+  await prisma.story.deleteMany();
+  await prisma.digest.deleteMany();
+  await prisma.dailyQuota.deleteMany();
+  await prisma.userTopic.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.topic.deleteMany();
+}
+
+describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
+  let prisma: PrismaClient;
+
+  beforeAll(() => {
+    prisma = createPrismaClient(testDatabaseUrl);
+  });
+
+  beforeEach(async () => {
+    await resetDatabase(prisma);
+    await seedCanonicalTopics(prisma);
+  });
+
+  afterAll(async () => {
+    await resetDatabase(prisma);
+    await prisma.$disconnect();
+  });
+
+  describe("Slice 1: Per-Topic synthesis & general ANTARA classification", () => {
+    it("classifies general ANTARA articles, clusters per-Topic via StorySynthesizer, persists Stories & links SourceArticles, and serves them via Digest & Story endpoints", async () => {
+      const now = new Date("2026-12-03T00:00:00.000Z"); // 07:00 WIB
+      const freshPubDate = "2026-12-02T23:30:00.000Z";
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "detik-finance",
+          sourceName: "Detik",
+          topicSlug: "ekonomi",
+          url: "https://finance.detik.com/rss",
+        },
+        {
+          id: "antara-top-news",
+          sourceName: "ANTARA",
+          topicSlug: null,
+          url: "https://www.antaranews.com/rss/top-news.xml",
+        },
+        {
+          id: "cnn-teknologi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "teknologi",
+          url: "https://www.cnnindonesia.com/teknologi/rss",
+        },
+      ];
+
+      const classifyCalls: SynthesisArticleInput[][] = [];
+      const synthesizeCalls: Array<{
+        topicSlug: CanonicalTopicSlug;
+        articles: readonly SynthesisArticleInput[];
+      }> = [];
+
+      const fakeSynthesizer: StorySynthesizer = {
+        async classifyTopics(articles) {
+          classifyCalls.push([...articles]);
+          return JSON.stringify({
+            classifications: articles.map((a) => ({
+              articleId: a.id,
+              topicSlug: "ekonomi",
+            })),
+          });
+        },
+        async synthesizeTopic(topicSlug, articles) {
+          synthesizeCalls.push({ topicSlug, articles });
+          if (topicSlug === "ekonomi") {
+            return JSON.stringify({
+              stories: [
+                {
+                  title:
+                    "BI Pertahankan Suku Bunga Acuan di Tengah Stabilitas Rupiah",
+                  summary:
+                    "Bank Indonesia mempertahankan suku bunga acuan sementara pasar merespons positif stabilitas nilai tukar.",
+                  keyPoints: [
+                    "BI menahan suku bunga acuan pada level saat ini",
+                    "Nilai tukar rupiah tetap stabil menurut pelaku pasar",
+                  ],
+                  perspectiveComparison: [
+                    {
+                      sourceName: "CNN Indonesia",
+                      angle:
+                        "Menyoroti dampak kebijakan terhadap sektor perbankan",
+                    },
+                    {
+                      sourceName: "Detik",
+                      angle: "Menekankan respons pasar saham domestik",
+                    },
+                    {
+                      sourceName: "ANTARA",
+                      angle: "Mengutip pernyataan resmi gubernur bank sentral",
+                    },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          }
+
+          return JSON.stringify({
+            stories: [
+              {
+                title: "Peluncuran Pusat Data AI Baru di Jakarta",
+                summary:
+                  "Infrastruktur pusat data AI baru mulai beroperasi untuk mendukung ekosistem digital nasional.",
+                keyPoints: ["Kapasitas pusat data fokus pada komputasi AI"],
+                perspectiveComparison: [
+                  {
+                    sourceName: "CNN Indonesia",
+                    angle: "Fokus pada investasi infrastruktur cloud domestik",
+                  },
+                ],
+                sourceArticleIds: articles.map((a) => a.id),
+              },
+            ],
+          });
+        },
+      };
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            if (url.includes("cnnindonesia.com/ekonomi")) {
+              return [
+                {
+                  title: "BI Tahan Suku Bunga Acuan",
+                  link: "https://www.cnnindonesia.com/ekonomi/20261203/bi-suku-bunga",
+                  pubDate: freshPubDate,
+                },
+              ];
+            }
+            if (url.includes("finance.detik.com")) {
+              return [
+                {
+                  title: "IHSG Menguat Usai Keputusan Suku Bunga BI",
+                  link: "https://finance.detik.com/berita-ekonomi-bisnis/d-100/ihsg-menguat",
+                  pubDate: freshPubDate,
+                },
+              ];
+            }
+            if (url.includes("antaranews.com")) {
+              return [
+                {
+                  title: "Gubernur BI Jelaskan Arah Kebijakan Moneter",
+                  link: "https://www.antaranews.com/berita/2001/arah-moneter-bi",
+                  pubDate: freshPubDate,
+                },
+              ];
+            }
+            return [
+              {
+                title: "Pusat Data AI Beroperasi di Jakarta",
+                link: "https://www.cnnindonesia.com/teknologi/20261203/pusat-data-ai",
+                pubDate: freshPubDate,
+              },
+            ];
+          },
+        },
+        articleExtractor: {
+          async extract(url: string) {
+            return {
+              text: `INTERNAL_EXTRACTED_SECRET ${url} `.repeat(20),
+            };
+          },
+        },
+        storySynthesizer: fakeSynthesizer,
+      });
+
+      const ingestRes = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123");
+
+      expect(ingestRes.status).toBe(200);
+      expect(ingestRes.body.data).toEqual({
+        succeededSources: ["ANTARA", "CNN Indonesia", "Detik"],
+        failedSources: [],
+        articleCount: 4,
+        storyCount: 2,
+        durationMs: expect.any(Number),
+      });
+
+      expect(classifyCalls).toHaveLength(1);
+      expect(classifyCalls[0]).toHaveLength(1);
+      expect(classifyCalls[0][0].sourceName).toBe("ANTARA");
+
+      expect(synthesizeCalls).toHaveLength(2);
+      const ekonomiCall = synthesizeCalls.find(
+        (c) => c.topicSlug === "ekonomi",
+      );
+      const techCall = synthesizeCalls.find((c) => c.topicSlug === "teknologi");
+      expect(ekonomiCall?.articles).toHaveLength(3);
+      expect(techCall?.articles).toHaveLength(1);
+
+      const storedStories = await prisma.story.findMany({
+        include: { topic: true, sourceArticles: true },
+        orderBy: { sourceCount: "desc" },
+      });
+      expect(storedStories).toHaveLength(2);
+      expect(storedStories[0].topic.slug).toBe("ekonomi");
+      expect(storedStories[0].sourceCount).toBe(3);
+      expect(storedStories[0].sourceArticles).toHaveLength(3);
+      expect(storedStories[1].topic.slug).toBe("teknologi");
+      expect(storedStories[1].sourceCount).toBe(1);
+      expect(storedStories[1].sourceArticles).toHaveLength(1);
+
+      const digestRes = await request(app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      expect(digestRes.body.data.items).toHaveLength(2);
+      expect(digestRes.body.data.items[0].sourceCount).toBe(3);
+      expect(digestRes.body.data.items[0].sourceNames).toEqual([
+        "ANTARA",
+        "CNN Indonesia",
+        "Detik",
+      ]);
+
+      const storyDetailRes = await request(app).get(
+        `/api/v1/stories/${storedStories[0].id}`,
+      );
+      expect(storyDetailRes.status).toBe(200);
+      expect(storyDetailRes.body.data.sourceCount).toBe(3);
+      expect(storyDetailRes.body.data.sourceArticles).toHaveLength(3);
+      expect(JSON.stringify(storyDetailRes.body)).not.toContain(
+        "INTERNAL_EXTRACTED_SECRET",
+      );
+    });
+  });
+
+  describe("Slice 2: Malformed LLM output & strict Zod / ID validation", () => {
+    it("isolates malformed JSON, Zod failures, hallucinated IDs, and duplicate IDs per-Topic without failing valid topics", async () => {
+      const now = new Date("2026-12-03T00:00:00.000Z");
+      const freshPubDate = "2026-12-02T23:30:00.000Z";
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "cnn-teknologi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "teknologi",
+          url: "https://www.cnnindonesia.com/teknologi/rss",
+        },
+        {
+          id: "antara-top-news",
+          sourceName: "ANTARA",
+          topicSlug: null,
+          url: "https://www.antaranews.com/rss/top-news.xml",
+        },
+      ];
+
+      let techMode:
+        "bad-json" | "zod-fail" | "hallucinated-id" | "duplicate-id" =
+        "bad-json";
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            if (url.includes("ekonomi")) {
+              return [
+                {
+                  title: `Ekonomi Valid ${techMode}`,
+                  link: `https://www.cnnindonesia.com/ekonomi/${techMode}`,
+                  pubDate: freshPubDate,
+                },
+              ];
+            }
+            if (url.includes("teknologi")) {
+              return [
+                {
+                  title: `Teknologi A ${techMode}`,
+                  link: `https://www.cnnindonesia.com/teknologi/${techMode}-a`,
+                  pubDate: freshPubDate,
+                },
+                {
+                  title: `Teknologi B ${techMode}`,
+                  link: `https://www.cnnindonesia.com/teknologi/${techMode}-b`,
+                  pubDate: freshPubDate,
+                },
+              ];
+            }
+            return [
+              {
+                title: `Antara Umum ${techMode}`,
+                link: `https://www.antaranews.com/berita/${techMode}`,
+                pubDate: freshPubDate,
+              },
+            ];
+          },
+        },
+        articleExtractor: {
+          async extract() {
+            return { text: "Konten lengkap artikel berita. ".repeat(15) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            // Malformed classification response must be skipped without failing pre-tagged topics
+            return "{ not-valid-json";
+          },
+          async synthesizeTopic(topicSlug, articles) {
+            if (topicSlug === "ekonomi") {
+              return JSON.stringify({
+                stories: [
+                  {
+                    title: `Story Ekonomi ${techMode}`,
+                    summary: "Ringkasan ekonomi valid.",
+                    keyPoints: ["Poin ekonomi"],
+                    perspectiveComparison: [
+                      { sourceName: "CNN Indonesia", angle: "Fokus makro" },
+                    ],
+                    sourceArticleIds: articles.map((a) => a.id),
+                  },
+                ],
+              });
+            }
+
+            if (techMode === "bad-json") {
+              return "{broken-json";
+            }
+            if (techMode === "zod-fail") {
+              return JSON.stringify({
+                stories: [
+                  {
+                    title: "",
+                    summary: "Missing keyPoints",
+                    keyPoints: [],
+                    perspectiveComparison: [],
+                    sourceArticleIds: articles.map((a) => a.id),
+                  },
+                ],
+              });
+            }
+            if (techMode === "hallucinated-id") {
+              return JSON.stringify({
+                stories: [
+                  {
+                    title: "Story dengan ID Palsu",
+                    summary: "Ringkasan",
+                    keyPoints: ["Poin"],
+                    perspectiveComparison: [],
+                    sourceArticleIds: ["non-existent-article-id"],
+                  },
+                ],
+              });
+            }
+            // duplicate-id across two stories in same batch
+            const firstId = articles[0].id;
+            return JSON.stringify({
+              stories: [
+                {
+                  title: "Story 1",
+                  summary: "Ringkasan 1",
+                  keyPoints: ["Poin 1"],
+                  perspectiveComparison: [],
+                  sourceArticleIds: [firstId],
+                },
+                {
+                  title: "Story 2",
+                  summary: "Ringkasan 2",
+                  keyPoints: ["Poin 2"],
+                  perspectiveComparison: [],
+                  sourceArticleIds: [firstId],
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      for (const mode of [
+        "bad-json",
+        "zod-fail",
+        "hallucinated-id",
+        "duplicate-id",
+      ] as const) {
+        await resetDatabase(prisma);
+        await seedCanonicalTopics(prisma);
+        techMode = mode;
+
+        const res = await request(app)
+          .post("/api/v1/internal/ingest")
+          .set("X-Ingest-Secret", "secret-123");
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.articleCount).toBe(4);
+        expect(res.body.data.storyCount).toBe(1);
+
+        const stories = await prisma.story.findMany({
+          include: { topic: true },
+        });
+        expect(stories).toHaveLength(1);
+        expect(stories[0].topic.slug).toBe("ekonomi");
+
+        const unclustered = await prisma.sourceArticle.findMany({
+          where: { storyId: null },
+          orderBy: { canonicalUrl: "asc" },
+        });
+        expect(unclustered).toHaveLength(3); // 2 teknologi + 1 unclassified ANTARA
+      }
+    });
+  });
+
+  describe("Slice 3: Incremental append-new refresh on existing digestDate", () => {
+    it("clusters only newly ingested articles, preserves existing Story IDs & timestamps, and refreshes Digest.updatedAt even when 0 new articles arrive", async () => {
+      let currentNow = new Date("2026-12-03T00:00:00.000Z"); // 07:00 WIB
+      let phase: 1 | 2 | 3 = 1;
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "detik-finance",
+          sourceName: "Detik",
+          topicSlug: "ekonomi",
+          url: "https://finance.detik.com/rss",
+        },
+      ];
+
+      const synthesizeBatches: SynthesisArticleInput[][] = [];
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => currentNow,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            const pubDate = currentNow.toISOString();
+            const isCnn = url.includes("cnnindonesia.com");
+            const batch1: RawRssItem[] = isCnn
+              ? [
+                  {
+                    title: "Berita Pagi CNN",
+                    link: "https://www.cnnindonesia.com/ekonomi/pagi-1",
+                    pubDate,
+                  },
+                ]
+              : [
+                  {
+                    title: "Berita Pagi Detik",
+                    link: "https://finance.detik.com/berita/pagi-2",
+                    pubDate,
+                  },
+                ];
+
+            if (phase === 1) {
+              return batch1;
+            }
+
+            const batch2: RawRssItem[] = isCnn
+              ? [
+                  {
+                    title: "Berita Siang CNN",
+                    link: "https://www.cnnindonesia.com/ekonomi/siang-1",
+                    pubDate,
+                  },
+                ]
+              : [
+                  {
+                    title: "Berita Siang Detik",
+                    link: "https://finance.detik.com/berita/siang-2",
+                    pubDate,
+                  },
+                ];
+
+            return [...batch1, ...batch2];
+          },
+        },
+        articleExtractor: {
+          async extract(url: string) {
+            return { text: `Konten artikel ${url}. `.repeat(15) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            return JSON.stringify({ classifications: [] });
+          },
+          async synthesizeTopic(_topicSlug, articles) {
+            synthesizeBatches.push([...articles]);
+            return JSON.stringify({
+              stories: [
+                {
+                  title: `Story Batch ${synthesizeBatches.length}`,
+                  summary: `Ringkasan batch ${synthesizeBatches.length}`,
+                  keyPoints: [`Poin batch ${synthesizeBatches.length}`],
+                  perspectiveComparison: [
+                    { sourceName: "CNN Indonesia", angle: "Sudut CNN" },
+                    { sourceName: "Detik", angle: "Sudut Detik" },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      // Run 1 at 07:00 WIB
+      const res1 = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123");
+      expect(res1.status).toBe(200);
+      expect(res1.body.data.articleCount).toBe(2);
+      expect(res1.body.data.storyCount).toBe(1);
+
+      const firstStory = await prisma.story.findFirstOrThrow({
+        include: { sourceArticles: { orderBy: { canonicalUrl: "asc" } } },
+      });
+      const digestAfterRun1 = await prisma.digest.findUniqueOrThrow({
+        where: { digestDate: "2026-12-03" },
+      });
+      expect(digestAfterRun1.updatedAt).toEqual(currentNow);
+
+      // Run 2 at 12:00 WIB with 2 existing + 2 new articles
+      phase = 2;
+      currentNow = new Date("2026-12-03T05:00:00.000Z"); // 12:00 WIB
+      const res2 = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123");
+      expect(res2.status).toBe(200);
+      expect(res2.body.data.articleCount).toBe(2);
+      expect(res2.body.data.storyCount).toBe(1);
+
+      expect(synthesizeBatches).toHaveLength(2);
+      expect(synthesizeBatches[1]).toHaveLength(2);
+      expect(synthesizeBatches[1].map((a) => a.title).sort()).toEqual([
+        "Berita Siang CNN",
+        "Berita Siang Detik",
+      ]);
+
+      const preservedFirstStory = await prisma.story.findUniqueOrThrow({
+        where: { id: firstStory.id },
+        include: { sourceArticles: { orderBy: { canonicalUrl: "asc" } } },
+      });
+      expect(preservedFirstStory.title).toBe(firstStory.title);
+      expect(preservedFirstStory.summary).toBe(firstStory.summary);
+      expect(preservedFirstStory.createdAt).toEqual(firstStory.createdAt);
+      expect(preservedFirstStory.updatedAt).toEqual(firstStory.updatedAt);
+      expect(preservedFirstStory.sourceArticles.map((a) => a.id)).toEqual(
+        firstStory.sourceArticles.map((a) => a.id),
+      );
+
+      expect(await prisma.story.count()).toBe(2);
+      const digestAfterRun2 = await prisma.digest.findUniqueOrThrow({
+        where: { digestDate: "2026-12-03" },
+      });
+      expect(digestAfterRun2.updatedAt).toEqual(currentNow);
+
+      // Run 3 at 18:00 WIB with 0 new articles
+      phase = 3;
+      currentNow = new Date("2026-12-03T11:00:00.000Z"); // 18:00 WIB
+      const res3 = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123");
+      expect(res3.status).toBe(200);
+      expect(res3.body.data.articleCount).toBe(0);
+      expect(res3.body.data.storyCount).toBe(0);
+      expect(synthesizeBatches).toHaveLength(2);
+      expect(await prisma.story.count()).toBe(2);
+
+      const digestAfterRun3 = await prisma.digest.findUniqueOrThrow({
+        where: { digestDate: "2026-12-03" },
+      });
+      expect(digestAfterRun3.updatedAt).toEqual(currentNow);
+    });
+  });
+
+  describe('Slice 4: Explicit { "force": true } rebuild & body validation', () => {
+    it("validates request body, rebuilds target digestDate from scratch on force: true without touching other dates, and preserves existing Digest on total outage", async () => {
+      let currentNow = new Date("2026-12-03T00:00:00.000Z");
+      let outageMode = false;
+      let extractCount = 0;
+      let synthesisBatch = 0;
+
+      const yesterdayDigest = await prisma.digest.create({
+        data: { digestDate: "2026-12-02" },
+      });
+      const yesterdayArticle = await prisma.sourceArticle.create({
+        data: {
+          digestId: yesterdayDigest.id,
+          sourceName: "Detik",
+          canonicalUrl: "https://news.detik.com/berita/yesterday-1",
+          title: "Artikel Kemarin",
+          extractedText: "Teks kemarin",
+          isExcerptOnly: false,
+          publishedAt: new Date("2026-12-02T10:00:00.000Z"),
+        },
+      });
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+      ];
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => currentNow,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(): Promise<RawRssItem[]> {
+            if (outageMode) {
+              throw new Error("Upstream RSS 503");
+            }
+            return [
+              {
+                title: "Berita Ekonomi Rebuild",
+                link: "https://www.cnnindonesia.com/ekonomi/rebuild-1",
+                pubDate: currentNow.toISOString(),
+              },
+            ];
+          },
+        },
+        articleExtractor: {
+          async extract(url: string) {
+            extractCount += 1;
+            return {
+              text: `Extracted #${extractCount} for ${url}. `.repeat(15),
+            };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            return JSON.stringify({ classifications: [] });
+          },
+          async synthesizeTopic(_topicSlug, articles) {
+            synthesisBatch += 1;
+            return JSON.stringify({
+              stories: [
+                {
+                  title: `Rebuild Story v${synthesisBatch}`,
+                  summary: `Summary v${synthesisBatch}`,
+                  keyPoints: [`Point v${synthesisBatch}`],
+                  perspectiveComparison: [
+                    {
+                      sourceName: "CNN Indonesia",
+                      angle: `Angle v${synthesisBatch}`,
+                    },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      // Run 1: initial creation
+      const run1 = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123");
+      expect(run1.status).toBe(200);
+      expect(run1.body.data.storyCount).toBe(1);
+      expect(extractCount).toBe(1);
+
+      const originalStory = await prisma.story.findFirstOrThrow({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+      const originalArticle = await prisma.sourceArticle.findFirstOrThrow({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+
+      // Invalid body returns 400 VALIDATION_ERROR
+      const badBodyRes = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123")
+        .send({ force: "yes" });
+      expect(badBodyRes.status).toBe(400);
+      expect(badBodyRes.body.error.code).toBe("VALIDATION_ERROR");
+
+      // Force rebuild at 12:00 WIB
+      currentNow = new Date("2026-12-03T05:00:00.000Z");
+      const forceRes = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123")
+        .send({ force: true });
+
+      expect(forceRes.status).toBe(200);
+      expect(forceRes.body.data.articleCount).toBe(1);
+      expect(forceRes.body.data.storyCount).toBe(1);
+      expect(extractCount).toBe(2); // re-extracted despite same canonicalUrl
+
+      const rebuiltStories = await prisma.story.findMany({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+      expect(rebuiltStories).toHaveLength(1);
+      expect(rebuiltStories[0].id).not.toBe(originalStory.id);
+      expect(rebuiltStories[0].title).toBe("Rebuild Story v2");
+
+      const rebuiltArticles = await prisma.sourceArticle.findMany({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+      expect(rebuiltArticles).toHaveLength(1);
+      expect(rebuiltArticles[0].id).not.toBe(originalArticle.id);
+      expect(rebuiltArticles[0].storyId).toBe(rebuiltStories[0].id);
+
+      // Yesterday's digest and article remain untouched
+      const preservedYesterday = await prisma.sourceArticle.findUnique({
+        where: { id: yesterdayArticle.id },
+      });
+      expect(preservedYesterday).not.toBeNull();
+
+      // Force rebuild during total RSS outage preserves existing Digest & Stories
+      outageMode = true;
+      currentNow = new Date("2026-12-03T11:00:00.000Z");
+      const outageForceRes = await request(app)
+        .post("/api/v1/internal/ingest")
+        .set("X-Ingest-Secret", "secret-123")
+        .send({ force: true });
+
+      expect(outageForceRes.status).toBe(200);
+      expect(outageForceRes.body.data.articleCount).toBe(0);
+      expect(outageForceRes.body.data.storyCount).toBe(0);
+      expect(
+        await prisma.story.count({
+          where: { digest: { digestDate: "2026-12-03" } },
+        }),
+      ).toBe(1);
+    });
+  });
+
+  describe("Slice 5: In-process cron flag & 3x daily WIB slot scheduling", () => {
+    it("parses ENABLE_IN_PROCESS_CRON safely and computes next 07:00, 12:00, 18:00 WIB (00:00, 05:00, 11:00 UTC) slots", () => {
+      expect(parseEnableInProcessCron(undefined)).toBe(false);
+      expect(parseEnableInProcessCron("")).toBe(false);
+      expect(parseEnableInProcessCron("false")).toBe(false);
+      expect(parseEnableInProcessCron("TRUE")).toBe(true);
+      expect(() => parseEnableInProcessCron("invalid")).toThrow(
+        /ENABLE_IN_PROCESS_CRON/,
+      );
+
+      // Before 00:00 UTC (06:59 WIB) -> 00:00 UTC same day
+      expect(
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T00:00:00.000Z"),
+        ).toISOString(),
+      ).toBe("2026-12-03T05:00:00.000Z"); // strictly future -> next slot 05:00 UTC (12:00 WIB)
+
+      expect(
+        getNextIngestSlotUtc(
+          new Date("2026-12-02T23:59:00.000Z"),
+        ).toISOString(),
+      ).toBe("2026-12-03T00:00:00.000Z"); // 07:00 WIB
+
+      expect(
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T04:59:59.000Z"),
+        ).toISOString(),
+      ).toBe("2026-12-03T05:00:00.000Z"); // 12:00 WIB
+
+      expect(
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T05:00:00.000Z"),
+        ).toISOString(),
+      ).toBe("2026-12-03T11:00:00.000Z"); // 18:00 WIB
+
+      // At or after 11:00 UTC (18:00 WIB) -> next day 00:00 UTC (07:00 WIB)
+      expect(
+        getNextIngestSlotUtc(
+          new Date("2026-12-03T11:00:00.000Z"),
+        ).toISOString(),
+      ).toBe("2026-12-04T00:00:00.000Z");
+    });
+  });
+});

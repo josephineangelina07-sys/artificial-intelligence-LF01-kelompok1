@@ -1,0 +1,162 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Topic {
+  id         String      @id @default(uuid())
+  slug       String      @unique
+  name       String
+  isCustom   Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+  userTopics UserTopic[]
+  stories    Story[]
+}
+
+model User {
+  id             String           @id @db.Uuid
+  email          String           @unique
+  displayName    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  userTopics     UserTopic[]
+  dailyQuotas    DailyQuota[]
+  chatThreads    ChatThread[]
+  bookmarks      Bookmark[]
+  readingHistory ReadingHistory[]
+}
+
+model UserTopic {
+  userId    String   @db.Uuid
+  topicId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic     Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([userId, topicId])
+  @@index([topicId])
+}
+
+model DailyQuota {
+  id        String   @id @default(uuid())
+  userId    String   @db.Uuid
+  dateWib   String
+  usedCount Int      @default(0)
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dateWib])
+}
+
+model Digest {
+  id             String          @id @default(uuid())
+  digestDate     String          @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  stories        Story[]
+  sourceArticles SourceArticle[]
+}
+
+model Story {
+  id                    String           @id @default(uuid())
+  digestId              String
+  topicId               String
+  title                 String
+  summary               String
+  keyPoints             Json
+  perspectiveComparison Json
+  sourceCount           Int              @default(1)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  digest                Digest           @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  topic                 Topic            @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  sourceArticles        SourceArticle[]
+  chatThreads           ChatThread[]
+  bookmarks             Bookmark[]
+  readingHistory        ReadingHistory[]
+
+  @@index([digestId, topicId])
+  @@index([digestId, sourceCount, updatedAt])
+}
+
+model SourceArticle {
+  id            String   @id @default(uuid())
+  digestId      String
+  storyId       String?
+  sourceName    String
+  canonicalUrl  String   @unique
+  title         String
+  extractedText String?  @db.Text
+  isExcerptOnly Boolean  @default(false)
+  publishedAt   DateTime
+  fetchedAt     DateTime @default(now())
+  digest        Digest   @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  story         Story?   @relation(fields: [storyId], references: [id], onDelete: SetNull)
+
+  @@index([digestId])
+  @@index([storyId])
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
+model ChatThread {
+  id        String        @id @default(uuid())
+  userId    String        @db.Uuid
+  storyId   String
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story         @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+
+  @@unique([userId, storyId])
+  @@index([storyId])
+}
+
+model ChatMessage {
+  id        String          @id @default(uuid())
+  threadId  String
+  role      ChatMessageRole
+  content   String          @db.Text
+  citations Json?
+  sequence  Int             @default(autoincrement())
+  createdAt DateTime        @default(now())
+  thread    ChatThread      @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt, sequence])
+}
+
+// A Story a User saved. Deleted with its Story (e.g. on a force ingest rebuild),
+// matching ChatThread.
+model Bookmark {
+  userId    String   @db.Uuid
+  storyId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storyId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([storyId])
+}
+
+// One row per User/Story: reopening a Story bumps lastReadAt.
+model ReadingHistory {
+  userId      String   @db.Uuid
+  storyId     String
+  firstReadAt DateTime @default(now())
+  lastReadAt  DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story       Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storyId])
+  @@index([userId, lastReadAt(sort: Desc)])
+  @@index([storyId])
+}

@@ -1,0 +1,82 @@
+import { z } from "zod";
+import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+
+export const DEFAULT_PAGE = 1;
+export const DEFAULT_PAGE_LIMIT = 20;
+export const MAX_PAGE_LIMIT = 30;
+
+export const positiveIntStringSchema = z
+  .string()
+  .regex(/^[1-9]\d*$/, "Must be a positive integer")
+  .transform((val) => Number(val))
+  .refine((val) => Number.isSafeInteger(val), "Integer out of range");
+
+export function resolvePaging(input: { page?: number; limit?: number }): {
+  page: number;
+  limit: number;
+  skip: number;
+} {
+  const page = input.page ?? DEFAULT_PAGE;
+  const limit = Math.min(input.limit ?? DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT);
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+export function buildPagination(page: number, limit: number, total: number) {
+  return {
+    page,
+    limit,
+    total,
+    totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+  };
+}
+
+/** Prisma selection for the Story card shown in Digest, bookmark and history lists. */
+export const STORY_CARD_SELECT = {
+  id: true,
+  title: true,
+  summary: true,
+  sourceCount: true,
+  updatedAt: true,
+  digest: { select: { digestDate: true } },
+  topic: { select: { id: true, slug: true, name: true } },
+  sourceArticles: {
+    select: { sourceName: true },
+    orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
+  },
+} satisfies Prisma.StorySelect;
+
+export type StoryCardRecord = Prisma.StoryGetPayload<{
+  select: typeof STORY_CARD_SELECT;
+}>;
+
+export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
+  return {
+    id: story.id,
+    digestDate: story.digest.digestDate,
+    title: story.title,
+    summary: story.summary,
+    topic: story.topic,
+    sourceCount: story.sourceCount,
+    sourceNames: Array.from(
+      new Set(story.sourceArticles.map((a) => a.sourceName)),
+    ).sort(),
+    isBookmarked,
+    updatedAt: story.updatedAt,
+  };
+}
+
+/** Returns the subset of `storyIds` the User has bookmarked; empty for guests. */
+export async function findBookmarkedStoryIds(
+  prisma: PrismaClient,
+  userId: string | undefined,
+  storyIds: readonly string[],
+): Promise<Set<string>> {
+  if (!userId || storyIds.length === 0) {
+    return new Set();
+  }
+  const rows = await prisma.bookmark.findMany({
+    where: { userId, storyId: { in: [...storyIds] } },
+    select: { storyId: true },
+  });
+  return new Set(rows.map((row) => row.storyId));
+}

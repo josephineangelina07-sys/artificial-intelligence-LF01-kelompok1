@@ -1,0 +1,676 @@
+import dotenv from "dotenv";
+import request from "supertest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { createPrismaClient } from "../src/db/prisma.js";
+import { seedCanonicalTopics } from "../src/db/seedTopics.js";
+import type { PrismaClient } from "../src/generated/prisma/client.js";
+import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
+import {
+  MAX_ARTICLE_CONTEXT_CHARS,
+  MAX_CHAT_HISTORY_MESSAGES,
+  MAX_TOTAL_ARTICLES_CONTEXT_CHARS,
+  type StoryChatAgent,
+  type StoryChatStreamChunk,
+  type StoryChatStreamInput,
+} from "../src/lib/chat/groq.js";
+import type { Logger } from "../src/lib/logger.js";
+
+dotenv.config({ path: ".env.test" });
+
+const testDatabaseUrl = process.env["DATABASE_URL"];
+if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
+  throw new Error(
+    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
+  );
+}
+
+const silentLogger: Logger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+function createFakeAuthVerifier(
+  tokens: Record<string, AuthVerifyResult>,
+): AuthVerifier {
+  return {
+    async verifyToken(token: string): Promise<AuthVerifyResult> {
+      return tokens[token] ?? { ok: false, reason: "invalid" };
+    },
+  };
+}
+
+interface ParsedSseEvent {
+  event: string;
+  data: unknown;
+}
+
+function parseSseEvents(rawText: string): ParsedSseEvent[] {
+  const blocks = rawText
+    .replace(/\r\n/g, "\n")
+    .split("\n\n")
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0);
+
+  return blocks.map((block) => {
+    let event = "message";
+    const dataLines: string[] = [];
+
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) {
+        event = line.slice("event:".length).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice("data:".length).trim());
+      }
+    }
+
+    const joinedData = dataLines.join("\n");
+    return {
+      event,
+      data: joinedData.length > 0 ? JSON.parse(joinedData) : null,
+    };
+  });
+}
+
+async function resetDatabase(prisma: PrismaClient): Promise<void> {
+  await prisma.chatMessage.deleteMany();
+  await prisma.chatThread.deleteMany();
+  await prisma.sourceArticle.deleteMany();
+  await prisma.story.deleteMany();
+  await prisma.digest.deleteMany();
+  await prisma.dailyQuota.deleteMany();
+  await prisma.userTopic.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.topic.deleteMany();
+}
+
+describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
+  let prisma: PrismaClient;
+
+  const userAId = "11111111-1111-4111-8111-111111111111";
+  const userBId = "22222222-2222-4222-8222-222222222222";
+  const fixedNow = new Date("2026-12-03T10:00:00.000Z");
+
+  beforeAll(() => {
+    prisma = createPrismaClient(testDatabaseUrl);
+  });
+
+  beforeEach(async () => {
+    await resetDatabase(prisma);
+    await seedCanonicalTopics(prisma);
+  });
+
+  afterAll(async () => {
+    await resetDatabase(prisma);
+    await prisma.$disconnect();
+  });
+
+  async function seedStoryWithArticles(options?: {
+    articleTexts?: string[];
+  }): Promise<{ storyId: string }> {
+    const topic = await prisma.topic.findUniqueOrThrow({
+      where: { slug: "ekonomi" },
+      select: { id: true },
+    });
+
+    const digest = await prisma.digest.create({
+      data: { digestDate: "2026-12-03" },
+    });
+
+    const story = await prisma.story.create({
+      data: {
+        digestId: digest.id,
+        topicId: topic.id,
+        title: "Bank Indonesia Tahan Suku Bunga Acuan di Level 6 Persen",
+        summary:
+          "Rapat Dewan Gubernur Bank Indonesia memutuskan mempertahankan suku bunga acuan untuk menjaga stabilitas nilai tukar rupiah.",
+        keyPoints: [
+          "BI Rate bertahan di 6,00 persen",
+          "Inflasi inti tetap terkendali dalam sasaran",
+        ],
+        perspectiveComparison: [
+          {
+            sourceName: "CNN Indonesia",
+            angle: "Menyoroti dampak terhadap nilai tukar rupiah",
+          },
+          {
+            sourceName: "Detik",
+            angle: "Menekankan respons pelaku pasar modal domestik",
+          },
+        ],
+        sourceCount: options?.articleTexts?.length ?? 2,
+      },
+      select: { id: true },
+    });
+
+    const texts = options?.articleTexts ?? [
+      "Teks internal lengkap dari CNN Indonesia mengenai keputusan BI.",
+      "Teks internal lengkap dari Detik mengenai respons IHSG.",
+    ];
+
+    await prisma.sourceArticle.createMany({
+      data: texts.map((text, idx) => ({
+        digestId: digest.id,
+        storyId: story.id,
+        sourceName: idx % 2 === 0 ? "CNN Indonesia" : "Detik",
+        canonicalUrl: `https://example.com/news/${idx + 1}`,
+        title: `Artikel Sumber ${idx + 1}`,
+        extractedText: text,
+        isExcerptOnly: false,
+        publishedAt: new Date(
+          Date.UTC(2026, 11, 3, 9, Math.max(0, 50 - idx), 0),
+        ),
+      })),
+    });
+
+    return { storyId: story.id };
+  }
+
+  describe("Slice 1: Auth, 404 & Empty Thread State", () => {
+    it("rejects unauthenticated or invalid tokens with 401 UNAUTHORIZED and expired tokens with 401 TOKEN_EXPIRED", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "invalid-token": { ok: false, reason: "invalid" },
+        "expired-token": { ok: false, reason: "expired" },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "delta", text: "unused" };
+          },
+        },
+      });
+
+      const missingGet = await request(app).get(
+        `/api/v1/stories/${storyId}/chat`,
+      );
+      expect(missingGet.status).toBe(401);
+      expect(missingGet.body.error.code).toBe("UNAUTHORIZED");
+
+      const invalidPost = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer invalid-token")
+        .send({ content: "Apa dampaknya?" });
+      expect(invalidPost.status).toBe(401);
+      expect(invalidPost.body.error.code).toBe("UNAUTHORIZED");
+
+      const expiredGet = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer expired-token");
+      expect(expiredGet.status).toBe(401);
+      expect(expiredGet.body.error.code).toBe("TOKEN_EXPIRED");
+
+      const expiredPost = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer expired-token")
+        .send({ content: "Apa dampaknya?" });
+      expect(expiredPost.status).toBe(401);
+      expect(expiredPost.body.error.code).toBe("TOKEN_EXPIRED");
+    });
+
+    it("returns 404 NOT_FOUND when target Story does not exist", async () => {
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "delta", text: "unused" };
+          },
+        },
+      });
+
+      const missingId = "99999999-9999-4999-8999-999999999999";
+
+      const getRes = await request(app)
+        .get(`/api/v1/stories/${missingId}/chat`)
+        .set("Authorization", "Bearer token-a");
+      expect(getRes.status).toBe(404);
+      expect(getRes.body.error.code).toBe("NOT_FOUND");
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${missingId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Apa intinya?" });
+      expect(postRes.status).toBe(404);
+      expect(postRes.body.error.code).toBe("NOT_FOUND");
+    });
+
+    it("GET /api/v1/stories/:id/chat returns 200 with threadId: null, messages: [], and current quota when no thread exists", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      await prisma.user.create({
+        data: { id: userAId, email: "a@example.com", displayName: "User A" },
+      });
+      await prisma.dailyQuota.create({
+        data: { userId: userAId, dateWib: "2026-12-03", usedCount: 4 },
+      });
+
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        dailyQuotaLimit: 15,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "delta", text: "unused" };
+          },
+        },
+      });
+
+      const res = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        success: true,
+        data: {
+          threadId: null,
+          messages: [],
+          quota: {
+            used: 4,
+            limit: 15,
+            remaining: 11,
+            resetsAt: "2026-12-03T17:00:00.000Z",
+          },
+        },
+        error: null,
+      });
+    });
+  });
+
+  describe("Slice 2: Input Validation before SSE", () => {
+    it("returns 400 VALIDATION_ERROR as JSON before opening SSE or calling agent for invalid content", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      let agentCalls = 0;
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        storyChatAgent: {
+          async *streamReply() {
+            agentCalls += 1;
+            yield { type: "delta", text: "should not run" };
+          },
+        },
+      });
+
+      const invalidPayloads = [
+        {},
+        { content: "" },
+        { content: "    " },
+        { content: 123 },
+        { content: "a".repeat(2001) },
+      ];
+
+      for (const payload of invalidPayloads) {
+        const res = await request(app)
+          .post(`/api/v1/stories/${storyId}/chat/messages`)
+          .set("Authorization", "Bearer token-a")
+          .send(payload);
+
+        expect(res.status).toBe(400);
+        expect(res.headers["content-type"]).toMatch(/application\/json/i);
+        expect(res.body.success).toBe(false);
+        expect(res.body.data).toBeNull();
+        expect(res.body.error.code).toBe("VALIDATION_ERROR");
+      }
+
+      expect(agentCalls).toBe(0);
+      expect(await prisma.chatThread.count()).toBe(0);
+      expect(await prisma.chatMessage.count()).toBe(0);
+    });
+  });
+
+  describe("Slice 3: SSE Event Ordering, Grounding Inputs, Citations & Persistence", () => {
+    it("streams ordered SSE events, persists USER/ASSISTANT messages & citations, isolates threads per user, and passes grounded inputs", async () => {
+      const longText1 = `SENTINEL_ARTICLE_1_${"X".repeat(3500)}`;
+      const longText2 = `SENTINEL_ARTICLE_2_${"Y".repeat(3500)}`;
+      const longText3 = `SENTINEL_ARTICLE_3_${"Z".repeat(3500)}`;
+      const longText4 = `SENTINEL_ARTICLE_4_${"W".repeat(3500)}`;
+      const longText5 = `SENTINEL_ARTICLE_5_${"V".repeat(3500)}`;
+
+      const { storyId } = await seedStoryWithArticles({
+        articleTexts: [longText1, longText2, longText3, longText4, longText5],
+      });
+
+      const capturedInputs: StoryChatStreamInput[] = [];
+      const fakeAgent: StoryChatAgent = {
+        async *streamReply(
+          input: StoryChatStreamInput,
+        ): AsyncIterable<StoryChatStreamChunk> {
+          capturedInputs.push(input);
+          yield { type: "delta", text: "Berdasarkan laporan, " };
+          yield { type: "delta", text: "BI menahan suku bunga di 6,00%." };
+          yield {
+            type: "citations",
+            citations: [
+              { title: "CNN Indonesia", url: "https://example.com/news/1" },
+              {
+                title: "Duplicate CNN",
+                url: "https://example.com/news/1",
+              },
+              {
+                title: "Bad Scheme",
+                url: "javascript:alert(1)",
+              },
+              {
+                title: "   ",
+                url: "https://www.bi.go.id/id/publikasi",
+              },
+            ],
+          };
+        },
+      };
+
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+        "token-b": {
+          ok: true,
+          user: { id: userBId, email: "b@example.com", displayName: "User B" },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        dailyQuotaLimit: 15,
+        now: () => fixedNow,
+        storyChatAgent: fakeAgent,
+      });
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Mengapa BI menahan suku bunga?" })
+        .buffer(true);
+
+      expect(postRes.status).toBe(200);
+      expect(postRes.headers["content-type"]).toMatch(/text\/event-stream/i);
+      expect(postRes.text).not.toContain("SENTINEL_ARTICLE_1_");
+
+      const events = parseSseEvents(postRes.text);
+      expect(events.map((e) => e.event)).toEqual([
+        "message_start",
+        "delta",
+        "delta",
+        "sources",
+        "message_end",
+      ]);
+
+      const startPayload = events[0].data as {
+        userMessageId: string;
+        assistantMessageId: string;
+      };
+      expect(startPayload.userMessageId).toBeTruthy();
+      expect(startPayload.assistantMessageId).toBeTruthy();
+
+      expect(events[1].data).toEqual({ text: "Berdasarkan laporan, " });
+      expect(events[2].data).toEqual({
+        text: "BI menahan suku bunga di 6,00%.",
+      });
+      expect(events[3].data).toEqual({
+        citations: [
+          { title: "CNN Indonesia", url: "https://example.com/news/1" },
+          {
+            title: "https://www.bi.go.id/id/publikasi",
+            url: "https://www.bi.go.id/id/publikasi",
+          },
+        ],
+      });
+
+      const endPayload = events[4].data as {
+        messageId: string;
+        createdAt: string;
+        quota: unknown;
+      };
+      expect(endPayload.messageId).toBe(startPayload.assistantMessageId);
+      expect(Number.isNaN(Date.parse(endPayload.createdAt))).toBe(false);
+      expect(endPayload.quota).toEqual({
+        used: 1,
+        limit: 15,
+        remaining: 14,
+        resetsAt: "2026-12-03T17:00:00.000Z",
+      });
+
+      // Verify grounding inputs passed to StoryChatAgent
+      expect(capturedInputs).toHaveLength(1);
+      const agentInput = capturedInputs[0];
+      expect(agentInput.systemInstruction.toLowerCase()).toContain("cite");
+      expect(agentInput.systemInstruction.toLowerCase()).toContain(
+        "tidak ditemukan",
+      );
+      expect(agentInput.userMessage).toBe("Mengapa BI menahan suku bunga?");
+      expect(agentInput.history).toEqual([]);
+      expect(agentInput.story.title).toContain("Bank Indonesia");
+      expect(agentInput.story.keyPoints).toHaveLength(2);
+      expect(agentInput.story.perspectiveComparison).toHaveLength(2);
+
+      const totalArticleChars = agentInput.story.sourceArticles.reduce(
+        (sum, a) => sum + (a.extractedText?.length ?? 0),
+        0,
+      );
+      expect(totalArticleChars).toBeLessThanOrEqual(
+        MAX_TOTAL_ARTICLES_CONTEXT_CHARS,
+      );
+      for (const article of agentInput.story.sourceArticles) {
+        expect(article.extractedText?.length ?? 0).toBeLessThanOrEqual(
+          MAX_ARTICLE_CONTEXT_CHARS,
+        );
+      }
+
+      // Verify GET /chat returns persisted thread & ordered messages with isPinned: false
+      const getUserARes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+
+      expect(getUserARes.status).toBe(200);
+      expect(getUserARes.body.data.threadId).toBeTruthy();
+      expect(getUserARes.body.data.messages).toHaveLength(2);
+      expect(getUserARes.body.data.messages[0]).toMatchObject({
+        id: startPayload.userMessageId,
+        role: "USER",
+        content: "Mengapa BI menahan suku bunga?",
+        citations: null,
+        isPinned: false,
+      });
+      expect(getUserARes.body.data.messages[1]).toMatchObject({
+        id: startPayload.assistantMessageId,
+        role: "ASSISTANT",
+        content: "Berdasarkan laporan, BI menahan suku bunga di 6,00%.",
+        citations: [
+          { title: "CNN Indonesia", url: "https://example.com/news/1" },
+          {
+            title: "https://www.bi.go.id/id/publikasi",
+            url: "https://www.bi.go.id/id/publikasi",
+          },
+        ],
+        isPinned: false,
+      });
+
+      // Verify second user has an isolated empty thread for the same Story
+      const getUserBRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-b");
+
+      expect(getUserBRes.status).toBe(200);
+      expect(getUserBRes.body.data.threadId).toBeNull();
+      expect(getUserBRes.body.data.messages).toEqual([]);
+    });
+
+    it("sends only the last 10 prior ChatMessages in chronological order to the agent", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      await prisma.user.create({
+        data: { id: userAId, email: "a@example.com", displayName: "User A" },
+      });
+      const thread = await prisma.chatThread.create({
+        data: { userId: userAId, storyId },
+      });
+
+      for (let i = 1; i <= 12; i++) {
+        await prisma.chatMessage.create({
+          data: {
+            threadId: thread.id,
+            role: i % 2 === 1 ? "USER" : "ASSISTANT",
+            content: `History message ${i}`,
+          },
+        });
+      }
+
+      const capturedInputs: StoryChatStreamInput[] = [];
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        storyChatAgent: {
+          async *streamReply(input) {
+            capturedInputs.push(input);
+            yield { type: "delta", text: "Jawaban lanjutan." };
+          },
+        },
+      });
+
+      const res = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Pertanyaan ke-13" })
+        .buffer(true);
+
+      expect(res.status).toBe(200);
+      expect(capturedInputs).toHaveLength(1);
+      const history = capturedInputs[0].history;
+      expect(history).toHaveLength(MAX_CHAT_HISTORY_MESSAGES);
+      expect(history.map((m) => m.content)).toEqual([
+        "History message 3",
+        "History message 4",
+        "History message 5",
+        "History message 6",
+        "History message 7",
+        "History message 8",
+        "History message 9",
+        "History message 10",
+        "History message 11",
+        "History message 12",
+      ]);
+    });
+  });
+
+  describe("Slice 4: Pre-Stream & Mid-Stream LLM Error Handling", () => {
+    it("emits SSE error event cleanly on mid-stream provider error without persisting any ChatMessage for the turn", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "delta", text: "Sebagian jawaban..." };
+            throw new Error("Upstream LLM stream reset");
+          },
+        },
+      });
+
+      const res = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Apa dampaknya?" })
+        .buffer(true);
+
+      expect(res.status).toBe(200);
+      const events = parseSseEvents(res.text);
+      expect(events.map((e) => e.event)).toEqual([
+        "message_start",
+        "delta",
+        "error",
+      ]);
+      expect(events[2].data).toEqual({
+        code: "AI_PROVIDER_ERROR",
+        message: "Failed to generate AI response",
+      });
+
+      const savedMessages = await prisma.chatMessage.findMany({
+        orderBy: { sequence: "asc" },
+      });
+      expect(savedMessages).toHaveLength(0);
+    });
+
+    it("emits SSE error event cleanly when provider throws before first delta", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        storyChatAgent: {
+          async *streamReply() {
+            throw new Error("LLM API unavailable");
+          },
+        },
+      });
+
+      const res = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Apa dampaknya?" })
+        .buffer(true);
+
+      expect(res.status).toBe(200);
+      const events = parseSseEvents(res.text);
+      expect(events.map((e) => e.event)).toEqual(["message_start", "error"]);
+      expect(events[1].data).toEqual({
+        code: "AI_PROVIDER_ERROR",
+        message: "Failed to generate AI response",
+      });
+    });
+  });
+});
