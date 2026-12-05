@@ -565,47 +565,42 @@ async function createStoryWithRaceFallback(
     updatedAt: Date;
   },
 ): Promise<{ id: string; usedCandidateId: string | null }> {
-  if (storyInput.previousStoryId === null) {
-    const created = await tx.story.create({
-      data: { ...baseData, previousStoryId: null, whatsNew: null },
-      select: { id: true },
-    });
-    return { id: created.id, usedCandidateId: null };
+  if (storyInput.previousStoryId !== null) {
+    // Savepoint prevents a P2002 unique-constraint race from aborting the
+    // surrounding PostgreSQL transaction (25P02).
+    await tx.$executeRaw`SAVEPOINT storyline_link`;
+    try {
+      const created = await tx.story.create({
+        data: {
+          ...baseData,
+          previousStoryId: storyInput.previousStoryId,
+          whatsNew: storyInput.whatsNew,
+        },
+        select: { id: true },
+      });
+      await tx.$executeRaw`RELEASE SAVEPOINT storyline_link`;
+      return { id: created.id, usedCandidateId: storyInput.previousStoryId };
+    } catch (err: unknown) {
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT storyline_link`;
+      await tx.$executeRaw`RELEASE SAVEPOINT storyline_link`;
+      if (!isPrismaUniqueViolation(err)) {
+        throw err;
+      }
+      logger.warn(
+        "Storyline link lost unique-constraint race; creating Story without link",
+        {
+          topicSlug,
+          continuesStoryId: storyInput.previousStoryId,
+        },
+      );
+    }
   }
 
-  // Savepoint prevents a P2002 unique-constraint race from aborting the
-  // surrounding PostgreSQL transaction (25P02).
-  await tx.$executeRaw`SAVEPOINT storyline_link`;
-  try {
-    const created = await tx.story.create({
-      data: {
-        ...baseData,
-        previousStoryId: storyInput.previousStoryId,
-        whatsNew: storyInput.whatsNew,
-      },
-      select: { id: true },
-    });
-    await tx.$executeRaw`RELEASE SAVEPOINT storyline_link`;
-    return { id: created.id, usedCandidateId: storyInput.previousStoryId };
-  } catch (err: unknown) {
-    await tx.$executeRaw`ROLLBACK TO SAVEPOINT storyline_link`;
-    await tx.$executeRaw`RELEASE SAVEPOINT storyline_link`;
-    if (!isPrismaUniqueViolation(err)) {
-      throw err;
-    }
-    logger.warn(
-      "Storyline link lost unique-constraint race; creating Story without link",
-      {
-        topicSlug,
-        continuesStoryId: storyInput.previousStoryId,
-      },
-    );
-    const created = await tx.story.create({
-      data: { ...baseData, previousStoryId: null, whatsNew: null },
-      select: { id: true },
-    });
-    return { id: created.id, usedCandidateId: null };
-  }
+  const created = await tx.story.create({
+    data: { ...baseData, previousStoryId: null, whatsNew: null },
+    select: { id: true },
+  });
+  return { id: created.id, usedCandidateId: null };
 }
 
 async function processTopicChunk(
