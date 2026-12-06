@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#F5F0E6">
+  <title>Akun — NewsBit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'paper': '#F5F0E6',
+            'card': '#FBF8F1',
+            'ink': '#2A2420',
+            'ink-soft': '#6B6055',
+            'accent': '#8C5344',
+            'source-text': '#3F5B3B',
+            'source-bg': '#EAEEDF',
+            'line': '#E3DAC8',
+            'line-strong': '#D9CEB8',
+            'bubble-agent': '#F0E9DA',
+          },
+          fontFamily: {
+            'display': ['"Fraunces"', 'Georgia', 'serif'],
+            'headline': ['"Fraunces"', 'Georgia', 'serif'],
+            'heading': ['"Fraunces"', 'Georgia', 'serif'],
+            'body': ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+            'button': ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+            'meta': ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --paper: #F5F0E6;
+      --card: #FBF8F1;
+      --ink: #2A2420;
+      --ink-soft: #6B6055;
+      --accent: #8C5344;
+      --source-text: #3F5B3B;
+      --source-bg: #EAEEDF;
+      --line: #E3DAC8;
+      --line-strong: #D9CEB8;
+      --bubble-agent: #F0E9DA;
+      --scrim: rgba(42, 36, 32, 0.45);
+      --font-display: 'Fraunces', Georgia, serif;
+      --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+      --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
+      --radius-card: 16px;
+      --radius-bubble: 16px;
+      --radius-sheet: 22px;
+      --radius-source: 6px;
+      --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+      --shadow-cta: 0 4px 12px rgba(42, 36, 32, 0.14), 0 1px 2px rgba(42, 36, 32, 0.08);
+      --space-screen: 20px;
+      --space-card-gap: 16px;
+    }
+    .shadow-card {
+      box-shadow: var(--shadow-card);
+    }
+    .shadow-cta {
+      box-shadow: var(--shadow-cta);
+    }
+    .press-btn {
+      touch-action: manipulation;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .press-btn:active {
+      transform: scale(0.98);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-paper text-ink font-body antialiased min-h-[844px] min-h-dvh">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 bg-ink text-card rounded-[10px] px-3 py-2 font-button text-[14px] font-semibold">
+    Lewati ke akun
+  </a>
+
+  <div class="w-full max-w-[390px] mx-auto min-h-[844px] min-h-dvh flex flex-col bg-paper relative min-[391px]:border-x min-[391px]:border-line">
+    <!-- Header -->
+    <header class="px-[20px] pt-5 pb-3 flex items-center justify-between gap-2">
+      <h1 class="font-display text-[32px] leading-[40px] tracking-[-0.02em] font-bold text-ink">Akun</h1>
+      <a href="beranda.html" class="min-h-11 px-2 -mr-2 inline-flex items-center gap-1.5 font-button text-[14px] font-semibold text-ink-soft hover:text-ink rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        <span>Beranda</span>
+      </a>
+    </header>
+
+    <main id="main-content" class="flex-1 px-[20px] pb-24 flex flex-col gap-4">
+      <!-- Signed-In Profile Card (Hidden when signed out) -->
+      <section id="signed-in-view" class="hidden bg-card border border-line rounded-[16px] shadow-card p-5 flex-col gap-4 text-left">
+        <div class="flex flex-col gap-1">
+          <span class="font-button text-[12px] font-semibold text-source-text">Akun aktif</span>
+          <h2 id="profile-email" class="font-headline text-[20px] leading-[28px] tracking-[-0.01em] font-semibold text-ink break-all">pembaca@newsbit.id</h2>
+        </div>
+
+        <div class="bg-bubble-agent border border-line rounded-[12px] p-3.5 flex flex-col gap-1">
+          <span class="font-button text-[12px] font-semibold text-ink-soft">Kuota harian Anda</span>
+          <p class="font-body text-[14px] leading-[22px] text-ink">
+            15 pertanyaan AI/hari · 5 topik kustom · simpan &amp; pin berita lintas sesi.
+          </p>
+        </div>
+
+        <a href="tersimpan.html" class="w-full h-[52px] rounded-[12px] bg-accent text-white shadow-cta font-button text-[15px] font-semibold inline-flex items-center justify-center press-btn">
+          Lihat berita tersimpan
+        </a>
+
+        <button type="button" id="logout-btn" class="w-full h-[48px] rounded-[12px] bg-paper border border-line-strong text-ink font-button text-[14px] font-semibold hover:border-ink press-btn">
+          Keluar dari akun
+        </button>
+      </section>
+
+      <!-- Signed-Out Auth Card -->
+      <section id="signed-out-view" class="bg-card border border-line rounded-[16px] shadow-card p-5 flex flex-col gap-4 text-left">
+        <div class="flex flex-col gap-1.5">
+          <h2 class="font-heading text-[20px] leading-[28px] tracking-[-0.01em] font-semibold text-ink">Akun NewsBit</h2>
+          <p class="font-body text-[15px] leading-[23px] text-ink-soft text-pretty">
+            Masuk untuk menyimpan berita penting, menyematkan jawaban AI, dan menambah kuota harian.
+          </p>
+        </div>
+
+        <!-- Free Benefits -->
+        <div class="bg-paper border border-line rounded-[12px] px-3.5 py-3 flex flex-col gap-1">
+          <span class="font-button text-[12px] leading-[16px] font-semibold text-source-text">Keuntungan akun gratis</span>
+          <p class="font-body text-[14px] leading-[22px] text-ink text-pretty">
+            15 pertanyaan AI/hari, 5 topik kustom, simpan &amp; pin berita lintas sesi.
+          </p>
+        </div>
+
+        <!-- Mode Toggle -->
+        <div role="group" aria-label="Pilih mode akun" class="grid grid-cols-2 rounded-[12px] border border-line-strong bg-paper p-1 gap-1">
+          <button type="button" id="tab-login" aria-pressed="true" class="min-h-10 rounded-[8px] font-button text-[14px] font-semibold text-ink-soft aria-pressed:bg-ink aria-pressed:text-card press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            Masuk
+          </button>
+          <button type="button" id="tab-register" aria-pressed="false" class="min-h-10 rounded-[8px] font-button text-[14px] font-semibold text-ink-soft aria-pressed:bg-ink aria-pressed:text-card press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            Daftar
+          </button>
+        </div>
+
+        <!-- Email & Password Form -->
+        <form id="auth-form" novalidate class="flex flex-col gap-3.5">
+          <div class="flex flex-col gap-1.5">
+            <label for="auth-email" class="font-button text-[14px] font-semibold text-ink">Email</label>
+            <input id="auth-email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" autocapitalize="none" required placeholder="nama@email.com" aria-describedby="email-error" class="h-[48px] w-full rounded-[12px] border border-line-strong bg-paper px-3.5 font-body text-[15px] text-ink placeholder:text-ink-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent">
+            <p id="email-error" role="alert" class="hidden font-body text-[13px] text-accent font-semibold">
+              Masukkan alamat email yang valid.
+            </p>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="auth-password" class="font-button text-[14px] font-semibold text-ink">Kata sandi</label>
+            <div class="relative flex items-center">
+              <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="Minimal 8 karakter" aria-describedby="password-error" class="h-[48px] w-full rounded-[12px] border border-line-strong bg-paper pl-3.5 pr-12 font-body text-[15px] text-ink placeholder:text-ink-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent">
+              <button type="button" id="toggle-password-btn" aria-label="Tampilkan kata sandi" aria-pressed="false" class="absolute right-0 size-11 inline-flex items-center justify-center text-ink-soft hover:text-ink rounded-full press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                <svg id="eye-show" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg id="eye-hide" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+              </button>
+            </div>
+            <p id="password-error" role="alert" class="hidden font-body text-[13px] text-accent font-semibold">
+              Kata sandi minimal 8 karakter.
+            </p>
+          </div>
+
+          <button type="submit" id="auth-submit-btn" class="w-full h-[52px] rounded-[12px] bg-accent text-white shadow-cta font-button text-[15px] font-semibold inline-flex items-center justify-center press-btn disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-card">
+            Masuk dengan email
+          </button>
+        </form>
+
+        <!-- Divider -->
+        <div class="flex items-center gap-3">
+          <div class="flex-1 h-px bg-line"></div>
+          <span class="font-body text-[12px] text-ink-soft">atau</span>
+          <div class="flex-1 h-px bg-line"></div>
+        </div>
+
+        <!-- Google OAuth -->
+        <button type="button" id="google-auth-btn" class="w-full h-[48px] rounded-[12px] bg-paper border border-line-strong text-ink font-button text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:border-ink press-btn disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.7 3.1-4.3 3.1-7.3z"></path>
+            <path d="M12 22c2.7 0 5-.9 6.7-2.5l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-5-1.8-5.8-4.3H2.9v2.6C4.6 19.7 8 22 12 22z"></path>
+            <path d="M6.2 13.7c-.2-.6-.3-1.2-.3-1.7s.1-1.1.3-1.7V7.7H2.9C2.3 9 2 10.5 2 12s.3 3 .9 4.3l3.3-2.6z"></path>
+            <path d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8 2 4.6 4.3 2.9 7.7l3.3 2.6C7 7.8 9.3 6 12 6z"></path>
+          </svg>
+          <span>Masuk dengan Google</span>
+        </button>
+
+        <!-- Guest Link -->
+        <div class="pt-2 border-t border-line text-center">
+          <a href="beranda.html" class="min-h-11 w-full inline-flex items-center justify-center font-button text-[14px] font-semibold text-accent hover:underline rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            Lanjut sebagai tamu
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation (Akun Active) -->
+    <nav aria-label="Navigasi utama" class="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-[390px] bg-card border-t border-line px-2 pt-2 pb-[max(8px,env(safe-area-inset-bottom))] grid grid-cols-4">
+      <a href="beranda.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5"></path>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Beranda</span>
+      </a>
+      <a href="halaman-topik.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="9" x2="20" y2="9"></line>
+          <line x1="4" y1="15" x2="20" y2="15"></line>
+          <line x1="10" y1="3" x2="8" y2="21"></line>
+          <line x1="16" y1="3" x2="14" y2="21"></line>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Topik</span>
+      </a>
+      <a href="tersimpan.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Tersimpan</span>
+      </a>
+      <a href="halaman-masuk.html" aria-current="page" class="min-h-11 flex flex-col items-center justify-center gap-1 text-accent font-semibold rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Akun</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_USER = 'newsbit_user';
+      const STORAGE_CHAT_QUOTA = 'newsbit_chat_quota';
+      const STORAGE_TOPIC_QUOTA = 'newsbit_topic_quota';
+
+      function readJSON(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (_) {
+          return fallback;
+        }
+      }
+
+      const signedInView = document.getElementById('signed-in-view');
+      const signedOutView = document.getElementById('signed-out-view');
+      const profileEmail = document.getElementById('profile-email');
+      const logoutBtn = document.getElementById('logout-btn');
+
+      const existingUser = readJSON(STORAGE_USER, null);
+      if (existingUser && existingUser.email) {
+        profileEmail.textContent = existingUser.email;
+        signedInView.classList.remove('hidden');
+        signedInView.classList.add('flex');
+        signedOutView.classList.add('hidden');
+      }
+
+      logoutBtn.addEventListener('click', function () {
+        try {
+          localStorage.removeItem(STORAGE_USER);
+        } catch (_) {}
+        window.location.reload();
+      });
+
+      const tabLogin = document.getElementById('tab-login');
+      const tabRegister = document.getElementById('tab-register');
+      const form = document.getElementById('auth-form');
+      const emailInput = document.getElementById('auth-email');
+      const passwordInput = document.getElementById('auth-password');
+      const emailError = document.getElementById('email-error');
+      const passwordError = document.getElementById('password-error');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      const googleBtn = document.getElementById('google-auth-btn');
+      const togglePwBtn = document.getElementById('toggle-password-btn');
+      const eyeShow = document.getElementById('eye-show');
+      const eyeHide = document.getElementById('eye-hide');
+
+      let mode = 'login';
+
+      function setMode(nextMode) {
+        mode = nextMode;
+        tabLogin.setAttribute('aria-pressed', String(nextMode === 'login'));
+        tabRegister.setAttribute('aria-pressed', String(nextMode === 'register'));
+        passwordInput.setAttribute('autocomplete', nextMode === 'login' ? 'current-password' : 'new-password');
+        submitBtn.textContent = nextMode === 'login' ? 'Masuk dengan email' : 'Buat akun gratis';
+        emailError.classList.add('hidden');
+        passwordError.classList.add('hidden');
+      }
+
+      tabLogin.addEventListener('click', function () { setMode('login'); });
+      tabRegister.addEventListener('click', function () { setMode('register'); });
+
+      togglePwBtn.addEventListener('click', function () {
+        const showing = passwordInput.type === 'text';
+        passwordInput.type = showing ? 'password' : 'text';
+        togglePwBtn.setAttribute('aria-pressed', String(!showing));
+        togglePwBtn.setAttribute('aria-label', showing ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi');
+        eyeShow.classList.toggle('hidden', !showing);
+        eyeHide.classList.toggle('hidden', showing);
+      });
+
+      function completeSignIn(email) {
+        try {
+          localStorage.setItem(STORAGE_USER, JSON.stringify({ email: email }));
+          localStorage.setItem(STORAGE_CHAT_QUOTA, JSON.stringify({ remaining: 15 }));
+          localStorage.setItem(STORAGE_TOPIC_QUOTA, JSON.stringify({ remaining: 5 }));
+        } catch (_) {}
+        window.location.href = 'beranda.html';
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const emailVal = emailInput.value.trim();
+        const pwVal = passwordInput.value;
+        const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal);
+        const pwValid = pwVal.length >= 8;
+
+        emailError.classList.toggle('hidden', emailValid);
+        passwordError.classList.toggle('hidden', pwValid);
+
+        if (!emailValid) {
+          emailInput.focus();
+          return;
+        }
+        if (!pwValid) {
+          passwordInput.focus();
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = mode === 'login' ? 'Memproses masuk…' : 'Membuat akun…';
+        window.setTimeout(function () {
+          completeSignIn(emailVal);
+        }, 450);
+      });
+
+      googleBtn.addEventListener('click', function () {
+        googleBtn.disabled = true;
+        googleBtn.querySelector('span').textContent = 'Menghubungkan ke Google…';
+        window.setTimeout(function () {
+          completeSignIn('pembaca@newsbit.id');
+        }, 450);
+      });
+    })();
+  </script>
+</body>
+</html>

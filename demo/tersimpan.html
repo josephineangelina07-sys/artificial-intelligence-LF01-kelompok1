@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#F5F0E6">
+  <title>Tersimpan — NewsBit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'paper': '#F5F0E6',
+            'card': '#FBF8F1',
+            'ink': '#2A2420',
+            'ink-soft': '#6B6055',
+            'accent': '#8C5344',
+            'source-text': '#3F5B3B',
+            'source-bg': '#EAEEDF',
+            'line': '#E3DAC8',
+            'line-strong': '#D9CEB8',
+            'bubble-agent': '#F0E9DA',
+          },
+          fontFamily: {
+            'display': ['"Fraunces"', 'Georgia', 'serif'],
+            'headline': ['"Fraunces"', 'Georgia', 'serif'],
+            'heading': ['"Fraunces"', 'Georgia', 'serif'],
+            'body': ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+            'button': ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+            'meta': ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --paper: #F5F0E6;
+      --card: #FBF8F1;
+      --ink: #2A2420;
+      --ink-soft: #6B6055;
+      --accent: #8C5344;
+      --source-text: #3F5B3B;
+      --source-bg: #EAEEDF;
+      --line: #E3DAC8;
+      --line-strong: #D9CEB8;
+      --bubble-agent: #F0E9DA;
+      --scrim: rgba(42, 36, 32, 0.45);
+      --font-display: 'Fraunces', Georgia, serif;
+      --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+      --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
+      --radius-card: 16px;
+      --radius-bubble: 16px;
+      --radius-sheet: 22px;
+      --radius-source: 6px;
+      --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+      --shadow-cta: 0 4px 12px rgba(42, 36, 32, 0.14), 0 1px 2px rgba(42, 36, 32, 0.08);
+      --space-screen: 20px;
+      --space-card-gap: 16px;
+    }
+    .shadow-card {
+      box-shadow: var(--shadow-card);
+    }
+    .shadow-cta {
+      box-shadow: var(--shadow-cta);
+    }
+    .press-btn {
+      touch-action: manipulation;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .press-btn:active {
+      transform: scale(0.98);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-paper text-ink font-body antialiased min-h-[844px] min-h-dvh">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 bg-ink text-card rounded-[10px] px-3 py-2 font-button text-[14px] font-semibold">
+    Lewati ke daftar tersimpan
+  </a>
+
+  <div class="w-full max-w-[390px] mx-auto min-h-[844px] min-h-dvh flex flex-col bg-paper relative min-[391px]:border-x min-[391px]:border-line">
+    <!-- Header -->
+    <header class="px-[20px] pt-5 pb-3 flex flex-col gap-0.5 text-left">
+      <span id="saved-count" class="font-meta text-[12px] leading-[16px] text-ink-soft tabular-nums">4 item tersimpan</span>
+      <h1 class="font-display text-[32px] leading-[40px] tracking-[-0.02em] font-bold text-ink">Tersimpan</h1>
+    </header>
+
+    <!-- Filter Chips (Semua, Artikel, Chat) -->
+    <section aria-label="Filter item tersimpan" class="px-[20px] pb-4">
+      <div role="group" aria-label="Kategori tersimpan" class="flex items-center gap-[8px]">
+        <button type="button" data-filter="all" aria-pressed="true" class="saved-filter-chip h-[40px] px-4 rounded-full border border-line-strong bg-card text-ink font-button text-[14px] leading-[20px] font-semibold whitespace-nowrap press-btn hover:border-ink aria-pressed:bg-ink aria-pressed:text-card aria-pressed:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper">
+          Semua
+        </button>
+        <button type="button" data-filter="artikel" aria-pressed="false" class="saved-filter-chip h-[40px] px-4 rounded-full border border-line-strong bg-card text-ink font-button text-[14px] leading-[20px] font-semibold whitespace-nowrap press-btn hover:border-ink aria-pressed:bg-ink aria-pressed:text-card aria-pressed:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper">
+          Artikel
+        </button>
+        <button type="button" data-filter="chat" aria-pressed="false" class="saved-filter-chip h-[40px] px-4 rounded-full border border-line-strong bg-card text-ink font-button text-[14px] leading-[20px] font-semibold whitespace-nowrap press-btn hover:border-ink aria-pressed:bg-ink aria-pressed:text-card aria-pressed:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper">
+          Chat
+        </button>
+      </div>
+    </section>
+
+    <!-- 2-Column Saved Grid -->
+    <main id="main-content" class="flex-1 px-[20px] pb-24 flex flex-col gap-4">
+      <!-- Undo Banner (Shown briefly after unpinning) -->
+      <div id="undo-banner" role="status" aria-live="polite" class="hidden bg-ink text-card rounded-[16px] px-4 py-3 items-center justify-between gap-2">
+        <span id="undo-text" class="font-body text-[14px] leading-[20px] truncate">Item dihapus dari tersimpan</span>
+        <button type="button" id="undo-btn" class="font-button text-[13px] font-semibold text-bubble-agent underline shrink-0 min-h-8 px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-card">
+          Batalkan
+        </button>
+      </div>
+
+      <div id="saved-grid" class="grid grid-cols-2 gap-[12px]"></div>
+
+      <!-- Empty State -->
+      <div id="saved-empty" class="hidden bg-card border border-line rounded-[16px] shadow-card p-5 flex-col items-start gap-3 text-left">
+        <span class="font-button text-[12px] leading-[16px] font-semibold text-ink-soft">Belum ada tersimpan</span>
+        <p class="font-body text-[15px] leading-[23px] text-ink text-pretty">
+          Sematkan berita atau jawaban AI agent agar mudah dibuka kembali kapan saja.
+        </p>
+        <a href="beranda.html" class="h-[44px] px-5 rounded-[12px] bg-accent text-white shadow-cta font-button text-[14px] font-semibold inline-flex items-center justify-center press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink">
+          Jelajahi Beranda
+        </a>
+      </div>
+    </main>
+
+    <!-- Bottom Navigation (Tersimpan Active) -->
+    <nav aria-label="Navigasi utama" class="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-[390px] bg-card border-t border-line px-2 pt-2 pb-[max(8px,env(safe-area-inset-bottom))] grid grid-cols-4">
+      <a href="beranda.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5"></path>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Beranda</span>
+      </a>
+      <a href="halaman-topik.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="9" x2="20" y2="9"></line>
+          <line x1="4" y1="15" x2="20" y2="15"></line>
+          <line x1="10" y1="3" x2="8" y2="21"></line>
+          <line x1="16" y1="3" x2="14" y2="21"></line>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Topik</span>
+      </a>
+      <a href="tersimpan.html" aria-current="page" class="min-h-11 flex flex-col items-center justify-center gap-1 text-accent font-semibold rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Tersimpan</span>
+      </a>
+      <a href="halaman-masuk.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Akun</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_PINS = 'newsbit_pins';
+      const STORAGE_CHAT_PINS = 'newsbit_chat_pins';
+
+      function readJSON(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (_) {
+          return fallback;
+        }
+      }
+
+      function writeJSON(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (_) {}
+      }
+
+      const ARTICLE_META = {
+        sum_001: { title: 'Bank Indonesia Tahan Suku Bunga Acuan di Level 6,00 Persen', date: '6 DES 2026' },
+        sum_002: { title: 'Kemenhub Tambah 12 Rute Kereta Api Perintis di Kalimantan dan Sulawesi', date: '6 DES 2026' },
+        sum_003: { title: 'Komdigi Terbitkan Pedoman Etika AI untuk Media dan Ruang Redaksi', date: '6 DES 2026' },
+        sum_ev1: { title: 'Insentif Motor Listrik Diperluas untuk Pembeli Pertama dan UMKM', date: '6 DES 2026' },
+        sum_ev2: { title: 'PLN Tambah 450 Titik SPKLU Cepat di Jalur Tol Trans Jawa', date: '6 DES 2026' }
+      };
+
+      const DEFAULT_PINS = { sum_002: true, sum_003: true };
+      const DEFAULT_CHAT_PINS = [
+        { id: 'chat_seed_1', articleId: 'sum_001', title: 'Dampak BI-Rate 6,00% terhadap cicilan KPR bulan ini', date: '6 DES 2026' },
+        { id: 'chat_seed_2', articleId: 'sum_003', title: 'Aturan verifikasi sumber pada pedoman AI Komdigi', date: '6 DES 2026' }
+      ];
+
+      let activeFilter = 'all';
+      let lastRemoved = null;
+      let undoTimer = null;
+
+      const gridEl = document.getElementById('saved-grid');
+      const emptyEl = document.getElementById('saved-empty');
+      const countEl = document.getElementById('saved-count');
+      const undoBanner = document.getElementById('undo-banner');
+      const undoBtn = document.getElementById('undo-btn');
+
+      function escapeHtml(text) {
+        return text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function getAllItems() {
+        const pins = readJSON(STORAGE_PINS, DEFAULT_PINS);
+        const chatPins = readJSON(STORAGE_CHAT_PINS, DEFAULT_CHAT_PINS);
+        const items = [];
+
+        Object.keys(pins).forEach(function (id) {
+          if (pins[id] && ARTICLE_META[id]) {
+            items.push({
+              kind: 'artikel',
+              tag: 'ARTIKEL',
+              id: id,
+              title: ARTICLE_META[id].title,
+              date: ARTICLE_META[id].date,
+              href: 'detail-berita.html?id=' + encodeURIComponent(id)
+            });
+          }
+        });
+
+        chatPins.forEach(function (c) {
+          items.push({
+            kind: 'chat',
+            tag: 'CHAT',
+            id: c.id,
+            articleId: c.articleId,
+            title: c.title,
+            date: c.date || '6 DES 2026',
+            href: 'detail-berita.html?id=' + encodeURIComponent(c.articleId || 'sum_001') + '&sheet=open'
+          });
+        });
+
+        return items;
+      }
+
+      function renderGrid() {
+        const allItems = getAllItems();
+        countEl.textContent = allItems.length + ' item tersimpan';
+
+        const filtered = allItems.filter(function (item) {
+          return activeFilter === 'all' || item.kind === activeFilter;
+        });
+
+        if (filtered.length === 0) {
+          gridEl.innerHTML = '';
+          gridEl.classList.add('hidden');
+          emptyEl.classList.remove('hidden');
+          emptyEl.classList.add('flex');
+          return;
+        }
+
+        gridEl.classList.remove('hidden');
+        emptyEl.classList.add('hidden');
+        emptyEl.classList.remove('flex');
+
+        gridEl.innerHTML = filtered.map(function (item) {
+          return '<article class="relative bg-card border border-line rounded-[16px] shadow-card p-4 flex flex-col justify-between gap-3 min-h-[160px]">' +
+            '<div class="flex flex-col gap-2">' +
+              '<header class="flex items-center justify-between gap-1">' +
+                '<span class="font-meta text-[11px] leading-[16px] font-medium uppercase tracking-[0.06em] text-accent">' + item.tag + '</span>' +
+                '<button type="button" data-remove-kind="' + item.kind + '" data-remove-id="' + escapeHtml(item.id) + '" aria-label="Hapus dari tersimpan" class="remove-pin-btn relative z-10 size-8 -mr-1.5 -mt-1.5 inline-flex items-center justify-center rounded-full text-accent hover:bg-paper press-btn after:content-[\'\'] after:absolute after:-inset-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">' +
+                  '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                    '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>' +
+                  '</svg>' +
+                '</button>' +
+              '</header>' +
+              '<h2 class="font-heading text-[16px] leading-[22px] tracking-[-0.01em] font-semibold text-ink text-left line-clamp-3">' +
+                '<a href="' + escapeHtml(item.href) + '" class="after:absolute after:inset-0 focus-visible:outline-none focus-visible:underline">' +
+                  escapeHtml(item.title) +
+                '</a>' +
+              '</h2>' +
+            '</div>' +
+            '<time class="font-meta text-[11px] leading-[16px] uppercase tracking-[0.06em] text-ink-soft tabular-nums text-left">' + escapeHtml(item.date) + '</time>' +
+          '</article>';
+        }).join('');
+
+        document.querySelectorAll('.remove-pin-btn').forEach(function (btn) {
+          btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            const kind = btn.dataset.removeKind;
+            const id = btn.dataset.removeId;
+
+            if (kind === 'artikel') {
+              const pins = readJSON(STORAGE_PINS, DEFAULT_PINS);
+              lastRemoved = { kind: 'artikel', id: id };
+              pins[id] = false;
+              writeJSON(STORAGE_PINS, pins);
+            } else {
+              const chats = readJSON(STORAGE_CHAT_PINS, DEFAULT_CHAT_PINS);
+              const target = chats.find(function (c) { return c.id === id; });
+              if (target) {
+                lastRemoved = { kind: 'chat', item: target };
+              }
+              writeJSON(STORAGE_CHAT_PINS, chats.filter(function (c) { return c.id !== id; }));
+            }
+
+            renderGrid();
+            undoBanner.classList.remove('hidden');
+            undoBanner.classList.add('flex');
+            window.clearTimeout(undoTimer);
+            undoTimer = window.setTimeout(function () {
+              undoBanner.classList.add('hidden');
+              undoBanner.classList.remove('flex');
+            }, 4000);
+          });
+        });
+      }
+
+      undoBtn.addEventListener('click', function () {
+        if (!lastRemoved) return;
+        if (lastRemoved.kind === 'artikel') {
+          const pins = readJSON(STORAGE_PINS, DEFAULT_PINS);
+          pins[lastRemoved.id] = true;
+          writeJSON(STORAGE_PINS, pins);
+        } else if (lastRemoved.kind === 'chat' && lastRemoved.item) {
+          const chats = readJSON(STORAGE_CHAT_PINS, DEFAULT_CHAT_PINS);
+          chats.unshift(lastRemoved.item);
+          writeJSON(STORAGE_CHAT_PINS, chats);
+        }
+        lastRemoved = null;
+        undoBanner.classList.add('hidden');
+        undoBanner.classList.remove('flex');
+        renderGrid();
+      });
+
+      document.querySelectorAll('.saved-filter-chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          activeFilter = chip.dataset.filter;
+          document.querySelectorAll('.saved-filter-chip').forEach(function (c) {
+            c.setAttribute('aria-pressed', String(c === chip));
+          });
+          renderGrid();
+        });
+      });
+
+      renderGrid();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#F5F0E6">
+  <title>Beranda — NewsBit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'paper': '#F5F0E6',
+            'card': '#FBF8F1',
+            'ink': '#2A2420',
+            'ink-soft': '#6B6055',
+            'accent': '#8C5344',
+            'source-text': '#3F5B3B',
+            'source-bg': '#EAEEDF',
+            'line': '#E3DAC8',
+            'line-strong': '#D9CEB8',
+            'bubble-agent': '#F0E9DA',
+          },
+          fontFamily: {
+            'display': ['"Fraunces"', 'Georgia', 'serif'],
+            'headline': ['"Fraunces"', 'Georgia', 'serif'],
+            'heading': ['"Fraunces"', 'Georgia', 'serif'],
+            'body': ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+            'button': ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
+            'meta': ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --paper: #F5F0E6;
+      --card: #FBF8F1;
+      --ink: #2A2420;
+      --ink-soft: #6B6055;
+      --accent: #8C5344;
+      --source-text: #3F5B3B;
+      --source-bg: #EAEEDF;
+      --line: #E3DAC8;
+      --line-strong: #D9CEB8;
+      --bubble-agent: #F0E9DA;
+      --scrim: rgba(42, 36, 32, 0.45);
+      --font-display: 'Fraunces', Georgia, serif;
+      --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+      --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
+      --radius-card: 16px;
+      --radius-bubble: 16px;
+      --radius-sheet: 22px;
+      --radius-source: 6px;
+      --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+      --shadow-cta: 0 4px 12px rgba(42, 36, 32, 0.14), 0 1px 2px rgba(42, 36, 32, 0.08);
+      --space-screen: 20px;
+      --space-card-gap: 16px;
+    }
+    .shadow-card {
+      box-shadow: var(--shadow-card);
+    }
+    .shadow-cta {
+      box-shadow: var(--shadow-cta);
+    }
+    .press-btn {
+      touch-action: manipulation;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .press-btn:active {
+      transform: scale(0.98);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    details > summary::-webkit-details-marker {
+      display: none;
+    }
+    .source-more-panel {
+      transform-origin: top left;
+      opacity: 0;
+      transform: scale(0.72);
+      visibility: hidden;
+      pointer-events: none;
+      box-shadow: 0 8px 18px rgba(42, 36, 32, 0.12);
+      transition: opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 200ms;
+    }
+    .source-more-wrap.is-open .source-more-panel,
+    .source-more-wrap:focus-within .source-more-panel {
+      opacity: 1;
+      transform: scale(1);
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+    }
+    @media (hover: hover) {
+      .source-more-wrap:hover .source-more-panel {
+        opacity: 1;
+        transform: scale(1);
+        visibility: visible;
+        pointer-events: auto;
+        transition: opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+      }
+      .news-card:has(.source-more-wrap:hover) {
+        z-index: 30;
+      }
+    }
+    .news-card:has(.source-more-wrap.is-open),
+    .news-card:has(.source-more-wrap:focus-within),
+    .news-card.has-open-sources {
+      z-index: 30;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .source-more-panel {
+        transform: none;
+      }
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-paper text-ink font-body antialiased min-h-[844px] min-h-dvh">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 bg-ink text-card rounded-[10px] px-3 py-2 font-button text-[14px] font-semibold">
+    Lewati ke konten utama
+  </a>
+
+  <div class="w-full max-w-[390px] mx-auto min-h-[844px] min-h-dvh flex flex-col bg-paper relative min-[391px]:border-x min-[391px]:border-line">
+    <!-- Header -->
+    <header class="px-[20px] pt-5 pb-1 flex items-center justify-between gap-3">
+      <h1 class="font-display text-[32px] leading-[40px] tracking-[-0.02em] font-bold text-ink" translate="no">NewsBit</h1>
+      <a href="halaman-topik.html?focus=1" aria-label="Cari topik" class="size-11 rounded-full bg-card border border-line-strong text-ink shadow-card press-btn inline-flex items-center justify-center shrink-0 hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+      </a>
+    </header>
+
+    <!-- Interactive Date Picker (Clock Icon + Short Date) -->
+    <div class="px-[20px] pb-4 relative z-40">
+      <div id="time-picker-wrap" class="relative inline-block">
+        <button type="button" id="time-picker-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="time-picker-dropdown" aria-label="Pilih tanggal berita" class="inline-flex items-center gap-2 min-h-[36px] -ml-1.5 px-2 py-1 rounded-full border border-transparent text-ink hover:bg-card hover:border-line-strong press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <svg class="time-clock-icon text-ink shrink-0 transition-colors" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.25"></circle>
+            <polyline points="12 7 12 12 15.4 15.4"></polyline>
+          </svg>
+          <span id="time-picker-label" class="font-meta text-[11px] leading-[16px] font-medium uppercase tracking-[0.06em] text-ink-soft tabular-nums">HARI INI &middot; 6 DES 2026</span>
+        </button>
+
+        <div id="time-picker-dropdown" role="dialog" aria-label="Pilih tanggal berita" class="absolute top-[calc(100%+6px)] left-0 z-50 w-[288px] max-w-[calc(100vw-40px)] hidden rounded-[16px] bg-card border border-line-strong shadow-[0_8px_20px_rgba(42,36,32,0.12)] overflow-hidden text-left">
+          <div class="px-3.5 py-2.5 border-b border-line bg-paper/60">
+            <span class="font-button text-[12px] leading-[16px] font-semibold text-ink-soft">Pilih tanggal berita</span>
+          </div>
+          <div class="divide-y divide-line">
+            <button type="button" data-time-preset="today" class="time-preset-btn min-h-[44px] w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[13px] font-semibold text-ink">Hari ini</span>
+              <span class="inline-flex items-center gap-2 shrink-0">
+                <span class="font-meta text-[10px] uppercase tracking-[0.06em] text-ink-soft">6 Des 2026</span>
+                <span class="time-preset-dot size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+              </span>
+            </button>
+            <button type="button" data-time-preset="yesterday" class="time-preset-btn min-h-[44px] w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[13px] font-semibold text-ink">Kemarin</span>
+              <span class="inline-flex items-center gap-2 shrink-0">
+                <span class="font-meta text-[10px] uppercase tracking-[0.06em] text-ink-soft">5 Des 2026</span>
+                <span class="time-preset-dot hidden size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+              </span>
+            </button>
+            <button type="button" data-time-preset="2-days-ago" class="time-preset-btn min-h-[44px] w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[13px] font-semibold text-ink">2 hari lalu</span>
+              <span class="inline-flex items-center gap-2 shrink-0">
+                <span class="font-meta text-[10px] uppercase tracking-[0.06em] text-ink-soft">4 Des 2026</span>
+                <span class="time-preset-dot hidden size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+              </span>
+            </button>
+            <button type="button" data-time-preset="3-days-ago" class="time-preset-btn min-h-[44px] w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[13px] font-semibold text-ink">3 hari lalu</span>
+              <span class="inline-flex items-center gap-2 shrink-0">
+                <span class="font-meta text-[10px] uppercase tracking-[0.06em] text-ink-soft">3 Des 2026</span>
+                <span class="time-preset-dot hidden size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+              </span>
+            </button>
+          </div>
+          <div class="p-3 border-t border-line bg-paper/50 flex flex-col gap-2.5">
+            <span class="font-button text-[12px] leading-[16px] font-semibold text-ink-soft">Pilih tanggal lain</span>
+            <input id="custom-date-input" type="date" value="2026-12-06" max="2026-12-06" aria-label="Pilih tanggal" class="h-10 w-full min-w-0 rounded-[12px] border border-line-strong bg-card px-3 font-meta text-[12px] text-ink focus:border-accent focus:ring-1 focus:ring-accent">
+            <button type="button" id="apply-custom-time-btn" class="h-10 w-full rounded-[12px] bg-accent text-white font-button text-[13px] font-semibold press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink">
+              Terapkan tanggal
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unified Dropdown Filter Topik & + Topik -->
+    <section aria-label="Filter topik berita" class="px-[20px] pb-4 relative z-30">
+      <div id="topic-menu-wrap" class="relative w-full">
+        <button type="button" id="topic-menu-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="topic-menu-dropdown" class="h-[44px] w-full rounded-full border border-line-strong bg-card pl-4 pr-3.5 shadow-card flex items-center justify-between gap-2 text-left press-btn hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent">
+          <span id="topic-menu-label" class="font-button text-[14px] font-semibold text-ink truncate">Topik: Semua</span>
+          <svg id="topic-menu-chevron" class="text-ink-soft shrink-0 transition-transform duration-150" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
+
+        <div id="topic-menu-dropdown" role="listbox" aria-label="Filter topik berita" class="absolute top-[calc(100%+6px)] left-0 right-0 z-40 hidden rounded-[16px] bg-card border border-line-strong shadow-[0_8px_20px_rgba(42,36,32,0.12)] overflow-hidden text-left">
+          <div class="divide-y divide-line">
+            <button type="button" data-topic-option="semua" role="option" aria-selected="true" class="topic-option-btn min-h-[44px] w-full px-4 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[14px] font-semibold text-ink">Semua</span>
+              <span class="topic-opt-dot size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+            </button>
+            <button type="button" data-topic-option="nasional" role="option" aria-selected="false" class="topic-option-btn min-h-[44px] w-full px-4 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[14px] font-semibold text-ink">Nasional</span>
+              <span class="topic-opt-dot hidden size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+            </button>
+            <button type="button" data-topic-option="ekonomi" role="option" aria-selected="false" class="topic-option-btn min-h-[44px] w-full px-4 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[14px] font-semibold text-ink">Ekonomi</span>
+              <span class="topic-opt-dot hidden size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+            </button>
+            <button type="button" data-topic-option="teknologi" role="option" aria-selected="false" class="topic-option-btn min-h-[44px] w-full px-4 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[14px] font-semibold text-ink">Teknologi</span>
+              <span class="topic-opt-dot hidden size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+            </button>
+            <button type="button" data-topic-option="bisnis" role="option" aria-selected="false" class="topic-option-btn min-h-[44px] w-full px-4 py-2 flex items-center justify-between gap-2 text-left hover:bg-paper transition-colors">
+              <span class="font-button text-[14px] font-semibold text-ink">Bisnis</span>
+              <span class="topic-opt-dot hidden size-[6px] rounded-full bg-accent shrink-0" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="border-t border-line bg-paper/50">
+            <a href="halaman-topik.html?focus=1" class="min-h-[44px] w-full px-4 py-2.5 flex items-center justify-between gap-2 text-accent font-button text-[14px] font-semibold hover:bg-paper transition-colors focus-visible:outline-none focus-visible:bg-paper">
+              <span class="inline-flex items-center gap-2">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Tambah topik kustom</span>
+              </span>
+              <svg class="text-accent shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Single-Column News Feed -->
+    <main id="main-content" class="flex-1 px-[20px] pb-24 flex flex-col gap-4">
+      <!-- Normal Feed State -->
+      <div id="feed-normal" class="flex flex-col gap-4">
+        <!-- Card 1 (Kartu berita utama — Fraunces 600 24/32) -->
+        <article data-id="sum_001" data-category="ekonomi" class="news-card relative bg-card border border-line rounded-[16px] shadow-card p-5 flex flex-col gap-3">
+          <header class="flex items-center justify-between gap-2">
+            <span class="font-meta text-[11px] leading-[16px] font-medium uppercase tracking-[0.06em] text-accent">EKONOMI</span>
+            <time class="font-meta text-[11px] leading-[16px] uppercase tracking-[0.06em] text-ink-soft tabular-nums shrink-0">12:00 WIB</time>
+          </header>
+
+          <h2 class="font-headline text-[24px] leading-[32px] tracking-[-0.015em] font-semibold text-ink text-left text-balance">
+            <a href="detail-berita.html?id=sum_001" class="after:absolute after:inset-0 focus-visible:outline-none focus-visible:underline">
+              Bank Indonesia Tahan Suku Bunga Acuan di Level 6,00 Persen
+            </a>
+          </h2>
+
+          <ul class="flex flex-col gap-2 text-left font-body text-[15px] leading-[23px] text-ink">
+            <li class="flex items-start gap-2.5">
+              <span class="size-[6px] rounded-full bg-accent shrink-0 mt-2" aria-hidden="true"></span>
+              <span class="text-pretty">BI menahan suku bunga di 6,00% untuk menjaga stabilitas rupiah dan inflasi inti di sasaran 2,5% ± 1%.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="size-[6px] rounded-full bg-accent shrink-0 mt-2" aria-hidden="true"></span>
+              <span class="text-pretty">Pertumbuhan kredit perbankan diproyeksikan tetap kuat di kisaran 10–12% hingga akhir tahun.</span>
+            </li>
+          </ul>
+
+          <footer class="flex items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span translate="no" class="inline-flex items-center gap-1.5 rounded-full bg-source-bg text-source-text border border-source-text/15 px-[10px] py-[4px] font-meta text-[11px] leading-[14px] font-medium uppercase tracking-[0.06em]">ANTARA</span>
+              <div class="source-more-wrap relative z-20 inline-flex items-center">
+                <button type="button" aria-expanded="false" aria-label="Lihat 2 sumber lainnya" class="source-more-btn relative after:absolute after:-inset-2 rounded-full bg-source-bg text-source-text border border-source-text/25 px-[8px] py-[4px] font-meta text-[11px] leading-[14px] font-medium tabular-nums cursor-pointer press-btn hover:border-source-text/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">+2</button>
+                <div class="source-more-panel absolute top-0 left-0 z-30 min-w-[172px] max-w-[204px] rounded-[12px] bg-source-bg border border-source-text/30 p-2.5 flex flex-col gap-1.5 text-left" role="region" aria-label="Sumber lainnya">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-button text-[11px] leading-[14px] font-semibold text-source-text">+2 sumber lain</span>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <span translate="no" class="bg-card border border-source-text/15 rounded-full px-2.5 py-[4px] font-meta text-[11px] leading-[14px] font-medium uppercase tracking-[0.06em] text-source-text w-fit">CNN Indonesia</span>
+                    <span translate="no" class="bg-card border border-source-text/15 rounded-full px-2.5 py-[4px] font-meta text-[11px] leading-[14px] font-medium uppercase tracking-[0.06em] text-source-text w-fit">Detik</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button type="button" data-pin-id="sum_001" aria-label="Sematkan berita" aria-pressed="false" class="pin-btn relative z-10 shrink-0 group min-h-11 px-2 -my-2 -mr-2 inline-flex items-center gap-1 rounded-full text-ink-soft hover:text-ink aria-pressed:text-accent press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <svg class="pin-icon-outline group-aria-pressed:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <svg class="pin-icon-filled hidden group-aria-pressed:block" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span class="pin-label font-button text-[13px] leading-[16px] font-medium">Pin</span>
+            </button>
+          </footer>
+        </article>
+
+        <!-- Card 2 (Kartu berita biasa — Fraunces 600 19/26) -->
+        <article data-id="sum_002" data-category="nasional" class="news-card relative bg-card border border-line rounded-[16px] shadow-card p-5 flex flex-col gap-3">
+          <header class="flex items-center justify-between gap-2">
+            <span class="font-meta text-[11px] leading-[16px] font-medium uppercase tracking-[0.06em] text-accent">NASIONAL</span>
+            <time class="font-meta text-[11px] leading-[16px] uppercase tracking-[0.06em] text-ink-soft tabular-nums shrink-0">11:40 WIB</time>
+          </header>
+
+          <h2 class="font-headline text-[19px] leading-[26px] tracking-[-0.01em] font-semibold text-ink text-left text-balance">
+            <a href="detail-berita.html?id=sum_002" class="after:absolute after:inset-0 focus-visible:outline-none focus-visible:underline">
+              Kemenhub Tambah 12 Rute Kereta Api Perintis di Kalimantan dan Sulawesi
+            </a>
+          </h2>
+
+          <ul class="flex flex-col gap-2 text-left font-body text-[15px] leading-[23px] text-ink">
+            <li class="flex items-start gap-2.5">
+              <span class="size-[6px] rounded-full bg-accent shrink-0 mt-2" aria-hidden="true"></span>
+              <span class="text-pretty">Layanan baru memprioritaskan jalur logistik pelabuhan dan konektivitas antarkota kabupaten.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="size-[6px] rounded-full bg-accent shrink-0 mt-2" aria-hidden="true"></span>
+              <span class="text-pretty">Tarif subsidi mulai berlaku penuh pada kuartal pertama tahun anggaran mendatang.</span>
+            </li>
+          </ul>
+
+          <footer class="flex items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span translate="no" class="inline-flex items-center rounded-full bg-source-bg text-source-text border border-source-text/15 px-[10px] py-[4px] font-meta text-[11px] leading-[14px] font-medium uppercase tracking-[0.06em]">ANTARA</span>
+              <span translate="no" class="inline-flex items-center rounded-full bg-source-bg text-source-text border border-source-text/15 px-[10px] py-[4px] font-meta text-[11px] leading-[14px] font-medium uppercase tracking-[0.06em]">Detik</span>
+            </div>
+            <button type="button" data-pin-id="sum_002" aria-label="Hapus sematan berita" aria-pressed="true" class="pin-btn relative z-10 shrink-0 group min-h-11 px-2 -my-2 -mr-2 inline-flex items-center gap-1 rounded-full text-ink-soft hover:text-ink aria-pressed:text-accent press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <svg class="pin-icon-outline group-aria-pressed:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <svg class="pin-icon-filled hidden group-aria-pressed:block" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span class="pin-label font-button text-[13px] leading-[16px] font-medium">Tersimpan</span>
+            </button>
+          </footer>
+        </article>
+
+        <!-- Card 3 (Kartu berita biasa — Fraunces 600 19/26) -->
+        <article data-id="sum_003" data-category="teknologi" class="news-card relative bg-card border border-line rounded-[16px] shadow-card p-5 flex flex-col gap-3">
+          <header class="flex items-center justify-between gap-2">
+            <span class="font-meta text-[11px] leading-[16px] font-medium uppercase tracking-[0.06em] text-accent">TEKNOLOGI</span>
+            <time class="font-meta text-[11px] leading-[16px] uppercase tracking-[0.06em] text-ink-soft tabular-nums shrink-0">10:55 WIB</time>
+          </header>
+
+          <h2 class="font-headline text-[19px] leading-[26px] tracking-[-0.01em] font-semibold text-ink text-left text-balance">
+            <a href="detail-berita.html?id=sum_003" class="after:absolute after:inset-0 focus-visible:outline-none focus-visible:underline">
+              Komdigi Terbitkan Pedoman Etika AI untuk Media dan Ruang Redaksi
+            </a>
+          </h2>
+
+          <ul class="flex flex-col gap-2 text-left font-body text-[15px] leading-[23px] text-ink">
+            <li class="flex items-start gap-2.5">
+              <span class="size-[6px] rounded-full bg-accent shrink-0 mt-2" aria-hidden="true"></span>
+              <span class="text-pretty">Setiap ringkasan otomatis wajib mencantumkan sumber primer dan stempel waktu verifikasi.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="size-[6px] rounded-full bg-accent shrink-0 mt-2" aria-hidden="true"></span>
+              <span class="text-pretty">Pengawasan editorial manusia tetap menjadi syarat utama sebelum berita diterbitkan ke publik.</span>
+            </li>
+          </ul>
+
+          <footer class="flex items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span translate="no" class="inline-flex items-center gap-1.5 rounded-full bg-source-bg text-source-text border border-source-text/15 px-[10px] py-[4px] font-meta text-[11px] leading-[14px] font-medium uppercase tracking-[0.06em]">ANTARA</span>
+              <div class="source-more-wrap relative z-20 inline-flex items-center">
+                <button type="button" aria-expanded="false" aria-label="Lihat 1 sumber lainnya" class="source-more-btn relative after:absolute after:-inset-2 rounded-full bg-source-bg text-source-text border border-source-text/25 px-[8px] py-[4px] font-meta text-[11px] leading-[14px] font-medium tabular-nums cursor-pointer press-btn hover:border-source-text/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">+1</button>
+                <div class="source-more-panel absolute top-0 left-0 z-30 min-w-[172px] max-w-[204px] rounded-[12px] bg-source-bg border border-source-text/30 p-2.5 flex flex-col gap-1.5 text-left" role="region" aria-label="Sumber lainnya">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-button text-[11px] leading-[14px] font-semibold text-source-text">+1 sumber lain</span>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <span translate="no" class="bg-card border border-source-text/15 rounded-full px-2.5 py-[4px] font-meta text-[11px] leading-[14px] font-medium uppercase tracking-[0.06em] text-source-text w-fit">CNN Indonesia</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button type="button" data-pin-id="sum_003" aria-label="Hapus sematan berita" aria-pressed="true" class="pin-btn relative z-10 shrink-0 group min-h-11 px-2 -my-2 -mr-2 inline-flex items-center gap-1 rounded-full text-ink-soft hover:text-ink aria-pressed:text-accent press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <svg class="pin-icon-outline group-aria-pressed:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <svg class="hidden group-aria-pressed:block" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span class="pin-label font-button text-[13px] leading-[16px] font-medium">Tersimpan</span>
+            </button>
+          </footer>
+        </article>
+      </div>
+
+      <!-- Loading Skeleton State (using line #E3DAC8) -->
+      <div id="feed-loading" role="status" aria-busy="true" class="hidden flex-col gap-4">
+        <span class="sr-only">Memuat rangkuman berita…</span>
+        <div class="bg-card border border-line rounded-[16px] shadow-card p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <div class="h-3.5 w-20 bg-line rounded"></div>
+            <div class="h-3.5 w-16 bg-line rounded"></div>
+          </div>
+          <div class="h-6 w-full bg-line rounded"></div>
+          <div class="h-6 w-3/4 bg-line rounded"></div>
+          <div class="flex flex-col gap-2">
+            <div class="h-4 w-full bg-line rounded"></div>
+            <div class="h-4 w-11/12 bg-line rounded"></div>
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <div class="flex gap-1.5">
+              <div class="h-6 w-24 bg-line rounded-full"></div>
+              <div class="h-6 w-14 bg-line rounded-full"></div>
+            </div>
+            <div class="h-3.5 w-12 bg-line rounded"></div>
+          </div>
+        </div>
+        <div class="bg-card border border-line rounded-[16px] shadow-card p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <div class="h-3.5 w-20 bg-line rounded"></div>
+            <div class="h-3.5 w-12 bg-line rounded"></div>
+          </div>
+          <div class="h-5 w-full bg-line rounded"></div>
+          <div class="h-4 w-5/6 bg-line rounded"></div>
+        </div>
+      </div>
+
+      <!-- Empty Topic State -->
+      <div id="feed-empty" class="hidden bg-card border border-line rounded-[16px] shadow-card p-5 flex-col items-start gap-3 text-left">
+        <span class="font-button text-[12px] leading-[16px] font-semibold text-ink-soft">Topik kosong</span>
+        <p class="font-body text-[15px] leading-[23px] text-ink text-pretty">
+          Belum ada berita baru untuk topik ini pada edisi hari ini.
+        </p>
+        <button type="button" id="reset-topic-btn" class="h-11 px-4 rounded-full border border-line-strong bg-paper text-ink font-button text-[14px] font-semibold press-btn hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          Lihat semua berita
+        </button>
+      </div>
+
+      <!-- Error State -->
+      <div id="feed-error" role="alert" class="hidden bg-card border border-line rounded-[16px] shadow-card p-5 flex-col items-start gap-3 text-left">
+        <span class="font-button text-[12px] leading-[16px] font-semibold text-accent">Galat koneksi</span>
+        <p class="font-body text-[15px] leading-[23px] text-ink text-pretty">
+          Rangkuman harian gagal dimuat. Periksa koneksi Anda lalu coba lagi.
+        </p>
+        <button type="button" id="retry-feed-btn" class="h-11 px-5 rounded-[12px] bg-accent text-white shadow-cta font-button text-[14px] font-semibold press-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-card">
+          Coba lagi
+        </button>
+      </div>
+
+      <!-- Quiet Collapsible State Preview Switcher -->
+      <details id="qa-state-panel" class="group mt-2 rounded-[16px] border border-dashed border-line-strong bg-paper/60">
+        <summary class="min-h-11 px-4 py-2 flex items-center justify-between gap-2 cursor-pointer list-none font-button text-[12px] font-medium text-ink-soft select-none rounded-[16px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <span>Pratinjau state</span>
+          <svg class="transition-transform duration-150 group-open:rotate-180" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </summary>
+        <div class="px-4 pb-3 pt-1 flex items-center gap-2">
+          <button type="button" data-state-btn="normal" aria-pressed="true" class="state-preview-btn flex-1 min-h-11 px-2 border border-line-strong rounded-[10px] font-button text-[13px] font-medium bg-card text-ink aria-pressed:bg-ink aria-pressed:text-card aria-pressed:border-ink press-btn">Normal</button>
+          <button type="button" data-state-btn="loading" aria-pressed="false" class="state-preview-btn flex-1 min-h-11 px-2 border border-line-strong rounded-[10px] font-button text-[13px] font-medium bg-card text-ink aria-pressed:bg-ink aria-pressed:text-card aria-pressed:border-ink press-btn">Memuat</button>
+          <button type="button" data-state-btn="empty" aria-pressed="false" class="state-preview-btn flex-1 min-h-11 px-2 border border-line-strong rounded-[10px] font-button text-[13px] font-medium bg-card text-ink aria-pressed:bg-ink aria-pressed:text-card aria-pressed:border-ink press-btn">Kosong</button>
+          <button type="button" data-state-btn="error" aria-pressed="false" class="state-preview-btn flex-1 min-h-11 px-2 border border-line-strong rounded-[10px] font-button text-[13px] font-medium bg-card text-accent aria-pressed:bg-accent aria-pressed:text-white aria-pressed:border-accent press-btn">Galat</button>
+        </div>
+      </details>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav aria-label="Navigasi utama" class="fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-[390px] bg-card border-t border-line px-2 pt-2 pb-[max(8px,env(safe-area-inset-bottom))] grid grid-cols-4">
+      <a href="beranda.html" aria-current="page" class="min-h-11 flex flex-col items-center justify-center gap-1 text-accent font-semibold rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5"></path>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Beranda</span>
+      </a>
+      <a href="halaman-topik.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="9" x2="20" y2="9"></line>
+          <line x1="4" y1="15" x2="20" y2="15"></line>
+          <line x1="10" y1="3" x2="8" y2="21"></line>
+          <line x1="16" y1="3" x2="14" y2="21"></line>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Topik</span>
+      </a>
+      <a href="tersimpan.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Tersimpan</span>
+      </a>
+      <a href="halaman-masuk.html" class="min-h-11 flex flex-col items-center justify-center gap-1 text-ink-soft hover:text-ink rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+        <span class="text-[11px] leading-[14px]">Akun</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_PINS = 'newsbit_pins';
+      const STORAGE_DATE = 'newsbit_date_filter';
+
+      function readJSON(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (_) {
+          return fallback;
+        }
+      }
+
+      function writeJSON(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (_) {}
+      }
+
+      const DATE_PRESETS = {
+        'today': { label: 'HARI INI · 6 DES 2026', date: '2026-12-06' },
+        'yesterday': { label: 'KEMARIN · 5 DES 2026', date: '2026-12-05' },
+        '2-days-ago': { label: '4 DES 2026', date: '2026-12-04' },
+        '3-days-ago': { label: '3 DES 2026', date: '2026-12-03' }
+      };
+      const SHORT_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'];
+
+      function formatCustomDateLabel(dateStr) {
+        if (dateStr === '2026-12-06') return 'HARI INI · 6 DES 2026';
+        if (dateStr === '2026-12-05') return 'KEMARIN · 5 DES 2026';
+        const parts = (dateStr || '').split('-');
+        if (parts.length === 3) {
+          const year = parts[0];
+          const mIdx = parseInt(parts[1], 10) - 1;
+          const day = parseInt(parts[2], 10);
+          const mon = SHORT_MONTHS[mIdx] || 'DES';
+          return day + ' ' + mon + ' ' + year;
+        }
+        return 'HARI INI · 6 DES 2026';
+      }
+
+      const timePickerWrap = document.getElementById('time-picker-wrap');
+      const timePickerBtn = document.getElementById('time-picker-btn');
+      const timePickerLabel = document.getElementById('time-picker-label');
+      const timePickerDropdown = document.getElementById('time-picker-dropdown');
+      const customDateInput = document.getElementById('custom-date-input');
+      const applyCustomTimeBtn = document.getElementById('apply-custom-time-btn');
+
+      let activeDateState = readJSON(STORAGE_DATE, { preset: 'today', label: DATE_PRESETS['today'].label, date: '2026-12-06' });
+      let isTimePickerOpen = false;
+
+      function syncTimePickerUI(pulseFeed) {
+        if (timePickerLabel) timePickerLabel.textContent = activeDateState.label;
+        if (customDateInput && activeDateState.date) customDateInput.value = activeDateState.date;
+        document.querySelectorAll('.time-preset-btn').forEach(function (btn) {
+          const active = btn.dataset.timePreset === activeDateState.preset;
+          const dot = btn.querySelector('.time-preset-dot');
+          if (dot) dot.classList.toggle('hidden', !active);
+        });
+        if (pulseFeed && sections && sections.normal) {
+          sections.normal.classList.add('opacity-70');
+          window.setTimeout(function () {
+            sections.normal.classList.remove('opacity-70');
+          }, 150);
+        }
+      }
+
+      function openTimePicker() {
+        if (typeof closeTopicMenu === 'function') closeTopicMenu();
+        isTimePickerOpen = true;
+        if (timePickerDropdown) timePickerDropdown.classList.remove('hidden');
+        if (timePickerBtn) {
+          timePickerBtn.setAttribute('aria-expanded', 'true');
+          timePickerBtn.classList.add('bg-card', 'border-line-strong');
+          const icon = timePickerBtn.querySelector('.time-clock-icon');
+          if (icon) icon.classList.add('text-accent');
+        }
+      }
+
+      function closeTimePicker() {
+        isTimePickerOpen = false;
+        if (timePickerDropdown) timePickerDropdown.classList.add('hidden');
+        if (timePickerBtn) {
+          timePickerBtn.setAttribute('aria-expanded', 'false');
+          timePickerBtn.classList.remove('bg-card', 'border-line-strong');
+          const icon = timePickerBtn.querySelector('.time-clock-icon');
+          if (icon) icon.classList.remove('text-accent');
+        }
+      }
+
+      if (timePickerBtn) {
+        timePickerBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (isTimePickerOpen) {
+            closeTimePicker();
+          } else {
+            openTimePicker();
+          }
+        });
+      }
+
+      document.querySelectorAll('.time-preset-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const preset = btn.dataset.timePreset;
+          const info = DATE_PRESETS[preset] || DATE_PRESETS['today'];
+          activeDateState = { preset: preset, label: info.label, date: info.date };
+          writeJSON(STORAGE_DATE, activeDateState);
+          syncTimePickerUI(true);
+          closeTimePicker();
+        });
+      });
+
+      if (applyCustomTimeBtn) {
+        applyCustomTimeBtn.addEventListener('click', function () {
+          const dVal = (customDateInput && customDateInput.value) || '2026-12-06';
+          activeDateState = { preset: 'custom', label: formatCustomDateLabel(dVal), date: dVal };
+          writeJSON(STORAGE_DATE, activeDateState);
+          syncTimePickerUI(true);
+          closeTimePicker();
+        });
+      }
+
+      const defaultPins = { sum_002: true, sum_003: true };
+      const savedPins = readJSON(STORAGE_PINS, defaultPins);
+
+      function syncPinButton(btn, isPinned) {
+        btn.setAttribute('aria-pressed', String(isPinned));
+        btn.setAttribute('aria-label', isPinned ? 'Hapus sematan berita' : 'Sematkan berita');
+        const lbl = btn.querySelector('.pin-label');
+        if (lbl) lbl.textContent = isPinned ? 'Tersimpan' : 'Pin';
+      }
+
+      document.querySelectorAll('.pin-btn').forEach(function (btn) {
+        const id = btn.dataset.pinId;
+        syncPinButton(btn, Boolean(savedPins[id]));
+
+        btn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const next = btn.getAttribute('aria-pressed') !== 'true';
+          syncPinButton(btn, next);
+          const pins = readJSON(STORAGE_PINS, defaultPins);
+          pins[id] = next;
+          writeJSON(STORAGE_PINS, pins);
+        });
+      });
+
+      const sections = {
+        normal: document.getElementById('feed-normal'),
+        loading: document.getElementById('feed-loading'),
+        empty: document.getElementById('feed-empty'),
+        error: document.getElementById('feed-error'),
+      };
+
+      function setFeedState(state) {
+        Object.keys(sections).forEach(function (key) {
+          const active = key === state;
+          sections[key].classList.toggle('hidden', !active);
+          sections[key].classList.toggle('flex', active);
+        });
+        document.querySelectorAll('.state-preview-btn').forEach(function (btn) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.stateBtn === state));
+        });
+      }
+
+      const TOPIC_LABELS = {
+        semua: 'Semua',
+        nasional: 'Nasional',
+        ekonomi: 'Ekonomi',
+        teknologi: 'Teknologi',
+        bisnis: 'Bisnis'
+      };
+
+      const topicMenuWrap = document.getElementById('topic-menu-wrap');
+      const topicMenuBtn = document.getElementById('topic-menu-btn');
+      const topicMenuLabel = document.getElementById('topic-menu-label');
+      const topicMenuChevron = document.getElementById('topic-menu-chevron');
+      const topicMenuDropdown = document.getElementById('topic-menu-dropdown');
+      let isTopicMenuOpen = false;
+
+      function openTopicMenu() {
+        closeTimePicker();
+        isTopicMenuOpen = true;
+        if (topicMenuDropdown) topicMenuDropdown.classList.remove('hidden');
+        if (topicMenuBtn) {
+          topicMenuBtn.setAttribute('aria-expanded', 'true');
+          topicMenuBtn.classList.add('border-accent');
+        }
+        if (topicMenuChevron) topicMenuChevron.classList.add('rotate-180');
+      }
+
+      function closeTopicMenu() {
+        isTopicMenuOpen = false;
+        if (topicMenuDropdown) topicMenuDropdown.classList.add('hidden');
+        if (topicMenuBtn) {
+          topicMenuBtn.setAttribute('aria-expanded', 'false');
+          topicMenuBtn.classList.remove('border-accent');
+        }
+        if (topicMenuChevron) topicMenuChevron.classList.remove('rotate-180');
+      }
+
+      function selectTopic(topic) {
+        const cleanTopic = TOPIC_LABELS[topic] ? topic : 'semua';
+        if (topicMenuLabel) topicMenuLabel.textContent = 'Topik: ' + TOPIC_LABELS[cleanTopic];
+        document.querySelectorAll('.topic-option-btn').forEach(function (optBtn) {
+          const active = optBtn.dataset.topicOption === cleanTopic;
+          optBtn.setAttribute('aria-selected', String(active));
+          const dot = optBtn.querySelector('.topic-opt-dot');
+          if (dot) dot.classList.toggle('hidden', !active);
+        });
+        let visibleCount = 0;
+        document.querySelectorAll('.news-card').forEach(function (card) {
+          const match = cleanTopic === 'semua' || card.dataset.category === cleanTopic;
+          card.classList.toggle('hidden', !match);
+          if (match) visibleCount += 1;
+        });
+        setFeedState(visibleCount === 0 ? 'empty' : 'normal');
+        closeTopicMenu();
+      }
+
+      if (topicMenuBtn) {
+        topicMenuBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (isTopicMenuOpen) {
+            closeTopicMenu();
+          } else {
+            openTopicMenu();
+          }
+        });
+      }
+
+      document.querySelectorAll('.topic-option-btn').forEach(function (optBtn) {
+        optBtn.addEventListener('click', function () {
+          selectTopic(optBtn.dataset.topicOption);
+        });
+      });
+
+      document.getElementById('reset-topic-btn').addEventListener('click', function () {
+        selectTopic('semua');
+      });
+
+      document.getElementById('retry-feed-btn').addEventListener('click', function () {
+        setFeedState('loading');
+        window.setTimeout(function () {
+          selectTopic('semua');
+        }, 450);
+      });
+
+      document.querySelectorAll('.state-preview-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const target = btn.dataset.stateBtn;
+          if (target === 'normal') {
+            selectTopic('semua');
+          } else {
+            setFeedState(target);
+          }
+        });
+      });
+
+      function closeAllSourceExpanders(exceptWrap) {
+        document.querySelectorAll('.source-more-wrap.is-open').forEach(function (wrap) {
+          if (wrap === exceptWrap) return;
+          wrap.classList.remove('is-open');
+          const btn = wrap.querySelector('.source-more-btn');
+          if (btn) btn.setAttribute('aria-expanded', 'false');
+          const card = wrap.closest('.news-card');
+          if (card) card.classList.remove('has-open-sources');
+        });
+      }
+
+      function bindSourceExpanders() {
+        document.querySelectorAll('.source-more-wrap').forEach(function (wrap) {
+          const btn = wrap.querySelector('.source-more-btn');
+          const panel = wrap.querySelector('.source-more-panel');
+          if (btn) {
+            btn.onclick = function (e) {
+              e.preventDefault();
+              e.stopPropagation();
+              const willOpen = !wrap.classList.contains('is-open');
+              closeAllSourceExpanders(wrap);
+              wrap.classList.toggle('is-open', willOpen);
+              btn.setAttribute('aria-expanded', String(willOpen));
+              const card = wrap.closest('.news-card');
+              if (card) card.classList.toggle('has-open-sources', willOpen);
+            };
+          }
+          if (panel) {
+            panel.onclick = function (e) {
+              e.stopPropagation();
+            };
+          }
+        });
+      }
+
+      document.addEventListener('click', function (e) {
+        if (!e.target.closest('.source-more-wrap')) {
+          closeAllSourceExpanders(null);
+        }
+        if (timePickerWrap && !timePickerWrap.contains(e.target)) {
+          closeTimePicker();
+        }
+        if (topicMenuWrap && !topicMenuWrap.contains(e.target)) {
+          closeTopicMenu();
+        }
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          closeAllSourceExpanders(null);
+          closeTimePicker();
+          closeTopicMenu();
+        }
+      });
+
+      syncTimePickerUI(false);
+      bindSourceExpanders();
+
+      const pageParams = new URLSearchParams(window.location.search);
+      if (pageParams.get('sources') === 'open') {
+        const firstWrap = document.querySelector('.source-more-wrap');
+        if (firstWrap) {
+          firstWrap.classList.add('is-open');
+          const firstBtn = firstWrap.querySelector('.source-more-btn');
+          if (firstBtn) firstBtn.setAttribute('aria-expanded', 'true');
+          const firstCard = firstWrap.closest('.news-card');
+          if (firstCard) firstCard.classList.add('has-open-sources');
+        }
+      }
+      if (pageParams.get('time') === 'open') {
+        openTimePicker();
+      }
+      if (pageParams.get('topic') === 'open') {
+        openTopicMenu();
+      }
+    })();
+  </script>
+</body>
+</html>
