@@ -1,0 +1,44 @@
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-paper: #F4EFE6;
+  --color-card: #FFFDF8;
+  --color-ink: #1F1B16;
+  --color-ink-soft: #5B5348;
+  --color-vermilion: #C23B1F;
+  --color-teal: #1F6F68;
+  --color-mustard: #F2C14E;
+
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 26px;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+/* Utility class komponen kartu Clean Retro siap pakai untuk seluruh tim */
+@layer components {
+  .retro-card {
+    @apply bg-card border-2 border-ink rounded-retro shadow-retro;
+  }
+  .retro-btn-primary {
+    @apply bg-vermilion text-white border-2 border-ink rounded-retro shadow-retro font-mono text-xs font-semibold uppercase tracking-wider px-4 py-2 transition-all active:translate-x-[2px] active:translate-y-[2px] active:shadow-retro-sm;
+  }
+  .retro-btn-secondary {
+    @apply bg-card text-ink border-2 border-ink rounded-retro shadow-retro font-mono text-xs font-semibold uppercase tracking-wider px-4 py-2 transition-all hover:bg-surface-container active:translate-x-[2px] active:translate-y-[2px] active:shadow-retro-sm;
+  }
+}

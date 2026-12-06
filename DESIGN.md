@@ -1,203 +1,191 @@
----
-name: NewsBit
-colors:
-  surface: '#fff8f3'
-  surface-dim: '#e2d8d0'
-  surface-bright: '#fff8f3'
-  surface-container-lowest: '#ffffff'
-  surface-container-low: '#fcf2e9'
-  surface-container: '#f6ece4'
-  surface-container-high: '#f0e7de'
-  surface-container-highest: '#eae1d8'
-  on-surface: '#1f1b16'
-  on-surface-variant: '#59413c'
-  inverse-surface: '#34302a'
-  inverse-on-surface: '#f9efe6'
-  outline: '#8d706a'
-  outline-variant: '#e2bfb7'
-  surface-tint: '#b02e13'
-  primary: '#a02207'
-  on-primary: '#ffffff'
-  primary-container: '#c23b1f'
-  on-primary-container: '#ffe8e3'
-  inverse-primary: '#ffb4a4'
-  secondary: '#166963'
-  on-secondary: '#ffffff'
-  secondary-container: '#a3ede4'
-  on-secondary-container: '#1d6e67'
-  tertiary: '#6a4f00'
-  on-tertiary: '#ffffff'
-  tertiary-container: '#886600'
-  on-tertiary-container: '#ffebc7'
-  error: '#ba1a1a'
-  on-error: '#ffffff'
-  error-container: '#ffdad6'
-  on-error-container: '#93000a'
-  primary-fixed: '#ffdad3'
-  primary-fixed-dim: '#ffb4a4'
-  on-primary-fixed: '#3e0500'
-  on-primary-fixed-variant: '#8c1700'
-  secondary-fixed: '#a6f0e7'
-  secondary-fixed-dim: '#8ad4cb'
-  on-secondary-fixed: '#00201d'
-  on-secondary-fixed-variant: '#00504a'
-  tertiary-fixed: '#ffdf9d'
-  tertiary-fixed-dim: '#f0c04d'
-  on-tertiary-fixed: '#251a00'
-  on-tertiary-fixed-variant: '#5b4300'
-  background: '#fff8f3'
-  on-background: '#1f1b16'
-  surface-variant: '#eae1d8'
-typography:
-  display-lg:
-    fontFamily: Newsreader
-    fontSize: 48px
-    fontWeight: '700'
-    lineHeight: 52px
-    letterSpacing: -0.02em
-  display-lg-mobile:
-    fontFamily: Newsreader
-    fontSize: 32px
-    fontWeight: '700'
-    lineHeight: 36px
-    letterSpacing: -0.01em
-  headline-lg:
-    fontFamily: Newsreader
-    fontSize: 36px
-    fontWeight: '700'
-    lineHeight: 40px
-    letterSpacing: -0.015em
-  headline-lg-mobile:
-    fontFamily: Newsreader
-    fontSize: 26px
-    fontWeight: '700'
-    lineHeight: 30px
-    letterSpacing: -0.01em
-  headline-md:
-    fontFamily: Newsreader
-    fontSize: 24px
-    fontWeight: '700'
-    lineHeight: 28px
-  headline-sm:
-    fontFamily: Newsreader
-    fontSize: 20px
-    fontWeight: '700'
-    lineHeight: 24px
-  body-lg:
-    fontFamily: IBM Plex Sans
-    fontSize: 18px
-    fontWeight: '400'
-    lineHeight: 28px
-  body-md:
-    fontFamily: IBM Plex Sans
-    fontSize: 16px
-    fontWeight: '400'
-    lineHeight: 24px
-  body-sm:
-    fontFamily: IBM Plex Sans
-    fontSize: 14px
-    fontWeight: '400'
-    lineHeight: 20px
-  label-mono-caps:
-    fontFamily: IBM Plex Sans
-    fontSize: 12px
-    fontWeight: '600'
-    lineHeight: 16px
-    letterSpacing: 0.08em
-  label-sm:
-    fontFamily: IBM Plex Sans
-    fontSize: 11px
-    fontWeight: '500'
-    lineHeight: 14px
-    letterSpacing: 0.04em
-rounded:
-  sm: 0.125rem
-  DEFAULT: 0.25rem
-  md: 0.375rem
-  lg: 0.5rem
-  xl: 0.75rem
-  full: 9999px
-spacing:
-  gutter: 1.5rem
-  gutter-sm: 1rem
-  gutter-lg: 2rem
-  margin: 1.5rem
-  margin-sm: 1rem
-  margin-lg: 3rem
-  space-xs: 0.25rem
-  space-sm: 0.5rem
-  space-md: 1rem
-  space-lg: 1.5rem
-  space-xl: 2.5rem
----
+# DESIGN.md — NewsBit (Mobile)
 
-## Brand & Style
+Design system untuk NewsBit, aplikasi rangkuman berita harian dengan AI agent.
+Dipakai sebagai acuan Google Stitch dan tim frontend (React).
 
-The design system manifests an editorial, tactile aesthetic rooted in classic print broadsheet craft, radically distilled for high-velocity AI news aggregation. It bridges vintage journalistic gravitas with razor-sharp computational speed. 
+## 1. Overview
 
-The aesthetic is clean retro-editorial: unyielding flat planes, physical newsprint balance, crisp structural dividers, and zero soft blurs or atmospheric gradients. Every visual element evokes heavy ink struck firmly onto fibrous stock. The emotional register is authoritative, deliberate, and archival—designed to counter AI slop with tangible journalistic discipline.
+- **Produk**: NewsBit, rangkuman berita hari ini dari beberapa sumber, ditambah AI agent untuk tanya jawab.
+- **Platform**: Mobile, kanvas 390 × 844 px. Semua teks UI dalam Bahasa Indonesia.
+- **Karakter**: Clean, tenang, editorial. Seperti membaca koran berkualitas dengan nuansa vintage yang hangat, tetapi tetap modern dan minimal.
+- **Bukan**: retro, neo-brutalist, atau dekoratif. Tidak ada border tebal, bayangan keras, gradien, foto, atau emoji.
+- **Prinsip**:
+  1. Satu kartu berisi satu cerita: tag, judul, 2–3 poin inti, sumber, jam. Tanpa paragraf panjang.
+  2. Warna tidak jadi satu-satunya penanda. Status dan sumber selalu disertai teks atau ikon.
+  3. Satu aksen warna saja (terakota) agar tampilan tetap tenang.
+  4. Teks rata kiri.
 
-## Colors
+## 2. Colors
 
-The palette directly models traditional printing press components:
-- **Canvas / Newsprint Background (`#F4EFE6`)**: Warm cream unbleached paper tone.
-- **Card Surface (`#FFFDF8`)**: High-grade off-white sheet offering crisp foreground contrast.
-- **Ink / Neutral (`#1F1B16`)**: Deep carbon ink used for primary body copy, headlines, and 2px borders.
-- **Muted Carbon / Metadata (`#5B5348`)**: Diluted press ink for secondary metadata, deck text, and timestamps.
-- **Vermilion Red (`#C23B1F`)**: Primary editorial lead color for breaking items, interactive buttons, and critical alerts.
-- **Source Teal (`#1F6F68`)**: Signifies verified sources, algorithmic confidence scores, and platform citations.
-- **Mustard Yellow (`#F2C14E`)**: Active filters, pinned intelligence briefs, and saved stories.
+| Token | Hex | Dipakai untuk |
+|---|---|---|
+| `paper` | `#F5F0E6` | Latar halaman (warna kertas koran) |
+| `card` | `#FBF8F1` | Kartu berita, bottom sheet, bottom nav |
+| `ink` | `#2A2420` | Judul, isi, chip aktif, bubble user |
+| `ink-soft` | `#6B6055` | Timestamp, keterangan, tab tidak aktif |
+| `accent` | `#A8452B` | Tombol utama, tab aktif, ikon pin, tag kategori, titik poin |
+| `source-text` | `#3F5B3B` | Teks chip sumber |
+| `source-bg` | `#EAEEDF` | Latar chip sumber |
+| `line` | `#E3DAC8` | Border kartu 1 px, divider, garis nav |
+| `line-strong` | `#D9CEB8` | Border chip dan input |
+| `bubble-agent` | `#F0E9DA` | Bubble jawaban AI agent |
+| `scrim` | `rgba(42,36,32,.45)` | Overlay di belakang bottom sheet |
 
-Surfaces reject all soft glow or gradient illumination; color changes are strictly flat-fill block transitions.
+Aturan pakai:
+- Teks di atas `accent` selalu putih (`#FFFFFF`).
+- Target kontras semua teks: WCAG AA (minimal 4,5:1). Cek ulang bila warna diubah.
+- Jangan menambah warna aksen kedua. Hijau hanya untuk chip sumber.
 
-## Typography
+## 3. Typography
 
-The type hierarchy contrasts the expressive, historic editorial display serif (Newsreader) with the functional precision of IBM Plex Sans:
-- **Headlines (`Newsreader`)**: Set at weights 700 with optical balance, echoing newspaper headline typography. Line heights stay intentionally tight and compact to simulate broadsheet layout discipline.
-- **Body & Summaries (`IBM Plex Sans`)**: Set at 16px with an unhurried 24px line height for prolonged reading and dense AI digest consumption.
-- **Metadata & Categories (`label-mono-caps`)**: Uppercase, tracked out (`letterSpacing: 0.08em`), evoking ticker tape, teletype feeds, and column section headers.
+Semua font gratis dari Google Fonts (lisensi OFL).
 
-## Layout & Spacing
+| Peran | Font | Berat | Fallback |
+|---|---|---|---|
+| Judul | Fraunces | 600, 700 | Georgia, serif |
+| Isi, tombol, chat | IBM Plex Sans | 400, 600 | system-ui, sans-serif |
+| Metadata, tag, jam | IBM Plex Mono | 400, 500 | ui-monospace, monospace |
 
-The layout is a rigid, structural broadsheet grid system:
-- **Desktop (1024px+)**: 12-column multi-column layout with 24px gutters. Key stories span 8 columns with 4-column companion rails, separated by crisp vertical 2px solid `#1F1B16` rules.
-- **Tablet (768px - 1023px)**: 8-column layout with 20px gutters. Sub-briefs collapse under lead analyses.
-- **Mobile (< 768px)**: 4-column layout with 16px gutters and margins, converting column separators into horizontal hairline rules.
+| Gaya | Font | Ukuran / tinggi baris | Dipakai untuk |
+|---|---|---|---|
+| Display | Fraunces 700 | 32 / 40 | Judul layar (NewsBit, Tersimpan) |
+| Headline besar | Fraunces 700 | 28 / 36 | Judul di Detail Berita |
+| Headline kartu utama | Fraunces 700 | 24 / 32 | Kartu berita utama |
+| Headline kartu | Fraunces 700 | 19 / 26 | Kartu berita biasa |
+| Heading | Fraunces 600 | 20 / 28 | Judul bagian (Poin inti, Perbandingan sumber, Tanya AI agent) |
+| Judul kartu grid | Fraunces 600 | 16 / 22 | Kartu di Tersimpan |
+| Body | IBM Plex Sans 400 | 15–16 / 23–26 | Poin inti, chat |
+| Body kecil | IBM Plex Sans 400 | 14 / 22 | Gist sumber |
+| Tombol, chip | IBM Plex Sans 600 | 14–15 | Tombol dan chip |
+| Meta | IBM Plex Mono 400/500 | 11–12, huruf kapital, letter-spacing 0,06em | Tag kategori, jam, nama sumber, tanggal |
 
-Vertical spacing adheres strictly to a baseline 4px/8px rhythm. Padding within cards and containers remains tight and deliberate, reinforcing the high information density typical of print journals.
+Aturan:
+- Huruf kapital dan letter-spacing hanya untuk gaya Meta.
+- Satu headline per kartu.
+- Ukuran isi tidak di bawah 14 px.
 
-## Elevation & Depth
+## 4. Layout, Spacing, Shape, Elevation
 
-Visual hierarchy rejects blur-based drop shadows, ambient diffusion, and glassy translucent layers:
-- **Hard Cast Shadows**: Interactive cards, active tags, and floating UI modules deploy a physical 4px hard offset shadow: `box-shadow: 4px 4px 0px 0px #1F1B16`.
-- **Active State Transition**: When pressed or active, cards and buttons translate down and right by 2px with an accompanying reduced shadow (`2px 2px 0px 0px #1F1B16`), giving mechanical tactile feedback.
-- **Structural Framing**: Outlines use 2px solid `#1F1B16` borders across all containers and buttons. Hairline inner section divides use 1px solid `#1F1B16` to delineate nested sections without visual noise.
+- **Margin layar**: 20 px kiri dan kanan (22 px di Detail Berita).
+- **Jarak antar kartu**: 14 px. Jarak dalam kartu: 12 px. Padding kartu: 18 px (featured), 14 px (grid).
+- **Radius**: kartu 14 px, bubble chat 16 px, bottom sheet 22 px (atas), chip dan input pill penuh.
+- **Border**: 1 px `line`. Tidak ada border tebal.
+- **Elevation**: bayangan sangat tipis `0 1px 2px rgba(60,45,25,.07)` untuk kartu. Tombol utama boleh bayangan lembut `0 6px 16px rgba(120,50,25,.25)`. Tidak ada bayangan keras.
+- **Ikon**: garis tipis, stroke 1,7 px, ukuran 20 px, ujung bulat.
+- **Touch target**: minimal 44 × 44 px (chip 40 px masih boleh karena berjarak 8 px).
+- **Gambar**: tidak dipakai. Kartu hanya teks.
 
-## Shapes
+## 5. Components
 
-Shapes utilize a subtle 4px border radius (`roundedness: 1`), softening the edges slightly while preserving the rectilinear feel of a cut-paper newspaper sheet. Tags, buttons, inputs, and cards all share this micro-radius. Rounded pills or circle-dominant UI components are strictly forbidden.
+### Kartu berita
+Latar `card`, border `line`, radius 14 px.
+Isi berurutan: tag kategori (Meta, `accent`) dengan ikon pin di kanan atas, judul (Fraunces), 2–3 poin inti (titik terakota 6 px + teks 15 px), baris chip sumber, dan jam di kanan (Meta, `ink-soft`).
 
-## Components
+### Chip topik
+Pill, tinggi 40 px, border `line-strong`, teks IBM Plex Sans 600 14 px.
+Aktif: latar `ink`, teks `card`. Chip terakhir "+ Topik" membuka input topik kustom. Baris chip bisa digeser horizontal.
 
-### Buttons
-- **Primary**: Background `#C23B1F`, text `#FFFDF8`, 2px solid `#1F1B16` border, hard shadow `4px 4px 0px #1F1B16`, font `label-mono-caps` uppercase. On hover: background shifts slightly darker; on active: translates `translate(2px, 2px)` with shadow `2px 2px 0px #1F1B16`.
-- **Secondary / Ghost**: Background `#FFFDF8`, text `#1F1B16`, 2px solid `#1F1B16` border, `4px 4px 0px #1F1B16` shadow.
+### Chip sumber
+IBM Plex Mono 11 px, teks `source-text`, latar `source-bg`, radius 6 px, padding 4 × 8 px.
 
-### Cards & News Blocks
-- **Card Surface**: Background `#FFFDF8`, 2px solid `#1F1B16` border, `4px 4px 0px #1F1B16` shadow, 4px border radius.
-- **Header Section**: Features an upper classification bar with category, source, and reading time split by 1px solid horizontal ruled lines.
-- **Editorial Lead Card**: Features a double-bordered top rule (3px solid `#1F1B16`, 2px gap, 1px solid `#1F1B16`) to replicate front-page styling.
+### Badge pembaruan
+Badge "HARI INI" (latar `ink`, teks `card`, Meta 11 px) diikuti teks "Diperbarui 12:00 WIB" (Meta, `ink-soft`).
 
-### Badges, Tags & Source Indicators
-- **Verified Source Badge**: Solid background `#1F6F68`, text `#FFFDF8`, 1px solid `#1F1B16` border, uppercase 11px font.
-- **Active / Pin Chip**: Solid background `#F2C14E`, text `#1F1B16`, 2px solid `#1F1B16` border, 2px hard shadow.
-- **Category Ticker Tag**: Background `#F4EFE6`, text `#1F1B16`, 1px solid `#1F1B16` border, `label-mono-caps`.
+### Kartu perbandingan sumber
+Kartu kecil per sumber: chip sumber di kiri, jam terbit di kanan (Meta), satu baris gist di bawahnya (14/22).
 
-### Form Inputs & Search Fields
-- **Search & Input Bars**: Background `#FFFDF8`, 2px solid `#1F1B16` border, 4px border radius, text `#1F1B16`, placeholder `#5B5348`. When focused, retains the 2px border and casts an offset `4px 4px 0px #1F1B16` shadow without a colored focus ring.
+### Tombol utama
+Lebar penuh, tinggi 52 px, radius 14 px, latar `accent`, teks putih IBM Plex Sans 600 15 px, ikon di kiri.
 
-### Checkboxes & Radios
-- Square boxes (and diamond toggles for radios), 2px solid `#1F1B16` border, `#FFFDF8` background. Checked state features a flat fill of `#C23B1F` with a solid `#FFFDF8` inner square mark.
+### Bottom navigation
+Latar `card`, garis atas `line`. Empat tab: Beranda, Topik, Tersimpan, Akun. Ikon garis 20 px + label 11 px.
+Aktif: `accent`. Tidak aktif: `ink-soft`.
 
-### News Summarizer Drawer & Intelligence Panels
-- Slide-out sheets and panels framed by a 2px left border in solid `#1F1B16` with a hard drop shadow on desktop viewports. Bulleted AI summaries leverage custom 4x4px square solid black bullet nodes instead of standard circles.
+### Bottom sheet AI agent
+Latar `card`, radius atas 22 px, tinggi sekitar 75% layar, drag handle 40 × 4 px.
+Header: judul "Tanya AI agent", tombol tutup, dan sisa kuota (Meta, `ink-soft`).
+Isi: bubble user (kanan, latar `ink`, teks `card`) dan bubble agent (kiri, latar `bubble-agent`, border `line`, chip sumber sebagai kutipan di bawah jawaban).
+Bawah: input pill 48 px (placeholder "Tanya soal berita ini") + tombol kirim bulat 48 px `accent`.
+
+### Kartu grid (Tersimpan)
+Grid 2 kolom, jarak 12 px. Tag (ARTIKEL atau CHAT) di kiri atas, ikon pin terisi terakota di kanan atas, judul maksimal 3 baris, tanggal Meta di bawah.
+
+### State sistem
+- Memuat: skeleton kartu dengan warna `line`.
+- Kosong: pesan singkat + ajakan aksi.
+- Galat: pesan singkat + tombol "Coba lagi".
+
+## 6. Screens (MVP mobile)
+
+| Layar | Isi utama |
+|---|---|
+| **Beranda** | Header (tanggal Meta, judul NewsBit, tombol cari), badge pembaruan, chip topik, kartu berita utama, kartu berita lain, bottom nav (Beranda aktif) |
+| **Detail Berita** | Top bar (kembali, pin, bagikan), tag, headline, meta, Poin inti, Perbandingan sumber, tombol "Tanya AI agent" melayang. Tanpa bottom nav |
+| **AI Agent** | Bottom sheet di atas Detail Berita: chat, kutipan sumber, sisa kuota, input |
+| **Tersimpan** | Header, chip filter (Semua, Artikel, Chat), grid 2 kolom, bottom nav (Tersimpan aktif) |
+
+Halaman lanjutan (belum didesain): Halaman Topik, Preferensi, Masuk (Supabase Auth). Gunakan komponen yang sama.
+
+## 7. Do's and Don'ts
+
+**Do**
+- Pakai satu aksen terakota untuk semua aksi dan penanda.
+- Tulis judul pendek, poin inti singkat, dan selalu tampilkan sumber serta jam.
+- Pakai ikon garis tipis yang konsisten.
+- Beri label teks pada ikon penting (pin, bagikan, kirim).
+
+**Don't**
+- Jangan pakai gradien, bayangan keras, border tebal, atau warna retro mencolok (mustard, vermilion, teal terang).
+- Jangan pakai foto atau emoji.
+- Jangan tumpuk dua gaya serif berbeda ukuran dalam satu kartu.
+- Jangan pakai teks rata kanan-kiri (justify).
+- Jangan menaruh paragraf panjang di kartu.
+
+## 8. CSS variables (untuk tim frontend)
+
+```css
+:root {
+  /* Color */
+  --paper: #F5F0E6;
+  --card: #FBF8F1;
+  --ink: #2A2420;
+  --ink-soft: #6B6055;
+  --accent: #A8452B;
+  --source-text: #3F5B3B;
+  --source-bg: #EAEEDF;
+  --line: #E3DAC8;
+  --line-strong: #D9CEB8;
+  --bubble-agent: #F0E9DA;
+  --scrim: rgba(42, 36, 32, 0.45);
+
+  /* Type */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* Shape */
+  --radius-card: 14px;
+  --radius-bubble: 16px;
+  --radius-sheet: 22px;
+  --radius-source: 6px;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+  --shadow-cta: 0 6px 16px rgba(120, 50, 25, 0.25);
+
+  /* Spacing */
+  --space-screen: 20px;
+  --space-card-gap: 14px;
+}
+```
+
+Google Fonts:
+```
+https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap
+```
+
+## 9. Catatan
+
+- Judul berita, isi chat, dan nama sumber di desain adalah contoh. Data asli datang dari API (`/summaries/today`, `/summaries/{id}`, `/chat`).
+- Sumber berita di UI mengikuti daftar sumber awal: CNN Indonesia, Detik, ANTARA.
+- Desain mockup: https://claude.ai/artifact/Y2rTNVXiHk8TsqGhYwXV9C
