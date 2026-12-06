@@ -17,7 +17,7 @@ import type { FeedConfig } from "../src/lib/ingest/feeds.js";
 import type {
   StorySynthesizer,
   SynthesisArticleInput,
-} from "../src/lib/ingest/groq.js";
+} from "../src/lib/ingest/openrouter.js";
 import {
   DEFAULT_MAX_ARTICLE_PROMPT_CHARS,
   DEFAULT_MAX_ARTICLES_PER_TOPIC,

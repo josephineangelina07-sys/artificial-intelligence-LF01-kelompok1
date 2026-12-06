@@ -3,9 +3,9 @@ import { createApp, DEFAULT_CORS_ORIGIN } from "./app.js";
 import { createPrismaClient } from "./db/prisma.js";
 import { createSupabaseAuthVerifier } from "./lib/auth.js";
 import {
-  createGroqStoryChatAgent,
+  createOpenRouterStoryChatAgent,
   type StoryChatAgent,
-} from "./lib/chat/groq.js";
+} from "./lib/chat/openrouter.js";
 import {
   createDefaultRssFetcher,
   createReadabilityArticleExtractor,
@@ -18,10 +18,10 @@ import {
 import { loadFeedRegistry } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
-  createGroqStorySynthesizer,
-  DEFAULT_GROQ_MODEL,
+  createOpenRouterStorySynthesizer,
   type StorySynthesizer,
-} from "./lib/ingest/groq.js";
+} from "./lib/ingest/openrouter.js";
+import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
 import { parseMaxArticlesPerTopic } from "./lib/ingest/synthesizer.js";
 import { createLogger } from "./lib/logger.js";
@@ -110,17 +110,24 @@ try {
 }
 const ingestConfig = { maxArticlesPerTopic };
 
-const groqApiKey = process.env["GROQ_API_KEY"]?.trim();
-const groqModel = process.env["GROQ_MODEL"]?.trim() || DEFAULT_GROQ_MODEL;
+const openRouterConfig = readOptionalOpenRouterConfigFromEnv();
 let storySynthesizer: StorySynthesizer | undefined;
 let storyChatAgent: StoryChatAgent | undefined;
-if (!groqApiKey) {
+if (!openRouterConfig) {
   logger.warn(
-    "GROQ_API_KEY is not set; Story synthesis and chat will fail until configured",
+    "OPENROUTER_API_KEY is not set; Story synthesis and chat will fail until configured",
   );
 } else {
-  storySynthesizer = createGroqStorySynthesizer(groqApiKey, groqModel, logger);
-  storyChatAgent = createGroqStoryChatAgent(groqApiKey, groqModel, logger);
+  storySynthesizer = createOpenRouterStorySynthesizer(
+    openRouterConfig.apiKey,
+    openRouterConfig.model,
+    logger,
+  );
+  storyChatAgent = createOpenRouterStoryChatAgent(
+    openRouterConfig.apiKey,
+    openRouterConfig.model,
+    logger,
+  );
 }
 
 const feedRegistry = loadFeedRegistry();
@@ -150,7 +157,7 @@ let ingestScheduler: InProcessIngestScheduler | null = null;
 if (enableInProcessCron) {
   if (!storySynthesizer) {
     logger.warn(
-      "ENABLE_IN_PROCESS_CRON is true without GROQ_API_KEY; scheduled runs will collect articles without Stories",
+      "ENABLE_IN_PROCESS_CRON is true without OPENROUTER_API_KEY; scheduled runs will collect articles without Stories",
     );
   }
   const resolvedSynthesizer: StorySynthesizer =

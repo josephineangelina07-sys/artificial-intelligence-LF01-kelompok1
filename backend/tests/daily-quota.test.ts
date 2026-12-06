@@ -6,7 +6,7 @@ import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
 import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
-import type { StoryChatAgent } from "../src/lib/chat/groq.js";
+import type { StoryChatAgent } from "../src/lib/chat/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
@@ -619,7 +619,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         now: () => fixedNow,
         storyChatAgent: {
           streamReply() {
-            throw new Error("Missing GROQ_API_KEY environment variable");
+            throw new Error("Missing OPENROUTER_API_KEY environment variable");
           },
         },
       });

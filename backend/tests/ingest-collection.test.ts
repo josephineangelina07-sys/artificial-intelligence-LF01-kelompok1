@@ -10,7 +10,7 @@ import {
   type RawRssItem,
 } from "../src/lib/ingest/adapters.js";
 import type { FeedConfig } from "../src/lib/ingest/feeds.js";
-import type { StorySynthesizer } from "../src/lib/ingest/groq.js";
+import type { StorySynthesizer } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
@@ -23,8 +23,9 @@ if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
 }
 
 // These tests cover collection only. Inject a synthesizer that always fails so
-// the app never falls back to the real Groq client (which would make network
-// calls whenever GROQ_API_KEY is set in .env.test) and storyCount stays 0.
+// the app never falls back to the real OpenRouter client (which would make
+// network calls whenever OPENROUTER_API_KEY is set in .env.test) and
+// storyCount stays 0.
 const unavailableSynthesizer: StorySynthesizer = {
   async classifyTopics() {
     throw new Error("Synthesis disabled in collection tests");

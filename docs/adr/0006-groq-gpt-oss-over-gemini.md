@@ -1,5 +1,7 @@
 # Groq `openai/gpt-oss-120b` replaces Gemini for synthesis and Story chat
 
+> **Status: Superseded** by [ADR-0007](0007-openrouter-gpt-oss-over-groq.md).
+
 All LLM calls (topic classification, per-Topic Story synthesis in ingest, and the streaming Story chat agent) now go to Groq's OpenAI-compatible API with the `openai/gpt-oss-120b` model via `groq-sdk`, configured by `GROQ_API_KEY` and `GROQ_MODEL`. Gemini and `@google/genai` are removed entirely; there is no provider switch.
 
 ## Consequences

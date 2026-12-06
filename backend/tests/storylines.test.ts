@@ -17,7 +17,7 @@ import type {
   StorySynthesizer,
   SynthesisArticleInput,
   SynthesizeTopicOptions,
-} from "../src/lib/ingest/groq.js";
+} from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });

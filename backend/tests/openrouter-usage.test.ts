@@ -1,11 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createCompletionMock } = vi.hoisted(() => ({
+const { createCompletionMock, openAIConstructorCalls } = vi.hoisted(() => ({
   createCompletionMock: vi.fn(),
+  openAIConstructorCalls: [] as Array<Record<string, unknown>>,
 }));
 
-vi.mock("groq-sdk", () => ({
-  default: class MockGroq {
+vi.mock("openai", () => ({
+  default: class MockOpenAI {
+    constructor(options: Record<string, unknown>) {
+      openAIConstructorCalls.push(options);
+    }
     chat = {
       completions: {
         create: createCompletionMock,
@@ -15,10 +19,17 @@ vi.mock("groq-sdk", () => ({
 }));
 
 import {
-  createGroqStoryChatAgent,
+  createOpenRouterStoryChatAgent,
   type StoryChatStreamChunk,
-} from "../src/lib/chat/groq.js";
-import { createGroqStorySynthesizer } from "../src/lib/ingest/groq.js";
+} from "../src/lib/chat/openrouter.js";
+import { createOpenRouterStorySynthesizer } from "../src/lib/ingest/openrouter.js";
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  OPENROUTER_APP_TITLE,
+  OPENROUTER_BASE_URL,
+  readOpenRouterConfigFromEnv,
+  readOptionalOpenRouterConfigFromEnv,
+} from "../src/lib/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
 
 function createRecordingLogger(): {
@@ -41,12 +52,77 @@ function createRecordingLogger(): {
   };
 }
 
-describe("Groq token usage structured logging", () => {
+describe("OpenRouter client, routing, and token usage structured logging", () => {
+  const originalApiKey = process.env["OPENROUTER_API_KEY"];
+  const originalModel = process.env["OPENROUTER_MODEL"];
+
   beforeEach(() => {
     createCompletionMock.mockReset();
+    openAIConstructorCalls.length = 0;
   });
 
-  it("logs promptTokens, completionTokens, and totalTokens for classifyTopics and synthesizeTopic without article content", async () => {
+  afterEach(() => {
+    if (originalApiKey === undefined) {
+      delete process.env["OPENROUTER_API_KEY"];
+    } else {
+      process.env["OPENROUTER_API_KEY"] = originalApiKey;
+    }
+
+    if (originalModel === undefined) {
+      delete process.env["OPENROUTER_MODEL"];
+    } else {
+      process.env["OPENROUTER_MODEL"] = originalModel;
+    }
+  });
+
+  it("configures OpenAI SDK for OpenRouter with attribution header and maxRetries for ingest", () => {
+    createOpenRouterStorySynthesizer("or-key-1", "openai/gpt-oss-120b");
+    createOpenRouterStoryChatAgent("or-key-2", "openai/gpt-oss-120b");
+
+    expect(openAIConstructorCalls).toEqual([
+      {
+        baseURL: OPENROUTER_BASE_URL,
+        apiKey: "or-key-1",
+        defaultHeaders: { "X-OpenRouter-Title": OPENROUTER_APP_TITLE },
+        maxRetries: 4,
+      },
+      {
+        baseURL: OPENROUTER_BASE_URL,
+        apiKey: "or-key-2",
+        defaultHeaders: { "X-OpenRouter-Title": OPENROUTER_APP_TITLE },
+      },
+    ]);
+  });
+
+  it("reads OPENROUTER_API_KEY and OPENROUTER_MODEL from env with default fallback", () => {
+    delete process.env["OPENROUTER_API_KEY"];
+    expect(readOptionalOpenRouterConfigFromEnv()).toBeNull();
+    expect(() => readOpenRouterConfigFromEnv()).toThrow(
+      "Missing OPENROUTER_API_KEY environment variable",
+    );
+
+    process.env["OPENROUTER_API_KEY"] = "   ";
+    expect(readOptionalOpenRouterConfigFromEnv()).toBeNull();
+
+    process.env["OPENROUTER_API_KEY"] = "  or-secret  ";
+    delete process.env["OPENROUTER_MODEL"];
+    expect(readOptionalOpenRouterConfigFromEnv()).toEqual({
+      apiKey: "or-secret",
+      model: DEFAULT_OPENROUTER_MODEL,
+    });
+    expect(readOpenRouterConfigFromEnv()).toEqual({
+      apiKey: "or-secret",
+      model: DEFAULT_OPENROUTER_MODEL,
+    });
+
+    process.env["OPENROUTER_MODEL"] = "openai/gpt-oss-120b:nitro";
+    expect(readOpenRouterConfigFromEnv()).toEqual({
+      apiKey: "or-secret",
+      model: "openai/gpt-oss-120b:nitro",
+    });
+  });
+
+  it("sends provider.require_parameters and reasoning.exclude on ingest and logs token usage + cost without article content", async () => {
     const { logger, infoCalls } = createRecordingLogger();
     createCompletionMock
       .mockResolvedValueOnce({
@@ -63,6 +139,7 @@ describe("Groq token usage structured logging", () => {
           prompt_tokens: 120,
           completion_tokens: 25,
           total_tokens: 145,
+          cost: 0.000012,
         },
       })
       .mockResolvedValueOnce({
@@ -80,7 +157,7 @@ describe("Groq token usage structured logging", () => {
         },
       });
 
-    const synthesizer = createGroqStorySynthesizer(
+    const synthesizer = createOpenRouterStorySynthesizer(
       "test-key",
       "openai/gpt-oss-120b",
       logger,
@@ -97,9 +174,22 @@ describe("Groq token usage structured logging", () => {
     await synthesizer.classifyTopics([sampleArticle]);
     await synthesizer.synthesizeTopic("ekonomi", [sampleArticle]);
 
+    const classifyCall = createCompletionMock.mock.calls[0][0];
+    const synthesizeCall = createCompletionMock.mock.calls[1][0];
+    expect(classifyCall.provider).toEqual({
+      require_parameters: true,
+      allow_fallbacks: true,
+    });
+    expect(classifyCall.reasoning).toEqual({ effort: "low", exclude: true });
+    expect(synthesizeCall.provider).toEqual({
+      require_parameters: true,
+      allow_fallbacks: true,
+    });
+    expect(synthesizeCall.reasoning).toEqual({ effort: "low", exclude: true });
+
     expect(infoCalls).toEqual([
       {
-        message: "Groq completion usage",
+        message: "OpenRouter completion usage",
         context: {
           operation: "classifyTopics",
           model: "openai/gpt-oss-120b",
@@ -107,10 +197,11 @@ describe("Groq token usage structured logging", () => {
           promptTokens: 120,
           completionTokens: 25,
           totalTokens: 145,
+          cost: 0.000012,
         },
       },
       {
-        message: "Groq completion usage",
+        message: "OpenRouter completion usage",
         context: {
           operation: "synthesizeTopic",
           model: "openai/gpt-oss-120b",
@@ -125,26 +216,26 @@ describe("Groq token usage structured logging", () => {
     expect(JSON.stringify(infoCalls)).not.toContain("SECRET_");
   });
 
-  it("logs streaming chat token usage from final chunk x_groq.usage without message content or PII", async () => {
+  it("logs streaming chat token usage and cost from final chunk.usage without message content or PII", async () => {
     const { logger, infoCalls } = createRecordingLogger();
 
     async function* fakeStream() {
       yield { choices: [{ delta: { content: "Jawaban " } }] };
+      yield { choices: [{ delta: { content: "singkat." } }] };
       yield {
-        choices: [{ delta: { content: "singkat." } }],
-        x_groq: {
-          usage: {
-            prompt_tokens: 300,
-            completion_tokens: 40,
-            total_tokens: 340,
-          },
+        choices: [],
+        usage: {
+          prompt_tokens: 300,
+          completion_tokens: 40,
+          total_tokens: 340,
+          cost: 0.000015,
         },
       };
     }
 
     createCompletionMock.mockResolvedValueOnce(fakeStream());
 
-    const agent = createGroqStoryChatAgent(
+    const agent = createOpenRouterStoryChatAgent(
       "test-key",
       "openai/gpt-oss-120b",
       logger,
@@ -180,10 +271,15 @@ describe("Groq token usage structured logging", () => {
       chunks.push(chunk);
     }
 
+    const chatCall = createCompletionMock.mock.calls[0][0];
+    expect(chatCall.stream).toBe(true);
+    expect(chatCall.reasoning).toEqual({ effort: "low", exclude: true });
+    expect(chatCall.provider).toBeUndefined();
+
     expect(chunks.some((c) => c.type === "delta")).toBe(true);
     expect(infoCalls).toEqual([
       {
-        message: "Groq completion usage",
+        message: "OpenRouter completion usage",
         context: {
           operation: "storyChat",
           model: "openai/gpt-oss-120b",
@@ -191,6 +287,7 @@ describe("Groq token usage structured logging", () => {
           promptTokens: 300,
           completionTokens: 40,
           totalTokens: 340,
+          cost: 0.000015,
         },
       },
     ]);
@@ -205,7 +302,7 @@ describe("Groq token usage structured logging", () => {
       choices: [{ message: { content: JSON.stringify({ stories: [] }) } }],
     });
 
-    const synthesizer = createGroqStorySynthesizer(
+    const synthesizer = createOpenRouterStorySynthesizer(
       "test-key",
       "openai/gpt-oss-120b",
       logger,
@@ -217,7 +314,7 @@ describe("Groq token usage structured logging", () => {
     }
     createCompletionMock.mockResolvedValueOnce(emptyUsageStream());
 
-    const agent = createGroqStoryChatAgent(
+    const agent = createOpenRouterStoryChatAgent(
       "test-key",
       "openai/gpt-oss-120b",
       logger,
@@ -256,7 +353,7 @@ describe("Groq token usage structured logging", () => {
         choices: [{ message: { content: JSON.stringify({ stories: [] }) } }],
       });
 
-    const synthesizer = createGroqStorySynthesizer(
+    const synthesizer = createOpenRouterStorySynthesizer(
       "test-key",
       "openai/gpt-oss-120b",
     );
@@ -315,5 +412,81 @@ describe("Groq token usage structured logging", () => {
       expect.arrayContaining(["continuesStoryId", "whatsNew"]),
     );
     expect(thirdStorySchema.additionalProperties).toBe(false);
+  });
+
+  it("handles partial or missing choices/delta/message frames without throwing", async () => {
+    const { logger, infoCalls } = createRecordingLogger();
+
+    async function* partialStream() {
+      yield {
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          total_tokens: 15,
+          cost: 0.000001,
+        },
+      };
+      yield { choices: [{}] };
+      yield { choices: [{ delta: { content: "Aman." } }] };
+    }
+
+    createCompletionMock
+      .mockResolvedValueOnce(partialStream())
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ choices: [{}] });
+
+    const agent = createOpenRouterStoryChatAgent(
+      "test-key",
+      "openai/gpt-oss-120b",
+      logger,
+    );
+    const chunks: StoryChatStreamChunk[] = [];
+    for await (const chunk of agent.streamReply({
+      story: {
+        id: "story-1",
+        digestDate: "2026-12-03",
+        topicSlug: "ekonomi",
+        topicName: "Ekonomi",
+        title: "Judul",
+        summary: "Ringkasan",
+        keyPoints: ["Poin"],
+        perspectiveComparison: [],
+        sourceArticles: [
+          {
+            id: "art-1",
+            sourceName: "Detik",
+            title: "Judul Artikel",
+            url: "https://finance.detik.com/1",
+            extractedText: "Teks artikel",
+            isExcerptOnly: false,
+            publishedAt: new Date("2026-12-03T00:00:00.000Z"),
+          },
+        ],
+      },
+      history: [],
+      userMessage: "Tes",
+      systemInstruction: "System",
+    })) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual([
+      { type: "delta", text: "Aman." },
+      {
+        type: "citations",
+        citations: [
+          { title: "Detik: Judul Artikel", url: "https://finance.detik.com/1" },
+        ],
+      },
+    ]);
+    expect(infoCalls).toHaveLength(1);
+
+    const synthesizer = createOpenRouterStorySynthesizer(
+      "test-key",
+      "openai/gpt-oss-120b",
+      logger,
+    );
+    await expect(synthesizer.classifyTopics([])).resolves.toBe("");
+    await expect(synthesizer.synthesizeTopic("ekonomi", [])).resolves.toBe("");
   });
 });

@@ -6,7 +6,7 @@ import { createDefaultAuthVerifier, type AuthVerifier } from "./lib/auth.js";
 import {
   createDefaultStoryChatAgent,
   type StoryChatAgent,
-} from "./lib/chat/groq.js";
+} from "./lib/chat/openrouter.js";
 import { ok } from "./lib/envelope.js";
 import {
   createPerMinuteRateLimiter,
@@ -25,7 +25,7 @@ import { loadFeedRegistry, type FeedConfig } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
   type StorySynthesizer,
-} from "./lib/ingest/groq.js";
+} from "./lib/ingest/openrouter.js";
 import { parseMaxArticlesPerTopic } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";

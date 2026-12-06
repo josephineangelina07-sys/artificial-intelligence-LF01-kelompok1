@@ -26,14 +26,14 @@ bash scripts/setup-google-oauth.sh
 
 ## Backend (`backend/`)
 
-Express 5 + TypeScript + Prisma on PostgreSQL (Supabase in production), Supabase Auth for identity, and Groq `openai/gpt-oss-120b` for synthesis and chat.
+Express 5 + TypeScript + Prisma on PostgreSQL (Supabase in production), Supabase Auth for identity, and OpenRouter `openai/gpt-oss-120b` for synthesis and chat.
 
 ### Setup
 
 ```bash
 cd backend
 npm install
-cp .env.example .env   # then fill in DATABASE_URL, SUPABASE_*, GROQ_API_KEY, INGEST_SECRET
+cp .env.example .env   # then fill in DATABASE_URL, SUPABASE_*, OPENROUTER_API_KEY, INGEST_SECRET
 npm run db:migrate
 npm run db:seed
 npm run dev            # http://localhost:3006/api/v1/health

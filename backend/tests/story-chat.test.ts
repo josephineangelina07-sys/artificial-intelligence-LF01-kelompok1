@@ -13,7 +13,7 @@ import {
   type StoryChatAgent,
   type StoryChatStreamChunk,
   type StoryChatStreamInput,
-} from "../src/lib/chat/groq.js";
+} from "../src/lib/chat/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });

@@ -1,6 +1,15 @@
-import Groq from "groq-sdk";
+import type OpenAI from "openai";
 import type { Logger } from "../logger.js";
-import { DEFAULT_GROQ_MODEL, readGroqConfigFromEnv } from "../ingest/groq.js";
+import {
+  createOpenRouterClient,
+  DEFAULT_OPENROUTER_MODEL,
+  DEFAULT_OPENROUTER_REASONING,
+  extractChatDeltaContent,
+  extractOpenRouterUsageFields,
+  readOpenRouterConfigFromEnv,
+  type OpenRouterCompletionUsage,
+  type OpenRouterReasoningConfig,
+} from "../openrouter.js";
 
 export const MAX_ARTICLE_CONTEXT_CHARS = 3_000;
 export const MAX_TOTAL_ARTICLES_CONTEXT_CHARS = 12_000;
@@ -64,6 +73,11 @@ export type StoryChatStreamChunk =
 export interface StoryChatAgent {
   streamReply(input: StoryChatStreamInput): AsyncIterable<StoryChatStreamChunk>;
 }
+
+type OpenRouterStreamingParams =
+  OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
+    reasoning?: OpenRouterReasoningConfig;
+  };
 
 function isValidHttpUrl(rawUrl: string): boolean {
   try {
@@ -158,68 +172,62 @@ export function collectSourceArticleCitations(
   );
 }
 
-export function createGroqStoryChatAgent(
+export function createOpenRouterStoryChatAgent(
   apiKey: string,
-  model: string = DEFAULT_GROQ_MODEL,
+  model: string = DEFAULT_OPENROUTER_MODEL,
   logger?: Logger,
 ): StoryChatAgent {
-  const client = new Groq({ apiKey });
+  const client = createOpenRouterClient(apiKey);
 
   return {
     async *streamReply(
       input: StoryChatStreamInput,
     ): AsyncIterable<StoryChatStreamChunk> {
+      const params: OpenRouterStreamingParams = {
+        model,
+        stream: true,
+        reasoning: DEFAULT_OPENROUTER_REASONING,
+        temperature: 0.3,
+        messages: [
+          {
+            role: "system",
+            content: buildGroundedSystemInstruction(input),
+          },
+          ...input.history.map((msg) => ({
+            role:
+              msg.role === "ASSISTANT"
+                ? ("assistant" as const)
+                : ("user" as const),
+            content: msg.content,
+          })),
+          { role: "user", content: input.userMessage },
+        ],
+      };
+
       const stream = await client.chat.completions.create(
-        {
-          model,
-          stream: true,
-          reasoning_effort: "low",
-          temperature: 0.3,
-          messages: [
-            {
-              role: "system",
-              content: buildGroundedSystemInstruction(input),
-            },
-            ...input.history.map((msg) => ({
-              role:
-                msg.role === "ASSISTANT"
-                  ? ("assistant" as const)
-                  : ("user" as const),
-              content: msg.content,
-            })),
-            { role: "user", content: input.userMessage },
-          ],
-        },
-        { signal: input.signal ?? null },
+        params,
+        input.signal ? { signal: input.signal } : undefined,
       );
 
       let accumulatedText = "";
-      let usage:
-        | {
-            prompt_tokens: number;
-            completion_tokens: number;
-            total_tokens: number;
-          }
-        | undefined;
+      let usage: OpenRouterCompletionUsage | undefined;
       for await (const chunk of stream) {
-        if (chunk.x_groq?.usage) {
-          usage = chunk.x_groq.usage;
+        if (chunk.usage) {
+          usage = chunk.usage;
         }
-        const text = chunk.choices[0]?.delta?.content;
-        if (typeof text === "string" && text.length > 0) {
+        const text = extractChatDeltaContent(chunk);
+        if (text !== null) {
           accumulatedText += text;
           yield { type: "delta", text };
         }
       }
 
       if (usage) {
-        logger?.info("Groq completion usage", {
+        logger?.info("OpenRouter completion usage", {
           operation: "storyChat",
           model,
           storyId: input.story.id,
-          promptTokens: usage.prompt_tokens,
-          completionTokens: usage.completion_tokens,
-          totalTokens: usage.total_tokens,
+          ...extractOpenRouterUsageFields(usage),
         });
       }
 
@@ -239,8 +247,8 @@ export function createDefaultStoryChatAgent(logger?: Logger): StoryChatAgent {
 
   function getAgent(): StoryChatAgent {
     if (!cached) {
-      const { apiKey, model } = readGroqConfigFromEnv();
-      cached = createGroqStoryChatAgent(apiKey, model, logger);
+      const { apiKey, model } = readOpenRouterConfigFromEnv();
+      cached = createOpenRouterStoryChatAgent(apiKey, model, logger);
     }
     return cached;
   }

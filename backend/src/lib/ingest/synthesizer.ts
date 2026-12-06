@@ -17,12 +17,11 @@ import type {
   StorylineCandidateInput,
   StorySynthesizer,
   SynthesisArticleInput,
-} from "./groq.js";
+} from "./openrouter.js";
 import { getPreviousWibDateStrings } from "../wib.js";
 
-// Sized for Groq Developer Plan (~250K TPM / 1,000 RPM) with a per-Topic
-// cap as a cost guardrail. The timeout leaves room for groq-sdk's retry-after
-// waits on transient 429/5xx responses.
+// Sized with a per-Topic cap as a cost guardrail. The timeout leaves room for
+// openai SDK's retry-after waits on transient 429/5xx responses.
 export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 20;
 export const DEFAULT_SYNTHESIS_CHUNK_SIZE = 20;

@@ -2,7 +2,7 @@
 
 **Status:** ready-for-agent
 
-> **Provider update (ADR-0006):** Gemini has been replaced by Groq `openai/gpt-oss-120b`. Read "Gemini" below as "the LLM". Google Search Grounding is no longer used, so the chat agent is grounded only in the **Story** and its **SourceArticle** texts.
+> **Provider update (ADR-0007, superseding ADR-0006):** Gemini (and later Groq) has been replaced by OpenRouter `openai/gpt-oss-120b`. Read "Gemini" below as "the LLM". Google Search Grounding is no longer used, so the chat agent is grounded only in the **Story** and its **SourceArticle** texts.
 
 ## Problem Statement
 

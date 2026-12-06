@@ -6,7 +6,7 @@ import { AppError, ok } from "../lib/envelope.js";
 import type { ArticleExtractor, RssFetcher } from "../lib/ingest/adapters.js";
 import type { IngestConfig } from "../lib/ingest/collector.js";
 import type { FeedConfig } from "../lib/ingest/feeds.js";
-import type { StorySynthesizer } from "../lib/ingest/groq.js";
+import type { StorySynthesizer } from "../lib/ingest/openrouter.js";
 import {
   IngestAlreadyRunningError,
   runIngestPipeline,

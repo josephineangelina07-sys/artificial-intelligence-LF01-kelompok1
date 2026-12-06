@@ -10,7 +10,7 @@ import {
   type ChatCitation,
   type ChatStoryContext,
   type StoryChatAgent,
-} from "../lib/chat/groq.js";
+} from "../lib/chat/openrouter.js";
 import { AppError, ok } from "../lib/envelope.js";
 import type { Logger } from "../lib/logger.js";
 import {

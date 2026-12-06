@@ -9,10 +9,10 @@ import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
 import type {
   StoryChatAgent,
   StoryChatStreamInput,
-} from "../src/lib/chat/groq.js";
+} from "../src/lib/chat/openrouter.js";
 import type { RawRssItem } from "../src/lib/ingest/adapters.js";
 import type { FeedConfig } from "../src/lib/ingest/feeds.js";
-import type { StorySynthesizer } from "../src/lib/ingest/groq.js";
+import type { StorySynthesizer } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
 
 dotenv.config({ path: ".env.test" });
