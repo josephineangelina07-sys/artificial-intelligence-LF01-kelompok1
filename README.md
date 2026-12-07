@@ -3,8 +3,9 @@
 NewsBit summarizes multi-source Indonesian news into a daily **Digest** that can be read in under 15 seconds. Signed-in users can ask an AI agent follow-up questions about each **Story**, grounded in the original publisher articles.
 
 - Domain vocabulary: [GLOSSARY.md](GLOSSARY.md)
+- Architecture & flows (as-built, Indonesian): [docs/architecture.md](docs/architecture.md)
 - Architecture decisions: [docs/adr/](docs/adr)
-- Project overview (Indonesian): [docs/newsbit-project-doc.md](docs/newsbit-project-doc.md)
+- Project proposal archive (pre-implementation, Indonesian): [docs/newsbit-project-doc.md](docs/newsbit-project-doc.md)
 - Backend MVP spec and tickets: [.scratch/newsbit-backend-mvp/](.scratch/newsbit-backend-mvp)
 
 ## Frontend (`frontend/`)

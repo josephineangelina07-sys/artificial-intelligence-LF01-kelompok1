@@ -1,5 +1,7 @@
 # NewsBit — Dokumen Project Kelompok
 
+> **Arsip proposal pra-implementasi.** Untuk arsitektur, alur sistem, skema database, dan daftar API yang sesuai kode saat ini (*as-built*), lihat [docs/architecture.md](architecture.md).
+
 ## Ringkasan Proyek
 
 NewsBit adalah aplikasi web yang merangkum berita hari ini dari beberapa sumber tepercaya dalam waktu kurang dari 15 detik, lalu menyediakan AI agent untuk menjawab pertanyaan lanjutan. Tujuannya mengganti doomscrolling dengan informasi yang benar-benar berguna.
