@@ -1,1 +1,112 @@
 @import "tailwindcss";
+
+/*
+ * Design tokens from DESIGN.md (repo root). Change them there first, then here.
+ * Font families come from next/font variables set on <html> in layout.tsx.
+ */
+@theme inline {
+  --color-paper: #f5f0e6;
+  --color-card: #fbf8f1;
+  --color-ink: #2a2420;
+  --color-ink-soft: #6b6055;
+  --color-accent: #8c5344;
+  --color-source-text: #3f5b3b;
+  --color-source-bg: #eaeedf;
+  --color-line: #e3dac8;
+  --color-line-strong: #d9ceb8;
+  --color-bubble-agent: #f0e9da;
+  --color-scrim: rgba(42, 36, 32, 0.45);
+
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-headline: var(--font-fraunces), Georgia, serif;
+  --font-heading: var(--font-fraunces), Georgia, serif;
+  --font-body: var(--font-plex-sans), system-ui, sans-serif;
+  --font-button: var(--font-plex-sans), system-ui, sans-serif;
+  --font-meta: var(--font-plex-mono), ui-monospace, monospace;
+
+  --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+  --shadow-cta:
+    0 4px 12px rgba(42, 36, 32, 0.14), 0 1px 2px rgba(42, 36, 32, 0.08);
+  --shadow-popover: 0 8px 20px rgba(42, 36, 32, 0.12);
+}
+
+@utility press-btn {
+  touch-action: manipulation;
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  &:active {
+    transform: scale(0.98);
+  }
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* "+N sumber" panel on story cards: grows from the pill, right and down. */
+.source-more-panel {
+  transform-origin: top left;
+  opacity: 0;
+  transform: scale(0.72);
+  visibility: hidden;
+  pointer-events: none;
+  box-shadow: 0 8px 18px rgba(42, 36, 32, 0.12);
+  transition:
+    opacity 160ms ease,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 200ms;
+}
+.source-more-wrap[data-open="true"] .source-more-panel,
+.source-more-wrap:focus-within .source-more-panel {
+  opacity: 1;
+  transform: scale(1);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 160ms ease,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+@media (hover: hover) {
+  .source-more-wrap:hover .source-more-panel {
+    opacity: 1;
+    transform: scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 160ms ease,
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s;
+  }
+  .news-card:has(.source-more-wrap:hover) {
+    z-index: 30;
+  }
+}
+.news-card:has(.source-more-wrap[data-open="true"]),
+.news-card:has(.source-more-wrap:focus-within) {
+  z-index: 30;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .source-more-panel {
+    transform: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

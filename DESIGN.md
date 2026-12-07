@@ -23,7 +23,7 @@ Dipakai sebagai acuan Google Stitch dan tim frontend (React).
 | `card` | `#FBF8F1` | Kartu berita, bottom sheet, bottom nav |
 | `ink` | `#2A2420` | Judul, isi, chip aktif, bubble user |
 | `ink-soft` | `#6B6055` | Timestamp, keterangan, tab tidak aktif |
-| `accent` | `#A8452B` | Tombol utama, tab aktif, ikon pin, tag kategori, titik poin |
+| `accent` | `#8C5344` | Tombol utama, tab aktif, ikon pin, tag kategori, titik poin |
 | `source-text` | `#3F5B3B` | Teks chip sumber |
 | `source-bg` | `#EAEEDF` | Latar chip sumber |
 | `line` | `#E3DAC8` | Border kartu 1 px, divider, garis nav |
@@ -66,12 +66,12 @@ Aturan:
 
 ## 4. Layout, Spacing, Shape, Elevation
 
-- **Margin layar**: 20 px kiri dan kanan (22 px di Detail Berita).
-- **Jarak antar kartu**: 14 px. Jarak dalam kartu: 12 px. Padding kartu: 18 px (featured), 14 px (grid).
-- **Radius**: kartu 14 px, bubble chat 16 px, bottom sheet 22 px (atas), chip dan input pill penuh.
+- **Margin layar**: 20 px kiri dan kanan.
+- **Jarak antar kartu**: 16 px. Jarak dalam kartu: 12 px. Padding kartu: 20 px (featured), 16 px (grid/perbandingan sumber).
+- **Radius**: kartu 16 px, bubble chat 16 px, bottom sheet 22 px (atas), tombol utama 12 px, chip dan input pill penuh.
 - **Border**: 1 px `line`. Tidak ada border tebal.
-- **Elevation**: bayangan sangat tipis `0 1px 2px rgba(60,45,25,.07)` untuk kartu. Tombol utama boleh bayangan lembut `0 6px 16px rgba(120,50,25,.25)`. Tidak ada bayangan keras.
-- **Ikon**: garis tipis, stroke 1,7 px, ukuran 20 px, ujung bulat.
+- **Elevation**: bayangan sangat tipis `0 1px 2px rgba(60,45,25,.07)` untuk kartu. Tombol utama boleh bayangan netral hangat `0 4px 12px rgba(42,36,32,.14), 0 1px 2px rgba(42,36,32,.08)`. Tidak ada bayangan berwarna atau bayangan keras.
+- **Ikon**: garis tipis, stroke 1,75 px, ukuran 20 px (16 px / 18 px di tombol ringkas), ujung bulat.
 - **Touch target**: minimal 44 × 44 px (chip 40 px masih boleh karena berjarak 8 px).
 - **Gambar**: tidak dipakai. Kartu hanya teks.
 
@@ -79,23 +79,24 @@ Aturan:
 
 ### Kartu berita
 Latar `card`, border `line`, radius 14 px.
-Isi berurutan: tag kategori (Meta, `accent`) dengan ikon pin di kanan atas, judul (Fraunces), 2–3 poin inti (titik terakota 6 px + teks 15 px), baris chip sumber, dan jam di kanan (Meta, `ink-soft`).
+Isi berurutan: tag kategori (Meta, `accent`) dengan jam di kanan atas (Meta, `ink-soft`), judul (Fraunces), 2–3 poin inti (titik terakota 6 px + teks 15 px), baris chip sumber, dan tombol pin di kanan bawah.
 
 ### Chip topik
 Pill, tinggi 40 px, border `line-strong`, teks IBM Plex Sans 600 14 px.
 Aktif: latar `ink`, teks `card`. Chip terakhir "+ Topik" membuka input topik kustom. Baris chip bisa digeser horizontal.
 
 ### Chip sumber
-IBM Plex Mono 11 px, teks `source-text`, latar `source-bg`, radius 6 px, padding 4 × 8 px.
+Pill penuh (`rounded-full`), IBM Plex Mono 11 px, teks `source-text`, latar `source-bg`, border halus `source-text/15`, padding 4 × 10 px.
+Pada kartu berita, tampilkan sumber paling terpercaya (prioritas: `ANTARA` → `CNN Indonesia` → `Detik`) minimal 1 dan maksimal 2 bila ruang mencukupi; sumber selebihnya diringkas ke pill `+1`, `+2`, dst. yang dapat di-hover atau disentuh untuk melebar ke kanan dan bawah (`transform-origin: top left`) menampilkan daftar sumber lain.
 
-### Badge pembaruan
-Badge "HARI INI" (latar `ink`, teks `card`, Meta 11 px) diikuti teks "Diperbarui 12:00 WIB" (Meta, `ink-soft`).
+### Pemilih tanggal (ikon jam)
+Ikon jam garis bulat (18 px) diikuti label tanggal singkat di sampingnya tanpa jam karena jam sudah ada di tiap kartu (mis. `HARI INI · 6 DES 2026`, Meta 11 px `ink-soft`). Mengetuk ikon/label membuka popover pilihan tanggal (`Hari ini`, `Kemarin`, `2 hari lalu`, `3 hari lalu`) serta input tanggal lain.
 
 ### Kartu perbandingan sumber
 Kartu kecil per sumber: chip sumber di kiri, jam terbit di kanan (Meta), satu baris gist di bawahnya (14/22).
 
 ### Tombol utama
-Lebar penuh, tinggi 52 px, radius 14 px, latar `accent`, teks putih IBM Plex Sans 600 15 px, ikon di kiri.
+Lebar penuh, tinggi 52 px, radius 12 px, latar `accent`, teks putih IBM Plex Sans 600 15 px, ikon di kiri.
 
 ### Bottom navigation
 Latar `card`, garis atas `line`. Empat tab: Beranda, Topik, Tersimpan, Akun. Ikon garis 20 px + label 11 px.
@@ -150,7 +151,7 @@ Halaman lanjutan (belum didesain): Halaman Topik, Preferensi, Masuk (Supabase Au
   --card: #FBF8F1;
   --ink: #2A2420;
   --ink-soft: #6B6055;
-  --accent: #A8452B;
+  --accent: #8C5344;
   --source-text: #3F5B3B;
   --source-bg: #EAEEDF;
   --line: #E3DAC8;
@@ -164,18 +165,18 @@ Halaman lanjutan (belum didesain): Halaman Topik, Preferensi, Masuk (Supabase Au
   --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* Shape */
-  --radius-card: 14px;
+  --radius-card: 16px;
   --radius-bubble: 16px;
   --radius-sheet: 22px;
   --radius-source: 6px;
 
   /* Elevation */
   --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
-  --shadow-cta: 0 6px 16px rgba(120, 50, 25, 0.25);
+  --shadow-cta: 0 4px 12px rgba(42, 36, 32, 0.14), 0 1px 2px rgba(42, 36, 32, 0.08);
 
   /* Spacing */
   --space-screen: 20px;
-  --space-card-gap: 14px;
+  --space-card-gap: 16px;
 }
 ```
 

@@ -1,6 +1,6 @@
 # NewsBit Frontend
 
-Next.js 16 (App Router) + React 19 + TypeScript + Tailwind CSS 4. Belum ada komponen UI sama sekali, semua halaman dan komponen silakan dibangun tim frontend. Yang sudah disiapkan hanya fondasi: konfigurasi, proxy ke backend, klien API bertipe, dan klien Supabase untuk login.
+Next.js 16 (App Router) + React 19 + TypeScript + Tailwind CSS 4. Lima halaman dari prototipe UI (dulu `demo/*.html`) sudah dibangun sebagai halaman React dan memanggil API backend sungguhan, jadi aplikasi ini sekaligus bisa dipakai untuk menguji API.
 
 > Next.js versi ini punya perubahan besar dibanding versi lama. Sebelum menulis kode, cek panduan di `node_modules/next/dist/docs/` (lihat juga `AGENTS.md` di folder ini).
 
@@ -29,7 +29,14 @@ Backend harus jalan juga di `http://localhost:3006` (lihat README di root repo).
 
 ```
 src/
-  app/              Halaman (App Router). layout.tsx dan page.tsx masih placeholder.
+  app/
+    page.tsx        Beranda: Digest per tanggal + filter topik       (GET /digest, /topics)
+    berita/[id]/    Detail Berita + bottom sheet Tanya AI agent      (GET /stories/:id, chat SSE)
+    topik/          Cari topik, feed per topik, atur "Topik saya"    (GET /digest?topic, PATCH /users/me/topics)
+    tersimpan/      Berita tersimpan + riwayat baca                  (GET/POST/DELETE /bookmarks, GET /history)
+    masuk/          Masuk/Daftar (Supabase) + kuota akun             (GET /users/me)
+    globals.css     Design token dari DESIGN.md (Tailwind 4 @theme)
+  components/       AppShell (nav bawah), StoryCard, DatePicker, TopicMenu, StoryFeed, ikon
   lib/
     api/            Klien API backend yang sudah bertipe
       types.ts      Tipe respons: StoryCard, StoryDetail, Quota, ChatMessage, dll.
@@ -37,7 +44,12 @@ src/
       chatStream.ts streamChatMessage: membaca jawaban AI (SSE) per potongan
       client.ts     apiRequest + ApiError (membuka envelope { success, data, error })
     supabase.ts     getSupabase() dan getAccessToken() untuk login
+    auth.ts         useAuth(): status login bersama untuk semua komponen
+    useApi.ts       Hook kecil untuk memuat data di browser (loading/error/reload)
+    format.ts       Format tanggal & jam WIB
 ```
+
+Halaman memuat data di browser (bukan di server) karena token login Supabase hanya ada di browser. Tanpa `.env.local` berisi kunci Supabase, Beranda, Topik, dan Detail Berita tetap jalan sebagai tamu; Tersimpan, Tanya AI agent, dan Topik saya butuh login.
 
 ## Memakai klien API
 
@@ -88,6 +100,6 @@ Daftar lengkap endpoint ada di `docs/newsbit-project-doc.md` bagian "Daftar API 
 
 ## Desain
 
-- Design token (warna, tipografi Newsreader, dll.) ada di `DESIGN.md` di root repo.
+- Design token (warna, tipografi Fraunces / IBM Plex, dll.) ada di `DESIGN.md` di root repo; salinannya untuk Tailwind ada di `src/app/globals.css`.
 - Mockup Google Stitch ada di `stitch_newsbit.zip`.
 - Halaman yang perlu dibuat dan pembagian tugas: `docs/newsbit-project-doc.md`.
