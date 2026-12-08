@@ -213,7 +213,11 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
     const topicCondition =
       topic !== undefined ? Prisma.sql`AND t."slug" = ${topic}` : Prisma.empty;
 
-    const whereClause = Prisma.sql`
+    const fromAndWhere = Prisma.sql`
+      FROM "Story" s
+      JOIN "Digest" d ON d."id" = s."digestId"
+      ${topicJoin}
+      CROSS JOIN (SELECT websearch_to_tsquery('indonesian', ${q}) AS query) tsq
       WHERE (
         (numnode(tsq.query) > 0 AND ${tsvExpr} @@ tsq.query)
         OR (${ilikeMatchAll})
@@ -224,19 +228,11 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
     const [countRows, idRows] = await Promise.all([
       deps.prisma.$queryRaw<Array<{ total: number }>>(Prisma.sql`
         SELECT COUNT(*)::int AS total
-        FROM "Story" s
-        JOIN "Digest" d ON d."id" = s."digestId"
-        ${topicJoin}
-        CROSS JOIN (SELECT websearch_to_tsquery('indonesian', ${q}) AS query) tsq
-        ${whereClause}
+        ${fromAndWhere}
       `),
       deps.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT s."id"
-        FROM "Story" s
-        JOIN "Digest" d ON d."id" = s."digestId"
-        ${topicJoin}
-        CROSS JOIN (SELECT websearch_to_tsquery('indonesian', ${q}) AS query) tsq
-        ${whereClause}
+        ${fromAndWhere}
         ORDER BY
           CASE
             WHEN (numnode(tsq.query) > 0 AND to_tsvector('indonesian', coalesce(s."title", '')) @@ tsq.query)
