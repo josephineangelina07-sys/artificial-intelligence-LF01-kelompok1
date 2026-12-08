@@ -932,6 +932,24 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
       return { promise, resolve, reject };
     }
 
+    function waitForAbort(
+      signal: AbortSignal | undefined,
+      message: string,
+    ): Promise<never> {
+      return new Promise<never>((_resolve, reject) => {
+        const abort = () => {
+          const err = new Error(message);
+          err.name = "AbortError";
+          reject(err);
+        };
+        if (signal?.aborted) {
+          abort();
+        } else {
+          signal?.addEventListener("abort", abort, { once: true });
+        }
+      });
+    }
+
     async function streamAndAbortOnEvent(options: {
       app: ReturnType<typeof createApp>;
       storyId: string;
@@ -1036,20 +1054,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
           async *streamReply(input) {
             try {
               yield { type: "delta", text: "Token pertama..." };
-              await new Promise<never>((_resolve, reject) => {
-                const abort = () => {
-                  const err = new Error("Client aborted");
-                  err.name = "AbortError";
-                  reject(err);
-                };
-                if (input.signal?.aborted) {
-                  abort();
-                } else {
-                  input.signal?.addEventListener("abort", abort, {
-                    once: true,
-                  });
-                }
-              });
+              await waitForAbort(input.signal, "Client aborted");
             } finally {
               agentFinished.resolve();
             }
@@ -1110,20 +1115,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         storyChatAgent: {
           async *streamReply(input) {
             try {
-              await new Promise<never>((_resolve, reject) => {
-                const abort = () => {
-                  const err = new Error("Client aborted before delta");
-                  err.name = "AbortError";
-                  reject(err);
-                };
-                if (input.signal?.aborted) {
-                  abort();
-                } else {
-                  input.signal?.addEventListener("abort", abort, {
-                    once: true,
-                  });
-                }
-              });
+              await waitForAbort(input.signal, "Client aborted before delta");
             } finally {
               agentFinished.resolve();
             }
