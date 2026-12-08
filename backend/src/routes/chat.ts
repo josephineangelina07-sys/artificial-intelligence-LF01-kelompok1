@@ -168,11 +168,12 @@ function parseStoryIdParam(rawId: unknown): string {
   return rawId;
 }
 
-function writeSseEvent(res: Response, event: string, data: unknown): void {
+function writeSseEvent(res: Response, event: string, data: unknown): boolean {
   if (res.writableEnded || res.destroyed) {
-    return;
+    return false;
   }
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  return true;
 }
 
 export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
@@ -317,18 +318,26 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
     res.flushHeaders();
 
     const abortController = new AbortController();
-    res.on("close", () => {
+    const markClientAborted = () => {
       if (!res.writableEnded) {
         abortController.abort();
       }
-    });
+    };
+    res.once("close", markClientAborted);
+    if (res.destroyed || res.closed) {
+      markClientAborted();
+    }
 
     writeSseEvent(res, "message_start", {
       userMessageId,
       assistantMessageId,
     });
 
-    let messageEndEmitted = false;
+    let messagesPersisted = false;
+    let firstDeltaEmitted = false;
+    const shouldRefundQuota = (): boolean =>
+      !messagesPersisted &&
+      !(abortController.signal.aborted && firstDeltaEmitted);
 
     try {
       let fullText = "";
@@ -343,12 +352,24 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
       });
 
       for await (const chunk of stream) {
+        if (abortController.signal.aborted) {
+          break;
+        }
         if (chunk.type === "delta" && chunk.text.length > 0) {
-          fullText += chunk.text;
-          writeSseEvent(res, "delta", { text: chunk.text });
+          if (writeSseEvent(res, "delta", { text: chunk.text })) {
+            firstDeltaEmitted = true;
+            fullText += chunk.text;
+          }
         } else if (chunk.type === "citations") {
           rawCitations.push(...chunk.citations);
         }
+      }
+
+      if (abortController.signal.aborted) {
+        if (shouldRefundQuota()) {
+          await tryRefundQuota();
+        }
+        return;
       }
 
       if (fullText.trim().length === 0) {
@@ -387,6 +408,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
 
         return created;
       });
+      messagesPersisted = true;
 
       const quota = await getUserQuotaStatus(
         deps.prisma,
@@ -400,7 +422,6 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         createdAt: assistantMessage.createdAt.toISOString(),
         quota,
       });
-      messageEndEmitted = true;
       res.end();
     } catch (err: unknown) {
       deps.logger.error("Story chat stream failed", {
@@ -409,7 +430,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         errorName: err instanceof Error ? err.name : "UnknownError",
       });
 
-      if (!messageEndEmitted) {
+      if (shouldRefundQuota()) {
         await tryRefundQuota();
       }
 
