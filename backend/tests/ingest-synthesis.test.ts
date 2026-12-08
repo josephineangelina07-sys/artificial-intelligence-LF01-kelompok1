@@ -21,7 +21,9 @@ import type {
 import {
   DEFAULT_MAX_ARTICLE_PROMPT_CHARS,
   DEFAULT_MAX_ARTICLES_PER_TOPIC,
+  DEFAULT_MAX_GENERAL_ARTICLES,
   parseMaxArticlesPerTopic,
+  parseMaxGeneralArticles,
   selectArticlesForTopic,
 } from "../src/lib/ingest/synthesizer.js";
 import type { PersistedIngestArticle } from "../src/lib/ingest/collector.js";
@@ -289,8 +291,8 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
     });
   });
 
-  describe("Slice 2: Malformed LLM output & strict Zod / ID validation", () => {
-    it("isolates malformed JSON, Zod failures, hallucinated IDs, and duplicate IDs per-Topic without failing valid topics", async () => {
+  describe("Slice 2: Malformed LLM output & strict top-level schema validation", () => {
+    it("isolates malformed JSON and top-level Zod failures per-Topic without failing valid topics", async () => {
       const now = new Date("2026-12-03T00:00:00.000Z");
       const freshPubDate = "2026-12-02T23:30:00.000Z";
 
@@ -315,13 +317,22 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         },
       ];
 
-      let techMode:
-        "bad-json" | "zod-fail" | "hallucinated-id" | "duplicate-id" =
-        "bad-json";
+      let techMode: "bad-json" | "zod-fail" = "bad-json";
+      const errorCalls: Array<{
+        message: string;
+        context?: Record<string, unknown>;
+      }> = [];
+      const recordingLogger: Logger = {
+        info: () => {},
+        warn: () => {},
+        error: (message, context) => {
+          errorCalls.push({ message, context });
+        },
+      };
 
       const app = createApp({
         prisma,
-        logger: silentLogger,
+        logger: recordingLogger,
         ingestSecret: "secret-123",
         now: () => now,
         feedRegistry: feeds,
@@ -390,49 +401,14 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
             if (techMode === "bad-json") {
               return "{broken-json";
             }
-            if (techMode === "zod-fail") {
-              return JSON.stringify({
-                stories: [
-                  {
-                    title: "",
-                    summary: "Missing keyPoints",
-                    keyPoints: [],
-                    perspectiveComparison: [],
-                    sourceArticleIds: articles.map((a) => a.id),
-                  },
-                ],
-              });
-            }
-            if (techMode === "hallucinated-id") {
-              return JSON.stringify({
-                stories: [
-                  {
-                    title: "Story dengan ID Palsu",
-                    summary: "Ringkasan",
-                    keyPoints: ["Poin"],
-                    perspectiveComparison: [],
-                    sourceArticleIds: ["non-existent-article-id"],
-                  },
-                ],
-              });
-            }
-            // duplicate-id across two stories in same batch
-            const firstId = articles[0].id;
             return JSON.stringify({
               stories: [
                 {
-                  title: "Story 1",
-                  summary: "Ringkasan 1",
-                  keyPoints: ["Poin 1"],
+                  title: "",
+                  summary: "Missing keyPoints",
+                  keyPoints: [],
                   perspectiveComparison: [],
-                  sourceArticleIds: [firstId],
-                },
-                {
-                  title: "Story 2",
-                  summary: "Ringkasan 2",
-                  keyPoints: ["Poin 2"],
-                  perspectiveComparison: [],
-                  sourceArticleIds: [firstId],
+                  sourceArticleIds: articles.map((a) => a.id),
                 },
               ],
             });
@@ -440,14 +416,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         },
       });
 
-      for (const mode of [
-        "bad-json",
-        "zod-fail",
-        "hallucinated-id",
-        "duplicate-id",
-      ] as const) {
+      for (const mode of ["bad-json", "zod-fail"] as const) {
         await resetDatabase(prisma);
         await seedCanonicalTopics(prisma);
+        errorCalls.length = 0;
         techMode = mode;
 
         const { pollRes: res } = await triggerAndWaitForIngest(
@@ -458,6 +430,9 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         expect(res.status).toBe(200);
         expect(res.body.data.articleCount).toBe(4);
         expect(res.body.data.storyCount).toBe(1);
+        expect(
+          errorCalls.some((e) => e.message === "Topic synthesis failed"),
+        ).toBe(true);
 
         const stories = await prisma.story.findMany({
           include: { topic: true },
@@ -1013,7 +988,11 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         ingestSecret: "secret-123",
         now: () => now,
         feedRegistry: feeds,
-        ingestConfig: { maxRetries: 0, maxArticlesPerTopic: 4 },
+        ingestConfig: {
+          maxRetries: 0,
+          maxArticlesPerTopic: 4,
+          maxGeneralArticles: 4,
+        },
         rssFetcher: {
           async fetchFeed(url: string): Promise<RawRssItem[]> {
             if (url.includes("cnnindonesia.com")) {
@@ -1161,6 +1140,745 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
       expect(res2.body.data.articleCount).toBe(0);
       expect(res2.body.data.storyCount).toBe(0);
       expect(synthesizeCalls).toHaveLength(callsBeforeRun2);
+    });
+  });
+
+  describe("Slice 7: Distinct-publisher Story.sourceCount & historical backfill", () => {
+    it("stores distinct-publisher sourceCount and ranks single-publisher multi-article Stories below multi-publisher Stories in GET /api/v1/digest", async () => {
+      let currentNow = new Date("2026-12-03T00:00:00.000Z"); // 07:00 WIB
+      let phase: 1 | 2 = 1;
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "detik-finance",
+          sourceName: "Detik",
+          topicSlug: "ekonomi",
+          url: "https://finance.detik.com/rss",
+        },
+      ];
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => currentNow,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            const pubDate = currentNow.toISOString();
+            const isCnn = url.includes("cnnindonesia.com");
+            if (phase === 1) {
+              return isCnn
+                ? [
+                    {
+                      title: "BI Tahan Suku Bunga Acuan",
+                      link: "https://www.cnnindonesia.com/ekonomi/multi-1",
+                      pubDate,
+                    },
+                  ]
+                : [
+                    {
+                      title: "Respons Pasar atas Suku Bunga BI",
+                      link: "https://finance.detik.com/berita/multi-2",
+                      pubDate,
+                    },
+                  ];
+            }
+
+            return isCnn
+              ? [
+                  {
+                    title: "Harga Emas Naik Pagi Ini",
+                    link: "https://www.cnnindonesia.com/ekonomi/same-pub-1",
+                    pubDate,
+                  },
+                  {
+                    title: "Analis Soroti Tren Emas Domestik",
+                    link: "https://www.cnnindonesia.com/ekonomi/same-pub-2",
+                    pubDate,
+                  },
+                ]
+              : [];
+          },
+        },
+        articleExtractor: {
+          async extract(url: string) {
+            return { text: `Konten artikel ${url}. `.repeat(15) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            return JSON.stringify({ classifications: [] });
+          },
+          async synthesizeTopic(_topicSlug, articles) {
+            const title =
+              phase === 1
+                ? "Multi-Publisher Story"
+                : "Same-Publisher Two-Article Story";
+            return JSON.stringify({
+              stories: [
+                {
+                  title,
+                  summary: `Ringkasan ${title}`,
+                  keyPoints: [`Poin ${title}`],
+                  perspectiveComparison: [
+                    { sourceName: "CNN Indonesia", angle: "Sudut CNN" },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      const { pollRes: run1 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
+      expect(run1.status).toBe(200);
+      expect(run1.body.data.storyCount).toBe(1);
+
+      phase = 2;
+      currentNow = new Date("2026-12-03T05:00:00.000Z"); // 12:00 WIB (newer updatedAt)
+      const { pollRes: run2 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
+      expect(run2.status).toBe(200);
+      expect(run2.body.data.storyCount).toBe(1);
+
+      const digestRes = await request(app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      const items = digestRes.body.data.items as Array<{
+        id: string;
+        title: string;
+        sourceCount: number;
+        sourceNames: string[];
+      }>;
+      expect(items).toHaveLength(2);
+
+      expect(items[0].title).toBe("Multi-Publisher Story");
+      expect(items[0].sourceCount).toBe(2);
+      expect(items[0].sourceNames).toEqual(["CNN Indonesia", "Detik"]);
+      expect(items[0].sourceCount).toBe(items[0].sourceNames.length);
+
+      expect(items[1].title).toBe("Same-Publisher Two-Article Story");
+      expect(items[1].sourceCount).toBe(1);
+      expect(items[1].sourceNames).toEqual(["CNN Indonesia"]);
+      expect(items[1].sourceCount).toBe(items[1].sourceNames.length);
+
+      const multiDetail = await request(app).get(
+        `/api/v1/stories/${items[0].id}`,
+      );
+      expect(multiDetail.status).toBe(200);
+      expect(multiDetail.body.data.sourceCount).toBe(2);
+      expect(multiDetail.body.data.sourceArticles).toHaveLength(2);
+
+      const samePubDetail = await request(app).get(
+        `/api/v1/stories/${items[1].id}`,
+      );
+      expect(samePubDetail.status).toBe(200);
+      expect(samePubDetail.body.data.sourceCount).toBe(1);
+      expect(samePubDetail.body.data.sourceArticles).toHaveLength(2);
+    });
+
+    it("recomputes distinct-publisher sourceCount from actually linked SourceArticles when some requested articles are already linked", async () => {
+      const now = new Date("2026-12-03T00:00:00.000Z"); // 07:00 WIB
+      const pubDate = "2026-12-02T23:30:00.000Z";
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "detik-finance",
+          sourceName: "Detik",
+          topicSlug: "ekonomi",
+          url: "https://finance.detik.com/rss",
+        },
+      ];
+
+      let preExistingStoryId = "";
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            if (url.includes("cnnindonesia.com")) {
+              return [
+                {
+                  title: "Berita CNN 1",
+                  link: "https://www.cnnindonesia.com/ekonomi/partial-1",
+                  pubDate,
+                },
+                {
+                  title: "Berita CNN 2",
+                  link: "https://www.cnnindonesia.com/ekonomi/partial-2",
+                  pubDate,
+                },
+              ];
+            }
+            return [
+              {
+                title: "Berita Detik 1",
+                link: "https://finance.detik.com/berita/partial-3",
+                pubDate,
+              },
+            ];
+          },
+        },
+        articleExtractor: {
+          async extract(url: string) {
+            return { text: `Konten artikel ${url}. `.repeat(15) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            return JSON.stringify({ classifications: [] });
+          },
+          async synthesizeTopic(_topicSlug, articles) {
+            const detikArticle = articles.find((a) => a.sourceName === "Detik");
+            if (!detikArticle) {
+              throw new Error("Expected Detik article in synthesis batch");
+            }
+
+            const digest = await prisma.digest.findUniqueOrThrow({
+              where: { digestDate: "2026-12-03" },
+            });
+            const topic = await prisma.topic.findUniqueOrThrow({
+              where: { slug: "ekonomi" },
+            });
+            const preExistingStory = await prisma.story.create({
+              data: {
+                digestId: digest.id,
+                topicId: topic.id,
+                title: "Pre-existing Detik Story",
+                summary: "Ringkasan awal.",
+                keyPoints: ["Poin awal"],
+                perspectiveComparison: [],
+                sourceCount: 1,
+                createdAt: new Date("2026-12-02T23:00:00.000Z"),
+                updatedAt: new Date("2026-12-02T23:00:00.000Z"),
+              },
+            });
+            preExistingStoryId = preExistingStory.id;
+
+            await prisma.sourceArticle.update({
+              where: { id: detikArticle.id },
+              data: { storyId: preExistingStory.id },
+            });
+
+            return JSON.stringify({
+              stories: [
+                {
+                  title: "Partial Link Same-Publisher Story",
+                  summary: "Ringkasan partial link.",
+                  keyPoints: ["Poin partial link"],
+                  perspectiveComparison: [
+                    { sourceName: "CNN Indonesia", angle: "Sudut CNN" },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      const { pollRes } = await triggerAndWaitForIngest(app, "secret-123");
+      expect(pollRes.status).toBe(200);
+      expect(pollRes.body.data.storyCount).toBe(1);
+
+      const digestRes = await request(app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      const items = digestRes.body.data.items as Array<{
+        id: string;
+        title: string;
+        sourceCount: number;
+        sourceNames: string[];
+      }>;
+      const newStoryItem = items.find((item) => item.id !== preExistingStoryId);
+      expect(newStoryItem).toBeDefined();
+      expect(newStoryItem?.title).toBe("Partial Link Same-Publisher Story");
+      expect(newStoryItem?.sourceCount).toBe(1);
+      expect(newStoryItem?.sourceNames).toEqual(["CNN Indonesia"]);
+      expect(newStoryItem?.sourceCount).toBe(newStoryItem?.sourceNames.length);
+
+      const storyDetailRes = await request(app).get(
+        `/api/v1/stories/${newStoryItem!.id}`,
+      );
+      expect(storyDetailRes.status).toBe(200);
+      expect(storyDetailRes.body.data.sourceCount).toBe(1);
+      expect(storyDetailRes.body.data.sourceArticles).toHaveLength(2);
+    });
+  });
+
+  describe("Slice 8: Per-Story salvage, keyPoints cap, perspectiveComparison filtering & decoupled general ANTARA cap", () => {
+    it("salvages valid Stories when a chunk has unknown or duplicate sourceArticleIds, drops only 0-valid-ID Stories, and logs warnings", async () => {
+      const now = new Date("2026-12-03T00:00:00.000Z");
+      const freshPubDate = "2026-12-02T23:30:00.000Z";
+
+      const warnCalls: Array<{
+        message: string;
+        context?: Record<string, unknown>;
+      }> = [];
+      const errorCalls: Array<{
+        message: string;
+        context?: Record<string, unknown>;
+      }> = [];
+      const recordingLogger: Logger = {
+        info: () => {},
+        warn: (message, context) => {
+          warnCalls.push({ message, context });
+        },
+        error: (message, context) => {
+          errorCalls.push({ message, context });
+        },
+      };
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-teknologi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "teknologi",
+          url: "https://www.cnnindonesia.com/teknologi/rss",
+        },
+      ];
+
+      const app = createApp({
+        prisma,
+        logger: recordingLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(): Promise<RawRssItem[]> {
+            return [
+              {
+                title: "Artikel Teknologi 1",
+                link: "https://www.cnnindonesia.com/teknologi/art-1",
+                pubDate: freshPubDate,
+              },
+              {
+                title: "Artikel Teknologi 2",
+                link: "https://www.cnnindonesia.com/teknologi/art-2",
+                pubDate: freshPubDate,
+              },
+              {
+                title: "Artikel Teknologi 3",
+                link: "https://www.cnnindonesia.com/teknologi/art-3",
+                pubDate: freshPubDate,
+              },
+            ];
+          },
+        },
+        articleExtractor: {
+          async extract() {
+            return { text: "Konten lengkap teknologi. ".repeat(15) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            return JSON.stringify({ classifications: [] });
+          },
+          async synthesizeTopic(_topicSlug, articles) {
+            const sorted = [...articles].sort((a, b) =>
+              a.title.localeCompare(b.title),
+            );
+            const [a1, a2] = sorted;
+            return JSON.stringify({
+              stories: [
+                {
+                  title: "Story Salvaged Unknown",
+                  summary: "Ringkasan story 1",
+                  keyPoints: ["Poin 1"],
+                  perspectiveComparison: [
+                    { sourceName: "CNN Indonesia", angle: "Sudut 1" },
+                  ],
+                  sourceArticleIds: [a1.id, "hallucinated-id"],
+                },
+                {
+                  title: "Story Dropped Duplicate",
+                  summary: "Ringkasan story 2",
+                  keyPoints: ["Poin 2"],
+                  perspectiveComparison: [],
+                  sourceArticleIds: [a1.id],
+                },
+                {
+                  title: "Story Salvaged Mixed Duplicate",
+                  summary: "Ringkasan story 3",
+                  keyPoints: ["Poin 3"],
+                  perspectiveComparison: [
+                    { sourceName: "CNN Indonesia", angle: "Sudut 3" },
+                  ],
+                  sourceArticleIds: [a1.id, a2.id],
+                },
+                {
+                  title: "Story Dropped Unknown Only",
+                  summary: "Ringkasan story 4",
+                  keyPoints: ["Poin 4"],
+                  perspectiveComparison: [],
+                  sourceArticleIds: ["unknown-only"],
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      const { pollRes } = await triggerAndWaitForIngest(app, "secret-123");
+      expect(pollRes.status).toBe(200);
+      expect(pollRes.body.data.articleCount).toBe(3);
+      expect(pollRes.body.data.storyCount).toBe(2);
+      expect(errorCalls).toEqual([]);
+      expect(warnCalls.length).toBeGreaterThanOrEqual(4);
+
+      const digestRes = await request(app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      const titles = digestRes.body.data.items.map(
+        (item: { title: string }) => item.title,
+      );
+      expect(titles.sort()).toEqual([
+        "Story Salvaged Mixed Duplicate",
+        "Story Salvaged Unknown",
+      ]);
+
+      for (const item of digestRes.body.data.items as Array<{ id: string }>) {
+        const detail = await request(app).get(`/api/v1/stories/${item.id}`);
+        expect(detail.status).toBe(200);
+        expect(detail.body.data.sourceArticles).toHaveLength(1);
+      }
+
+      const unlinked = await prisma.sourceArticle.findMany({
+        where: { storyId: null },
+      });
+      expect(unlinked).toHaveLength(1);
+      expect(unlinked[0].title).toBe("Artikel Teknologi 3");
+    });
+
+    it("truncates keyPoints to 5 and filters perspectiveComparison to linked publishers (case-insensitively trimmed) with warn logs without discarding the Story", async () => {
+      const now = new Date("2026-12-03T00:00:00.000Z");
+      const freshPubDate = "2026-12-02T23:30:00.000Z";
+
+      const warnCalls: Array<{
+        message: string;
+        context?: Record<string, unknown>;
+      }> = [];
+      const recordingLogger: Logger = {
+        info: () => {},
+        warn: (message, context) => {
+          warnCalls.push({ message, context });
+        },
+        error: () => {},
+      };
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "detik-finance",
+          sourceName: "Detik",
+          topicSlug: "ekonomi",
+          url: "https://finance.detik.com/rss",
+        },
+        {
+          id: "cnn-teknologi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "teknologi",
+          url: "https://www.cnnindonesia.com/teknologi/rss",
+        },
+      ];
+
+      const app = createApp({
+        prisma,
+        logger: recordingLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            if (url.includes("cnnindonesia.com/ekonomi")) {
+              return [
+                {
+                  title: "Berita Ekonomi CNN",
+                  link: "https://www.cnnindonesia.com/ekonomi/kp-1",
+                  pubDate: freshPubDate,
+                },
+              ];
+            }
+            if (url.includes("finance.detik.com")) {
+              return [
+                {
+                  title: "Berita Ekonomi Detik",
+                  link: "https://finance.detik.com/berita/kp-2",
+                  pubDate: freshPubDate,
+                },
+              ];
+            }
+            return [
+              {
+                title: "Berita Teknologi CNN",
+                link: "https://www.cnnindonesia.com/teknologi/kp-3",
+                pubDate: freshPubDate,
+              },
+            ];
+          },
+        },
+        articleExtractor: {
+          async extract() {
+            return { text: "Konten lengkap berita. ".repeat(15) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            return JSON.stringify({ classifications: [] });
+          },
+          async synthesizeTopic(topicSlug, articles) {
+            if (topicSlug === "ekonomi") {
+              return JSON.stringify({
+                stories: [
+                  {
+                    title: "Story Ekonomi Sanitised",
+                    summary: "Ringkasan ekonomi.",
+                    keyPoints: [
+                      "Poin 1",
+                      "Poin 2",
+                      "Poin 3",
+                      "Poin 4",
+                      "Poin 5",
+                      "Poin 6",
+                      "Poin 7",
+                    ],
+                    perspectiveComparison: [
+                      { sourceName: "  cnn indonesia ", angle: "Sudut CNN" },
+                      { sourceName: "Detik", angle: "Sudut Detik" },
+                      { sourceName: "Kompas", angle: "Halusinasi Kompas" },
+                      { sourceName: "ANTARA", angle: "Halusinasi ANTARA" },
+                    ],
+                    sourceArticleIds: articles.map((a) => a.id),
+                  },
+                ],
+              });
+            }
+
+            return JSON.stringify({
+              stories: [
+                {
+                  title: "Story Teknologi Exact Five",
+                  summary: "Ringkasan teknologi.",
+                  keyPoints: ["T1", "T2", "T3", "T4", "T5"],
+                  perspectiveComparison: [
+                    { sourceName: "Detik", angle: "Unlinked publisher" },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      const { pollRes } = await triggerAndWaitForIngest(app, "secret-123");
+      expect(pollRes.status).toBe(200);
+      expect(pollRes.body.data.storyCount).toBe(2);
+
+      const digestRes = await request(app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      const items = digestRes.body.data.items as Array<{
+        id: string;
+        title: string;
+      }>;
+
+      const ekonomiItem = items.find(
+        (i) => i.title === "Story Ekonomi Sanitised",
+      );
+      const techItem = items.find(
+        (i) => i.title === "Story Teknologi Exact Five",
+      );
+      expect(ekonomiItem).toBeDefined();
+      expect(techItem).toBeDefined();
+
+      const ekonomiDetail = await request(app).get(
+        `/api/v1/stories/${ekonomiItem!.id}`,
+      );
+      expect(ekonomiDetail.status).toBe(200);
+      expect(ekonomiDetail.body.data.keyPoints).toEqual([
+        "Poin 1",
+        "Poin 2",
+        "Poin 3",
+        "Poin 4",
+        "Poin 5",
+      ]);
+      expect(ekonomiDetail.body.data.perspectiveComparison).toEqual([
+        { sourceName: "cnn indonesia", angle: "Sudut CNN" },
+        { sourceName: "Detik", angle: "Sudut Detik" },
+      ]);
+
+      const techDetail = await request(app).get(
+        `/api/v1/stories/${techItem!.id}`,
+      );
+      expect(techDetail.status).toBe(200);
+      expect(techDetail.body.data.keyPoints).toEqual([
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+      ]);
+      expect(techDetail.body.data.perspectiveComparison).toEqual([]);
+
+      const truncationWarns = warnCalls.filter((w) =>
+        w.message.toLowerCase().includes("keypoints"),
+      );
+      expect(truncationWarns).toHaveLength(1);
+      expect(
+        warnCalls.filter((w) =>
+          w.message.toLowerCase().includes("perspectivecomparison"),
+        ),
+      ).toHaveLength(2);
+    });
+
+    it("parses INGEST_MAX_GENERAL_ARTICLES with default 60 and rejects invalid values", () => {
+      expect(DEFAULT_MAX_GENERAL_ARTICLES).toBe(60);
+      expect(parseMaxGeneralArticles(undefined)).toBe(60);
+      expect(parseMaxGeneralArticles("   ")).toBe(60);
+      expect(parseMaxGeneralArticles("45")).toBe(45);
+      expect(() => parseMaxGeneralArticles("0")).toThrow(
+        /INGEST_MAX_GENERAL_ARTICLES/,
+      );
+      expect(() => parseMaxGeneralArticles("-5")).toThrow(
+        /INGEST_MAX_GENERAL_ARTICLES/,
+      );
+      expect(() => parseMaxGeneralArticles("abc")).toThrow(
+        /INGEST_MAX_GENERAL_ARTICLES/,
+      );
+      expect(() => parseMaxGeneralArticles("2.5")).toThrow(
+        /INGEST_MAX_GENERAL_ARTICLES/,
+      );
+    });
+
+    it("caps general ANTARA pre-classification at 60 independently of maxArticlesPerTopic (20) in chunks of 20 and routes classified articles to synthesis", async () => {
+      const now = new Date("2026-12-03T12:00:00.000Z");
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "antara-top-news",
+          sourceName: "ANTARA",
+          topicSlug: null,
+          url: "https://www.antaranews.com/rss/top-news.xml",
+        },
+      ];
+
+      const classifyChunkSizes: number[] = [];
+      const classifiedIds: string[] = [];
+      const synthesizeCalls: Array<{
+        topicSlug: CanonicalTopicSlug;
+        articleCount: number;
+      }> = [];
+      const targetTopics: CanonicalTopicSlug[] = [
+        "teknologi",
+        "internasional",
+        "olahraga",
+      ];
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        rssFetcher: {
+          async fetchFeed(): Promise<RawRssItem[]> {
+            return Array.from({ length: 65 }, (_, idx) => {
+              const num = idx + 1;
+              return {
+                title: `Berita Umum Antara ${num}`,
+                link: `https://www.antaranews.com/berita/cap60-${num}`,
+                pubDate: new Date(
+                  now.getTime() - (65 - num) * 60_000,
+                ).toISOString(),
+              };
+            });
+          },
+        },
+        articleExtractor: {
+          async extract() {
+            return { text: "Konten lengkap berita ANTARA. ".repeat(15) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics(articles) {
+            classifyChunkSizes.push(articles.length);
+            return JSON.stringify({
+              classifications: articles.map((a) => {
+                const topicSlug =
+                  targetTopics[classifiedIds.length % targetTopics.length];
+                classifiedIds.push(a.id);
+                return {
+                  articleId: a.id,
+                  topicSlug,
+                };
+              }),
+            });
+          },
+          async synthesizeTopic(topicSlug, articles) {
+            synthesizeCalls.push({ topicSlug, articleCount: articles.length });
+            return JSON.stringify({
+              stories: [
+                {
+                  title: `Story ${topicSlug}`,
+                  summary: `Ringkasan ${topicSlug}.`,
+                  keyPoints: [`Poin ${topicSlug}`],
+                  perspectiveComparison: [
+                    { sourceName: "ANTARA", angle: "Sudut ANTARA" },
+                  ],
+                  sourceArticleIds: articles.map((a) => a.id),
+                },
+              ],
+            });
+          },
+        },
+      });
+
+      const { pollRes } = await triggerAndWaitForIngest(app, "secret-123");
+      expect(pollRes.status).toBe(200);
+      expect(pollRes.body.data.articleCount).toBe(65);
+      expect(classifyChunkSizes).toEqual([20, 20, 20]);
+      expect(classifiedIds).toHaveLength(60);
+
+      expect(synthesizeCalls).toHaveLength(3);
+      expect(synthesizeCalls.map((c) => c.topicSlug).sort()).toEqual([
+        "internasional",
+        "olahraga",
+        "teknologi",
+      ]);
+      for (const call of synthesizeCalls) {
+        expect(call.articleCount).toBe(20);
+      }
+      expect(pollRes.body.data.storyCount).toBe(3);
     });
   });
 });

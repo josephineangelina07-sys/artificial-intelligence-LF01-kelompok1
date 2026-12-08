@@ -15,6 +15,9 @@ import {
 } from "../openrouter.js";
 import type { PublisherName } from "./feeds.js";
 
+export const CLASSIFY_TOPICS_MAX_TOKENS = 2_048;
+export const SYNTHESIZE_TOPIC_MAX_TOKENS = 8_192;
+
 const DEFAULT_CLASSIFY_EXCERPT_CHARS = 500;
 // openai SDK retries transient 429/5xx responses itself and honors `retry-after`.
 const SYNTHESIS_MAX_RETRIES = 4;
@@ -173,6 +176,7 @@ interface CompleteJsonRequest {
   payload: unknown;
   schemaName: string;
   schema: Record<string, unknown>;
+  maxTokens: number;
   signal?: AbortSignal;
   logContext: {
     operation: "classifyTopics" | "synthesizeTopic";
@@ -201,6 +205,7 @@ function createJsonCompleter(
           schema: request.schema,
         },
       },
+      max_tokens: request.maxTokens,
       reasoning: DEFAULT_OPENROUTER_REASONING,
       provider: { require_parameters: true, allow_fallbacks: true },
       temperature: 0.2,
@@ -256,6 +261,7 @@ export function createOpenRouterStorySynthesizer(
         payload,
         schemaName: "topic_classification",
         schema: CLASSIFICATION_RESPONSE_SCHEMA,
+        maxTokens: CLASSIFY_TOPICS_MAX_TOKENS,
         signal: options?.signal,
         logContext: {
           operation: "classifyTopics",
@@ -299,6 +305,7 @@ export function createOpenRouterStorySynthesizer(
         schema: hasCandidates
           ? TOPIC_SYNTHESIS_WITH_STORYLINES_RESPONSE_SCHEMA
           : TOPIC_SYNTHESIS_RESPONSE_SCHEMA,
+        maxTokens: SYNTHESIZE_TOPIC_MAX_TOKENS,
         signal: options?.signal,
         logContext: {
           operation: "synthesizeTopic",

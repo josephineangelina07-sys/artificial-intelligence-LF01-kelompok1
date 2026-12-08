@@ -35,6 +35,7 @@ export interface IngestConfig {
   extractionConcurrency?: number;
   llmTimeoutMs?: number;
   maxArticlesPerTopic?: number;
+  maxGeneralArticles?: number;
   maxArticlePromptChars?: number;
   synthesisConcurrency?: number;
   storylineLookbackDays?: number;

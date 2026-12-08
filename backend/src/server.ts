@@ -23,7 +23,10 @@ import {
 } from "./lib/ingest/openrouter.js";
 import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
-import { parseMaxArticlesPerTopic } from "./lib/ingest/synthesizer.js";
+import {
+  parseMaxArticlesPerTopic,
+  parseMaxGeneralArticles,
+} from "./lib/ingest/synthesizer.js";
 import { createLogger } from "./lib/logger.js";
 import { createGracefulShutdown } from "./lib/shutdown.js";
 import {
@@ -109,7 +112,19 @@ try {
   });
   process.exit(1);
 }
-const ingestConfig = { maxArticlesPerTopic };
+
+let maxGeneralArticles: number;
+try {
+  maxGeneralArticles = parseMaxGeneralArticles(
+    process.env["INGEST_MAX_GENERAL_ARTICLES"],
+  );
+} catch (err: unknown) {
+  logger.error("Invalid INGEST_MAX_GENERAL_ARTICLES environment variable", {
+    error: err instanceof Error ? err.message : String(err),
+  });
+  process.exit(1);
+}
+const ingestConfig = { maxArticlesPerTopic, maxGeneralArticles };
 
 const openRouterConfig = readOptionalOpenRouterConfigFromEnv();
 let storySynthesizer: StorySynthesizer | undefined;

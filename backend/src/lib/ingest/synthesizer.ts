@@ -24,8 +24,10 @@ import { getPreviousWibDateStrings } from "../wib.js";
 // openai SDK's retry-after waits on transient 429/5xx responses.
 export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 20;
+export const DEFAULT_MAX_GENERAL_ARTICLES = 60;
 export const DEFAULT_SYNTHESIS_CHUNK_SIZE = 20;
 export const DEFAULT_MAX_ARTICLE_PROMPT_CHARS = 1_500;
+export const MAX_STORY_KEY_POINTS = 5;
 export const DEFAULT_SYNTHESIS_CONCURRENCY = 3;
 export const DEFAULT_STORYLINE_LOOKBACK_DAYS = 2;
 export const DEFAULT_MAX_STORYLINE_CANDIDATES = 10;
@@ -81,19 +83,37 @@ const INDONESIAN_STOPWORDS = new Set([
   "minta",
 ]);
 
-export function parseMaxArticlesPerTopic(raw: string | undefined): number {
+function parsePositiveIntEnv(
+  raw: string | undefined,
+  defaultValue: number,
+  envName: string,
+): number {
   if (raw === undefined || raw.trim() === "") {
-    return DEFAULT_MAX_ARTICLES_PER_TOPIC;
+    return defaultValue;
   }
 
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new Error(
-      `Invalid INGEST_MAX_ARTICLES_PER_TOPIC environment variable: ${raw}`,
-    );
+    throw new Error(`Invalid ${envName} environment variable: ${raw}`);
   }
 
   return parsed;
+}
+
+export function parseMaxArticlesPerTopic(raw: string | undefined): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_MAX_ARTICLES_PER_TOPIC,
+    "INGEST_MAX_ARTICLES_PER_TOPIC",
+  );
+}
+
+export function parseMaxGeneralArticles(raw: string | undefined): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_MAX_GENERAL_ARTICLES,
+    "INGEST_MAX_GENERAL_ARTICLES",
+  );
 }
 
 export const topicClassificationResponseSchema = z.object({
@@ -325,7 +345,7 @@ async function classifyGeneralArticles(
   deps: Pick<SynthesizeDigestStoriesDeps, "storySynthesizer" | "logger">,
   options: {
     llmTimeoutMs: number;
-    maxArticlesPerTopic: number;
+    maxGeneralArticles: number;
     maxArticlePromptChars: number;
   },
 ): Promise<Map<string, CanonicalTopicSlug>> {
@@ -334,7 +354,7 @@ async function classifyGeneralArticles(
     return classifiedMap;
   }
 
-  const cap = Math.max(1, options.maxArticlesPerTopic);
+  const cap = Math.max(1, options.maxGeneralArticles);
   const sortedGeneral = [...generalArticles].sort(
     (a, b) =>
       b.publishedAt.getTime() - a.publishedAt.getTime() ||
@@ -392,9 +412,166 @@ async function classifyGeneralArticles(
   return classifiedMap;
 }
 
+function resolveStorylineLink(
+  continuesStoryId: string | null,
+  whatsNewInput: string | null,
+  allowedCandidateIds: ReadonlySet<string>,
+  claimedCandidateIds: Set<string>,
+  logger: Logger,
+  topicSlug: CanonicalTopicSlug,
+): { previousStoryId: string | null; whatsNew: string | null } {
+  const rawContinuesId =
+    continuesStoryId && continuesStoryId.length > 0 ? continuesStoryId : null;
+  const rawWhatsNew =
+    whatsNewInput && whatsNewInput.length > 0 ? whatsNewInput : null;
+
+  if (rawContinuesId === null) {
+    if (rawWhatsNew !== null) {
+      logger.warn("Dropping whatsNew without a storyline link", {
+        topicSlug,
+      });
+    }
+    return { previousStoryId: null, whatsNew: null };
+  }
+
+  if (!allowedCandidateIds.has(rawContinuesId)) {
+    logger.warn("Dropping invalid storyline link: candidate not in batch", {
+      topicSlug,
+      continuesStoryId: rawContinuesId,
+    });
+    return { previousStoryId: null, whatsNew: null };
+  }
+
+  if (claimedCandidateIds.has(rawContinuesId)) {
+    logger.warn("Dropping duplicate storyline link claimed in same batch", {
+      topicSlug,
+      continuesStoryId: rawContinuesId,
+    });
+    return { previousStoryId: null, whatsNew: null };
+  }
+
+  claimedCandidateIds.add(rawContinuesId);
+  if (rawWhatsNew === null) {
+    logger.warn("Storyline link has empty whatsNew", {
+      topicSlug,
+      continuesStoryId: rawContinuesId,
+    });
+  }
+  return { previousStoryId: rawContinuesId, whatsNew: rawWhatsNew };
+}
+
+function sanitizeSynthesizedStory(
+  story: z.infer<typeof synthesizedStorySchema>,
+  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
+  allowedCandidateIds: ReadonlySet<string>,
+  claimedIds: Set<string>,
+  claimedCandidateIds: Set<string>,
+  logger: Logger,
+  topicSlug: CanonicalTopicSlug,
+): ValidatedStoryOutput | null {
+  const dedupedIds = Array.from(new Set(story.sourceArticleIds));
+  const validSourceArticleIds: string[] = [];
+  const unknownIds: string[] = [];
+  const duplicateIds: string[] = [];
+
+  for (const articleId of dedupedIds) {
+    if (!chunkArticlesById.has(articleId)) {
+      unknownIds.push(articleId);
+    } else if (claimedIds.has(articleId)) {
+      duplicateIds.push(articleId);
+    } else {
+      validSourceArticleIds.push(articleId);
+    }
+  }
+
+  if (unknownIds.length > 0) {
+    logger.warn("Stripping unknown sourceArticleIds from synthesized Story", {
+      topicSlug,
+      unknownIds,
+    });
+  }
+  if (duplicateIds.length > 0) {
+    logger.warn(
+      "Stripping already-claimed sourceArticleIds from synthesized Story",
+      {
+        topicSlug,
+        duplicateIds,
+      },
+    );
+  }
+
+  if (validSourceArticleIds.length === 0) {
+    logger.warn("Dropping synthesized Story with no valid sourceArticleIds", {
+      topicSlug,
+    });
+    return null;
+  }
+
+  for (const articleId of validSourceArticleIds) {
+    claimedIds.add(articleId);
+  }
+
+  let keyPoints = story.keyPoints;
+  if (keyPoints.length > MAX_STORY_KEY_POINTS) {
+    logger.warn("Truncating excess keyPoints on synthesized Story", {
+      topicSlug,
+      originalCount: keyPoints.length,
+      maxKeyPoints: MAX_STORY_KEY_POINTS,
+    });
+    keyPoints = keyPoints.slice(0, MAX_STORY_KEY_POINTS);
+  }
+
+  const allowedPublishers = new Set<string>();
+  for (const articleId of validSourceArticleIds) {
+    const sourceName = chunkArticlesById.get(articleId)?.sourceName;
+    if (sourceName) {
+      allowedPublishers.add(sourceName.trim().toLowerCase());
+    }
+  }
+
+  const perspectiveComparison: Array<{ sourceName: string; angle: string }> =
+    [];
+  const droppedPublishers: string[] = [];
+  for (const entry of story.perspectiveComparison) {
+    if (allowedPublishers.has(entry.sourceName.trim().toLowerCase())) {
+      perspectiveComparison.push(entry);
+    } else {
+      droppedPublishers.push(entry.sourceName);
+    }
+  }
+  if (droppedPublishers.length > 0) {
+    logger.warn(
+      "Dropping perspectiveComparison entries for unlinked publishers",
+      {
+        topicSlug,
+        droppedPublishers,
+      },
+    );
+  }
+
+  const { previousStoryId, whatsNew } = resolveStorylineLink(
+    story.continuesStoryId,
+    story.whatsNew,
+    allowedCandidateIds,
+    claimedCandidateIds,
+    logger,
+    topicSlug,
+  );
+
+  return {
+    title: story.title,
+    summary: story.summary,
+    keyPoints,
+    perspectiveComparison,
+    uniqueSourceArticleIds: validSourceArticleIds,
+    previousStoryId,
+    whatsNew,
+  };
+}
+
 function validateSynthesisStories(
   raw: string,
-  allowedIds: ReadonlySet<string>,
+  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
   allowedCandidateIds: ReadonlySet<string>,
   logger: Logger,
   topicSlug: CanonicalTopicSlug,
@@ -424,73 +601,18 @@ function validateSynthesisStories(
   const validatedStories: ValidatedStoryOutput[] = [];
 
   for (const story of zodResult.data.stories) {
-    const uniqueSourceArticleIds = Array.from(new Set(story.sourceArticleIds));
-    for (const articleId of uniqueSourceArticleIds) {
-      if (!allowedIds.has(articleId)) {
-        return {
-          ok: false,
-          reason: `Hallucinated or out-of-batch sourceArticleId: ${articleId}`,
-        };
-      }
-      if (claimedIds.has(articleId)) {
-        return {
-          ok: false,
-          reason: `Duplicate sourceArticleId across stories: ${articleId}`,
-        };
-      }
+    const sanitized = sanitizeSynthesizedStory(
+      story,
+      chunkArticlesById,
+      allowedCandidateIds,
+      claimedIds,
+      claimedCandidateIds,
+      logger,
+      topicSlug,
+    );
+    if (sanitized !== null) {
+      validatedStories.push(sanitized);
     }
-
-    for (const articleId of uniqueSourceArticleIds) {
-      claimedIds.add(articleId);
-    }
-
-    const rawContinuesId =
-      story.continuesStoryId && story.continuesStoryId.length > 0
-        ? story.continuesStoryId
-        : null;
-    const rawWhatsNew =
-      story.whatsNew && story.whatsNew.length > 0 ? story.whatsNew : null;
-
-    let previousStoryId: string | null = null;
-    let whatsNew: string | null = null;
-
-    if (rawContinuesId !== null) {
-      if (!allowedCandidateIds.has(rawContinuesId)) {
-        logger.warn("Dropping invalid storyline link: candidate not in batch", {
-          topicSlug,
-          continuesStoryId: rawContinuesId,
-        });
-      } else if (claimedCandidateIds.has(rawContinuesId)) {
-        logger.warn("Dropping duplicate storyline link claimed in same batch", {
-          topicSlug,
-          continuesStoryId: rawContinuesId,
-        });
-      } else {
-        claimedCandidateIds.add(rawContinuesId);
-        previousStoryId = rawContinuesId;
-        whatsNew = rawWhatsNew;
-        if (whatsNew === null) {
-          logger.warn("Storyline link has empty whatsNew", {
-            topicSlug,
-            continuesStoryId: rawContinuesId,
-          });
-        }
-      }
-    } else if (rawWhatsNew !== null) {
-      logger.warn("Dropping whatsNew without a storyline link", {
-        topicSlug,
-      });
-    }
-
-    validatedStories.push({
-      title: story.title,
-      summary: story.summary,
-      keyPoints: story.keyPoints,
-      perspectiveComparison: story.perspectiveComparison,
-      uniqueSourceArticleIds,
-      previousStoryId,
-      whatsNew,
-    });
   }
 
   return { ok: true, stories: validatedStories };
@@ -602,6 +724,32 @@ async function createStoryWithRaceFallback(
   return { id: created.id, usedCandidateId: null };
 }
 
+function countDistinctPublishersForArticleIds(
+  articleIds: readonly string[],
+  sourceNameByArticleId: ReadonlyMap<string, string>,
+): number {
+  const publishers = new Set<string>();
+  for (const articleId of articleIds) {
+    const sourceName = sourceNameByArticleId.get(articleId);
+    if (sourceName !== undefined) {
+      publishers.add(sourceName);
+    }
+  }
+  return publishers.size;
+}
+
+async function countDistinctLinkedPublishers(
+  tx: PrismaTx,
+  storyId: string,
+): Promise<number> {
+  const publishers = await tx.sourceArticle.findMany({
+    where: { storyId },
+    select: { sourceName: true },
+    distinct: ["sourceName"],
+  });
+  return publishers.length;
+}
+
 async function processTopicChunk(
   topicSlug: CanonicalTopicSlug,
   topicId: string,
@@ -619,7 +767,7 @@ async function processTopicChunk(
   const inputs = chunk.map((a) =>
     toSynthesisInput(a, options.maxArticlePromptChars),
   );
-  const allowedIds = new Set(chunk.map((a) => a.id));
+  const chunkArticlesById = new Map(chunk.map((a) => [a.id, a]));
   const allowedCandidateIds = new Set(candidates.map((c) => c.id));
 
   let validation: ReturnType<typeof validateSynthesisStories>;
@@ -635,7 +783,7 @@ async function processTopicChunk(
     );
     validation = validateSynthesisStories(
       raw,
-      allowedIds,
+      chunkArticlesById,
       allowedCandidateIds,
       deps.logger,
       topicSlug,
@@ -660,8 +808,15 @@ async function processTopicChunk(
   return deps.prisma.$transaction(async (tx) => {
     let createdCount = 0;
     const linkedCandidateIds: string[] = [];
+    const sourceNameByArticleId = new Map(
+      chunk.map((article) => [article.id, article.sourceName]),
+    );
 
     for (const storyInput of validation.stories) {
+      const initialSourceCount = countDistinctPublishersForArticleIds(
+        storyInput.uniqueSourceArticleIds,
+        sourceNameByArticleId,
+      );
       const { id: createdStoryId, usedCandidateId } =
         await createStoryWithRaceFallback(
           tx,
@@ -675,7 +830,7 @@ async function processTopicChunk(
             summary: storyInput.summary,
             keyPoints: storyInput.keyPoints,
             perspectiveComparison: storyInput.perspectiveComparison,
-            sourceCount: storyInput.uniqueSourceArticleIds.length,
+            sourceCount: initialSourceCount,
             createdAt: deps.runNow,
             updatedAt: deps.runNow,
           },
@@ -696,10 +851,16 @@ async function processTopicChunk(
       }
 
       if (linked.count !== storyInput.uniqueSourceArticleIds.length) {
-        await tx.story.update({
-          where: { id: createdStoryId },
-          data: { sourceCount: linked.count },
-        });
+        const actualSourceCount = await countDistinctLinkedPublishers(
+          tx,
+          createdStoryId,
+        );
+        if (actualSourceCount !== initialSourceCount) {
+          await tx.story.update({
+            where: { id: createdStoryId },
+            data: { sourceCount: actualSourceCount },
+          });
+        }
       }
 
       if (usedCandidateId !== null) {
@@ -798,6 +959,8 @@ export async function synthesizeDigestStories(
   const llmTimeoutMs = deps.config?.llmTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
   const maxArticlesPerTopic =
     deps.config?.maxArticlesPerTopic ?? DEFAULT_MAX_ARTICLES_PER_TOPIC;
+  const maxGeneralArticles =
+    deps.config?.maxGeneralArticles ?? DEFAULT_MAX_GENERAL_ARTICLES;
   const maxArticlePromptChars =
     deps.config?.maxArticlePromptChars ?? DEFAULT_MAX_ARTICLE_PROMPT_CHARS;
   const synthesisConcurrency =
@@ -819,7 +982,7 @@ export async function synthesizeDigestStories(
     },
     {
       llmTimeoutMs,
-      maxArticlesPerTopic,
+      maxGeneralArticles,
       maxArticlePromptChars,
     },
   );

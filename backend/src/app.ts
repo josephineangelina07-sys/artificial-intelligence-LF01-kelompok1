@@ -26,7 +26,10 @@ import {
   createDefaultStorySynthesizer,
   type StorySynthesizer,
 } from "./lib/ingest/openrouter.js";
-import { parseMaxArticlesPerTopic } from "./lib/ingest/synthesizer.js";
+import {
+  parseMaxArticlesPerTopic,
+  parseMaxGeneralArticles,
+} from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
@@ -76,6 +79,9 @@ export function createApp(deps: AppDeps): Express {
     maxArticlesPerTopic:
       deps.ingestConfig?.maxArticlesPerTopic ??
       parseMaxArticlesPerTopic(process.env["INGEST_MAX_ARTICLES_PER_TOPIC"]),
+    maxGeneralArticles:
+      deps.ingestConfig?.maxGeneralArticles ??
+      parseMaxGeneralArticles(process.env["INGEST_MAX_GENERAL_ARTICLES"]),
   };
   const now = deps.now ?? (() => new Date());
   const { requireAuth, optionalAuth } = createAuthMiddleware({

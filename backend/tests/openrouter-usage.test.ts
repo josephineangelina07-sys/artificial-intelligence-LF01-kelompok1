@@ -178,11 +178,13 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
 
     const classifyCall = createCompletionMock.mock.calls[0][0];
     const synthesizeCall = createCompletionMock.mock.calls[1][0];
+    expect(classifyCall.max_tokens).toBe(2_048);
     expect(classifyCall.provider).toEqual({
       require_parameters: true,
       allow_fallbacks: true,
     });
     expect(classifyCall.reasoning).toEqual({ effort: "low", exclude: true });
+    expect(synthesizeCall.max_tokens).toBe(8_192);
     expect(synthesizeCall.provider).toEqual({
       require_parameters: true,
       allow_fallbacks: true,
@@ -403,6 +405,7 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
     });
 
     const thirdCall = createCompletionMock.mock.calls[2][0];
+    expect(thirdCall.max_tokens).toBe(8_192);
     const thirdPayload = JSON.parse(thirdCall.messages[1].content);
     expect(thirdPayload.recentStories).toEqual(candidates);
     expect(thirdCall.messages[0].content).toContain("continuesStoryId");
