@@ -14,6 +14,7 @@ import type { RawRssItem } from "../src/lib/ingest/adapters.js";
 import type { FeedConfig } from "../src/lib/ingest/feeds.js";
 import type { StorySynthesizer } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
+import { pollIngestRun, triggerAndWaitForIngest } from "./helpers/ingest.js";
 
 dotenv.config({ path: ".env.test" });
 
@@ -68,6 +69,7 @@ function parseSseData(rawText: string, eventName: string): unknown {
 }
 
 async function resetDatabase(prisma: PrismaClient): Promise<void> {
+  await prisma.ingestRun.deleteMany();
   await prisma.chatMessage.deleteMany();
   await prisma.chatThread.deleteMany();
   await prisma.sourceArticle.deleteMany();
@@ -211,11 +213,12 @@ describe("Ticket 08 hardening HTTP seam", () => {
 
       const app = createIngestApp(slowSynthesizer);
 
-      const firstRun = request(app)
+      const firstTrigger = await request(app)
         .post("/api/v1/internal/ingest")
         .set("X-Ingest-Secret", "secret-123")
-        .send({})
-        .then((res) => res);
+        .send({});
+      expect(firstTrigger.status).toBe(202);
+      const firstRunId = firstTrigger.body.data.runId as string;
 
       await synthesisStarted;
 
@@ -231,16 +234,18 @@ describe("Ticket 08 hardening HTTP seam", () => {
       });
 
       releaseSynthesis();
-      const first = await firstRun;
+      const first = await pollIngestRun(app, firstRunId, "secret-123");
       expect(first.status).toBe(200);
+      expect(first.body.data.status).toBe("COMPLETED");
       expect(first.body.data.storyCount).toBe(1);
       expect(synthesizeCalls).toBe(1);
 
-      const later = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123")
-        .send({});
+      const { pollRes: later } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(later.status).toBe(200);
+      expect(later.body.data.status).toBe("COMPLETED");
       expect(await prisma.story.count()).toBe(1);
     });
 

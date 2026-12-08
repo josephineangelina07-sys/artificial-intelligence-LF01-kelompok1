@@ -40,6 +40,7 @@ export interface IngestConfig {
   storylineLookbackDays?: number;
   maxStorylineCandidates?: number;
   maxCandidateSummaryChars?: number;
+  maxRunDurationMs?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 

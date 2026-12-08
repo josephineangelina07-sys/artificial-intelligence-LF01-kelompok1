@@ -12,6 +12,7 @@ import {
 import type { FeedConfig } from "../src/lib/ingest/feeds.js";
 import type { StorySynthesizer } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
+import { triggerAndWaitForIngest } from "./helpers/ingest.js";
 
 dotenv.config({ path: ".env.test" });
 
@@ -42,6 +43,7 @@ const silentLogger: Logger = {
 };
 
 async function resetDatabase(prisma: PrismaClient): Promise<void> {
+  await prisma.ingestRun.deleteMany();
   await prisma.sourceArticle.deleteMany();
   await prisma.story.deleteMany();
   await prisma.digest.deleteMany();
@@ -137,13 +139,14 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       expect(unsetRes.status).toBe(403);
       expect(unsetRes.body.error.code).toBe("FORBIDDEN");
 
-      const validRes = await request(appWithSecret)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "super-secret-ingest-key");
+      const { pollRes: validRes } = await triggerAndWaitForIngest(
+        appWithSecret,
+        "super-secret-ingest-key",
+      );
       expect(validRes.status).toBe(200);
       expect(validRes.body.success).toBe(true);
       expect(validRes.body.error).toBeNull();
-      expect(validRes.body.data).toEqual({
+      expect(validRes.body.data).toMatchObject({
         succeededSources: [],
         failedSources: [],
         articleCount: 0,
@@ -179,9 +182,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(requestedUrls).toHaveLength(24);
@@ -338,13 +339,11 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.data).toEqual({
+      expect(res.body.data).toMatchObject({
         succeededSources: ["ANTARA", "CNN Indonesia"],
         failedSources: [
           {
@@ -411,9 +410,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(fetchCount).toBe(0);
@@ -489,9 +486,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(res.body.data.succeededSources).toEqual(["Detik"]);
@@ -537,9 +532,10 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const outageRes = await request(totalOutageApp)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: outageRes } = await triggerAndWaitForIngest(
+        totalOutageApp,
+        "secret-123",
+      );
 
       expect(outageRes.status).toBe(200);
       expect(outageRes.body.data.articleCount).toBe(0);
@@ -606,9 +602,10 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const firstRes = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: firstRes } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
 
       expect(firstRes.status).toBe(200);
       expect(firstRes.body.data.articleCount).toBe(1);
@@ -622,9 +619,10 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       );
 
       // Re-run with same URL -> skipped before extraction
-      const secondRes = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: secondRes } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
 
       expect(secondRes.status).toBe(200);
       expect(secondRes.body.data.articleCount).toBe(0);
@@ -700,9 +698,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         articleExtractor: readabilityExtractor,
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(res.body.data.articleCount).toBe(3);

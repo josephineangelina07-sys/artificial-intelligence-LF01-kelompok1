@@ -98,7 +98,7 @@ export function startInProcessIngestScheduler(
     } catch (err: unknown) {
       if (err instanceof IngestAlreadyRunningError) {
         options.logger.warn(
-          "Skipping scheduled ingest run because another ingest holds the lock",
+          "Skipping scheduled ingest run because another ingest holds the IngestRun lease",
         );
         return;
       }

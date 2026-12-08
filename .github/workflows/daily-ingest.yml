@@ -17,12 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Trigger POST /api/v1/internal/ingest
+      - name: Trigger POST /api/v1/internal/ingest and poll until completion
         env:
           INGEST_API_URL: ${{ secrets.INGEST_API_URL }}
           INGEST_SECRET: ${{ secrets.INGEST_SECRET }}
           FORCE_REBUILD: ${{ inputs.force || false }}
         run: |
+          set -euo pipefail
+
           if [ -z "${INGEST_API_URL}" ] || [ -z "${INGEST_SECRET}" ]; then
             echo "Missing required secrets: INGEST_API_URL or INGEST_SECRET" >&2
             exit 1
@@ -34,8 +36,83 @@ jobs:
             FORCE_FLAG="false"
           fi
 
-          curl --fail-with-body --silent --show-error --max-time 540 \
-            -X POST "${INGEST_API_URL%/}/api/v1/internal/ingest" \
-            -H "Content-Type: application/json" \
-            -H "X-Ingest-Secret: ${INGEST_SECRET}" \
-            -d "{\"force\": ${FORCE_FLAG}}"
+          base_url="${INGEST_API_URL%/}"
+          trigger_body="$(mktemp)"
+          poll_body="$(mktemp)"
+          trap 'rm -f "${trigger_body}" "${poll_body}"' EXIT
+
+          trigger_status="$(
+            curl --silent --show-error --max-time 30 \
+              -o "${trigger_body}" \
+              -w "%{http_code}" \
+              -X POST "${base_url}/api/v1/internal/ingest" \
+              -H "Content-Type: application/json" \
+              -H "X-Ingest-Secret: ${INGEST_SECRET}" \
+              -d "{\"force\": ${FORCE_FLAG}}"
+          )"
+
+          if [ "${trigger_status}" != "202" ]; then
+            echo "Expected 202 Accepted from POST /api/v1/internal/ingest, got HTTP ${trigger_status}" >&2
+            cat "${trigger_body}" >&2
+            exit 1
+          fi
+
+          run_id="$(jq -r '.data.runId // empty' "${trigger_body}")"
+          if [ -z "${run_id}" ]; then
+            echo "Missing data.runId in 202 response" >&2
+            cat "${trigger_body}" >&2
+            exit 1
+          fi
+
+          echo "Started IngestRun ${run_id}; polling for up to 9 minutes..."
+          deadline=$((SECONDS + 540))
+
+          while [ "${SECONDS}" -lt "${deadline}" ]; do
+            poll_status="$(
+              curl --silent --show-error --max-time 30 \
+                -o "${poll_body}" \
+                -w "%{http_code}" \
+                -H "X-Ingest-Secret: ${INGEST_SECRET}" \
+                "${base_url}/api/v1/internal/ingest/${run_id}"
+            )"
+
+            if [ "${poll_status}" != "200" ]; then
+              echo "Polling GET /api/v1/internal/ingest/${run_id} failed with HTTP ${poll_status}" >&2
+              cat "${poll_body}" >&2
+              exit 1
+            fi
+
+            run_status="$(jq -r '.data.status // empty' "${poll_body}")"
+            case "${run_status}" in
+              COMPLETED)
+                echo "IngestRun ${run_id} completed:"
+                cat "${poll_body}"
+                exit 0
+                ;;
+              FAILED)
+                echo "IngestRun ${run_id} failed:" >&2
+                cat "${poll_body}" >&2
+                exit 1
+                ;;
+              RUNNING)
+                echo "IngestRun ${run_id} still RUNNING (${SECONDS}s elapsed)..."
+                remaining=$((deadline - SECONDS))
+                if [ "${remaining}" -le 0 ]; then
+                  break
+                fi
+                if [ "${remaining}" -lt 10 ]; then
+                  sleep "${remaining}"
+                else
+                  sleep 10
+                fi
+                ;;
+              *)
+                echo "Unexpected IngestRun status '${run_status}':" >&2
+                cat "${poll_body}" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "Timed out after 9 minutes waiting for IngestRun ${run_id} to complete" >&2
+          exit 1

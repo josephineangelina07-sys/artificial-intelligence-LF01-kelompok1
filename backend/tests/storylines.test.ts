@@ -19,6 +19,7 @@ import type {
   SynthesizeTopicOptions,
 } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
+import { triggerAndWaitForIngest } from "./helpers/ingest.js";
 
 dotenv.config({ path: ".env.test" });
 
@@ -70,6 +71,7 @@ function createFakeAuthVerifier(
 }
 
 async function resetDatabase(prisma: PrismaClient): Promise<void> {
+  await prisma.ingestRun.deleteMany();
   await prisma.bookmark.deleteMany();
   await prisma.readingHistory.deleteMany();
   await prisma.chatMessage.deleteMany();
@@ -213,9 +215,10 @@ describe("Storylines Across Digests HTTP seam", () => {
         },
       });
 
-      const day1Res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: day1Res } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(day1Res.status).toBe(200);
       expect(day1Res.body.data.storyCount).toBe(1);
       expect(synthesizeCalls[0]?.candidates ?? []).toEqual([]);
@@ -228,9 +231,10 @@ describe("Storylines Across Digests HTTP seam", () => {
 
       // Day 2: 2026-12-03 12:00 WIB
       currentNow = new Date("2026-12-03T05:00:00.000Z");
-      const day2Res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: day2Res } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(day2Res.status).toBe(200);
       expect(day2Res.body.data.storyCount).toBe(1);
 
@@ -384,9 +388,7 @@ describe("Storylines Across Digests HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
       expect(res.status).toBe(200);
       expect(receivedCandidates).toHaveLength(2);
       expect(receivedCandidates.map((c) => c.title)).toEqual([
@@ -469,9 +471,7 @@ describe("Storylines Across Digests HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
       expect(res.status).toBe(200);
       expect(res.body.data.storyCount).toBe(2);
       expect(batchCandidateIds).toEqual([[prev1.id, prev2.id], [prev2.id]]);
@@ -577,9 +577,7 @@ describe("Storylines Across Digests HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
       expect(res.status).toBe(200);
       expect(res.body.data.storyCount).toBe(4);
 
@@ -676,9 +674,7 @@ describe("Storylines Across Digests HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
       expect(res.status).toBe(200);
       expect(res.body.data.storyCount).toBe(1);
 
@@ -765,9 +761,7 @@ describe("Storylines Across Digests HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
       expect(res.status).toBe(200);
       expect(receivedTitles).toEqual(["2 Dates Ago (Dec 1)"]);
     });

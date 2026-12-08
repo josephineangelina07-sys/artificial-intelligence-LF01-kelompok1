@@ -26,6 +26,7 @@ import {
 } from "../src/lib/ingest/synthesizer.js";
 import type { PersistedIngestArticle } from "../src/lib/ingest/collector.js";
 import type { Logger } from "../src/lib/logger.js";
+import { triggerAndWaitForIngest } from "./helpers/ingest.js";
 
 dotenv.config({ path: ".env.test" });
 
@@ -43,6 +44,7 @@ const silentLogger: Logger = {
 };
 
 async function resetDatabase(prisma: PrismaClient): Promise<void> {
+  await prisma.ingestRun.deleteMany();
   await prisma.sourceArticle.deleteMany();
   await prisma.story.deleteMany();
   await prisma.digest.deleteMany();
@@ -227,12 +229,13 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         storySynthesizer: fakeSynthesizer,
       });
 
-      const ingestRes = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: ingestRes } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
 
       expect(ingestRes.status).toBe(200);
-      expect(ingestRes.body.data).toEqual({
+      expect(ingestRes.body.data).toMatchObject({
         succeededSources: ["ANTARA", "CNN Indonesia", "Detik"],
         failedSources: [],
         articleCount: 4,
@@ -447,9 +450,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         await seedCanonicalTopics(prisma);
         techMode = mode;
 
-        const res = await request(app)
-          .post("/api/v1/internal/ingest")
-          .set("X-Ingest-Secret", "secret-123");
+        const { pollRes: res } = await triggerAndWaitForIngest(
+          app,
+          "secret-123",
+        );
 
         expect(res.status).toBe(200);
         expect(res.body.data.articleCount).toBe(4);
@@ -572,9 +576,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
       });
 
       // Run 1 at 07:00 WIB
-      const res1 = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res1 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(res1.status).toBe(200);
       expect(res1.body.data.articleCount).toBe(2);
       expect(res1.body.data.storyCount).toBe(1);
@@ -590,9 +595,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
       // Run 2 at 12:00 WIB with 2 existing + 2 new articles
       phase = 2;
       currentNow = new Date("2026-12-03T05:00:00.000Z"); // 12:00 WIB
-      const res2 = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res2 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(res2.status).toBe(200);
       expect(res2.body.data.articleCount).toBe(2);
       expect(res2.body.data.storyCount).toBe(1);
@@ -625,9 +631,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
       // Run 3 at 18:00 WIB with 0 new articles
       phase = 3;
       currentNow = new Date("2026-12-03T11:00:00.000Z"); // 18:00 WIB
-      const res3 = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res3 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(res3.status).toBe(200);
       expect(res3.body.data.articleCount).toBe(0);
       expect(res3.body.data.storyCount).toBe(0);
@@ -728,9 +735,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
       });
 
       // Run 1: initial creation
-      const run1 = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: run1 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(run1.status).toBe(200);
       expect(run1.body.data.storyCount).toBe(1);
       expect(extractCount).toBe(1);
@@ -752,10 +760,11 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
 
       // Force rebuild at 12:00 WIB
       currentNow = new Date("2026-12-03T05:00:00.000Z");
-      const forceRes = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123")
-        .send({ force: true });
+      const { pollRes: forceRes } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+        { force: true },
+      );
 
       expect(forceRes.status).toBe(200);
       expect(forceRes.body.data.articleCount).toBe(1);
@@ -785,10 +794,11 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
       // Force rebuild during total RSS outage preserves existing Digest & Stories
       outageMode = true;
       currentNow = new Date("2026-12-03T11:00:00.000Z");
-      const outageForceRes = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123")
-        .send({ force: true });
+      const { pollRes: outageForceRes } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+        { force: true },
+      );
 
       expect(outageForceRes.status).toBe(200);
       expect(outageForceRes.body.data.articleCount).toBe(0);
@@ -1097,9 +1107,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         },
       });
 
-      const res1 = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res1 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(res1.status).toBe(200);
       expect(res1.body.data.articleCount).toBe(13);
 
@@ -1142,9 +1153,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
 
       // Second incremental run with same URLs deduplicates overflow rows & makes 0 LLM calls
       const callsBeforeRun2 = synthesizeCalls.length;
-      const res2 = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res2 } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(res2.status).toBe(200);
       expect(res2.body.data.articleCount).toBe(0);
       expect(res2.body.data.storyCount).toBe(0);

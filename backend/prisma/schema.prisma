@@ -166,3 +166,32 @@ model ReadingHistory {
   @@index([userId, lastReadAt(sort: Desc)])
   @@index([storyId])
 }
+
+enum IngestRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+// Tracks a single daily news ingestion execution. A PostgreSQL partial unique
+// index (`IngestRun_single_running_idx` on `("status") WHERE "status" = 'RUNNING'`)
+// enforces at most one RUNNING row cluster-wide (ADR-0008).
+model IngestRun {
+  id               String          @id @default(uuid())
+  digestDate       String
+  force            Boolean         @default(false)
+  status           IngestRunStatus @default(RUNNING)
+  startedAt        DateTime        @default(now())
+  leaseExpiresAt   DateTime
+  finishedAt       DateTime?
+  succeededSources Json?
+  failedSources    Json?
+  articleCount     Int?
+  storyCount       Int?
+  durationMs       Int?
+  errorMessage     String?         @db.Text
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([status, leaseExpiresAt])
+}
