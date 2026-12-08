@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import dotenv from "dotenv";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -1426,6 +1428,169 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
       expect(storyDetailRes.status).toBe(200);
       expect(storyDetailRes.body.data.sourceCount).toBe(1);
       expect(storyDetailRes.body.data.sourceArticles).toHaveLength(2);
+    });
+
+    it("backfill migration corrects legacy Story rows with stale article-based sourceCount and unlinked Stories to distinct publisher counts", async () => {
+      const digest = await prisma.digest.create({
+        data: { digestDate: "2026-12-03" },
+      });
+      const topic = await prisma.topic.findUniqueOrThrow({
+        where: { slug: "ekonomi" },
+      });
+
+      const samePubTime = new Date("2026-12-03T06:00:00.000Z");
+      const multiPubTime = new Date("2026-12-03T05:00:00.000Z");
+      const unlinkedTime = new Date("2026-12-03T04:00:00.000Z");
+
+      const samePublisherStory = await prisma.story.create({
+        data: {
+          digestId: digest.id,
+          topicId: topic.id,
+          title: "Legacy Same Publisher Story",
+          summary: "Ringkasan same publisher.",
+          keyPoints: ["Poin 1"],
+          perspectiveComparison: [],
+          sourceCount: 2,
+          createdAt: samePubTime,
+          updatedAt: samePubTime,
+        },
+      });
+      await prisma.sourceArticle.createMany({
+        data: [
+          {
+            digestId: digest.id,
+            storyId: samePublisherStory.id,
+            sourceName: "CNN Indonesia",
+            canonicalUrl: "https://www.cnnindonesia.com/ekonomi/legacy-1",
+            title: "Legacy CNN 1",
+            publishedAt: samePubTime,
+          },
+          {
+            digestId: digest.id,
+            storyId: samePublisherStory.id,
+            sourceName: "CNN Indonesia",
+            canonicalUrl: "https://www.cnnindonesia.com/ekonomi/legacy-2",
+            title: "Legacy CNN 2",
+            publishedAt: samePubTime,
+          },
+        ],
+      });
+
+      const multiPublisherStory = await prisma.story.create({
+        data: {
+          digestId: digest.id,
+          topicId: topic.id,
+          title: "Legacy Multi Publisher Story",
+          summary: "Ringkasan multi publisher.",
+          keyPoints: ["Poin 1"],
+          perspectiveComparison: [],
+          sourceCount: 3,
+          createdAt: multiPubTime,
+          updatedAt: multiPubTime,
+        },
+      });
+      await prisma.sourceArticle.createMany({
+        data: [
+          {
+            digestId: digest.id,
+            storyId: multiPublisherStory.id,
+            sourceName: "CNN Indonesia",
+            canonicalUrl: "https://www.cnnindonesia.com/ekonomi/legacy-3",
+            title: "Legacy CNN 3",
+            publishedAt: multiPubTime,
+          },
+          {
+            digestId: digest.id,
+            storyId: multiPublisherStory.id,
+            sourceName: "CNN Indonesia",
+            canonicalUrl: "https://www.cnnindonesia.com/ekonomi/legacy-4",
+            title: "Legacy CNN 4",
+            publishedAt: multiPubTime,
+          },
+          {
+            digestId: digest.id,
+            storyId: multiPublisherStory.id,
+            sourceName: "Detik",
+            canonicalUrl: "https://finance.detik.com/berita/legacy-5",
+            title: "Legacy Detik 5",
+            publishedAt: multiPubTime,
+          },
+        ],
+      });
+
+      const unlinkedStory = await prisma.story.create({
+        data: {
+          digestId: digest.id,
+          topicId: topic.id,
+          title: "Legacy Unlinked Story",
+          summary: "Ringkasan tanpa artikel.",
+          keyPoints: ["Poin 1"],
+          perspectiveComparison: [],
+          sourceCount: 1,
+          createdAt: unlinkedTime,
+          updatedAt: unlinkedTime,
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => new Date("2026-12-03T07:00:00.000Z"),
+      });
+
+      const preBackfillRes = await request(app).get("/api/v1/digest");
+      expect(preBackfillRes.status).toBe(200);
+      expect(preBackfillRes.body.data.items[0].id).toBe(samePublisherStory.id);
+
+      const migrationSql = readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          "../prisma/migrations/20261208100000_backfill_story_source_count/migration.sql",
+        ),
+        "utf8",
+      );
+      await prisma.$executeRawUnsafe(migrationSql);
+
+      const postBackfillRes = await request(app).get("/api/v1/digest");
+      expect(postBackfillRes.status).toBe(200);
+      const items = postBackfillRes.body.data.items as Array<{
+        id: string;
+        sourceCount: number;
+        sourceNames: string[];
+        updatedAt: string;
+      }>;
+      expect(items.map((item) => item.id)).toEqual([
+        multiPublisherStory.id,
+        samePublisherStory.id,
+        unlinkedStory.id,
+      ]);
+
+      expect(items[0].sourceCount).toBe(2);
+      expect(items[0].sourceNames).toEqual(["CNN Indonesia", "Detik"]);
+      expect(items[0].updatedAt).toBe(multiPubTime.toISOString());
+
+      expect(items[1].sourceCount).toBe(1);
+      expect(items[1].sourceNames).toEqual(["CNN Indonesia"]);
+      expect(items[1].updatedAt).toBe(samePubTime.toISOString());
+
+      expect(items[2].sourceCount).toBe(0);
+      expect(items[2].sourceNames).toEqual([]);
+      expect(items[2].updatedAt).toBe(unlinkedTime.toISOString());
+
+      for (const item of items) {
+        expect(item.sourceCount).toBe(item.sourceNames.length);
+      }
+
+      // Idempotency check
+      await prisma.$executeRawUnsafe(migrationSql);
+      const idempotentRes = await request(app).get("/api/v1/digest");
+      expect(idempotentRes.status).toBe(200);
+      expect(
+        (idempotentRes.body.data.items as Array<{ sourceCount: number }>).map(
+          (i) => i.sourceCount,
+        ),
+      ).toEqual([2, 1, 0]);
     });
   });
 
