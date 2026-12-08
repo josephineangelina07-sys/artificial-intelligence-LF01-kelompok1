@@ -78,7 +78,7 @@ export interface StorylineEntry {
   isRead: boolean;
 }
 
-/** Story as shown in lists (Digest, bookmarks, history). */
+/** Story as shown in lists (Digest, search, bookmarks, history). */
 export interface StoryCard {
   id: string;
   digestDate: string;
@@ -97,6 +97,11 @@ export interface DigestResponse extends Paginated<StoryCard> {
   /** `YYYY-MM-DD` in WIB, or null when no Digest exists yet. */
   digestDate: string | null;
   updatedAt: string | null;
+}
+
+export interface DigestDatesResponse {
+  /** ISO `YYYY-MM-DD` WIB dates with at least one Story, newest first. */
+  dates: string[];
 }
 
 export interface PerspectiveComparison {

@@ -12,7 +12,7 @@
 
 | Komponen | Status | Lokasi & Catatan |
 | --- | --- | --- |
-| **Backend API & Pipeline** | **Selesai (MVP 01–10)** | [backend/](../backend/) — Express 5 + TypeScript + Prisma 7, 14 endpoint aktif, 11 tabel, ingest RSS + OpenRouter (`openai/gpt-oss-120b`), SSE chat + `DailyQuota`. |
+| **Backend API & Pipeline** | **Selesai (MVP 01–10)** | [backend/](../backend/) — Express 5 + TypeScript + Prisma 7, 16 endpoint aktif, 11 tabel, ingest RSS + OpenRouter (`openai/gpt-oss-120b`), SSE chat + `DailyQuota`. |
 | **Frontend UI** | **Scaffold + Typed Client** | [frontend/src/app/](../frontend/src/app/) masih placeholder; fondasi integrasi sudah siap di [frontend/src/lib/api/](../frontend/src/lib/api/) dan [frontend/src/lib/supabase.ts](../frontend/src/lib/supabase.ts). |
 | **Database & Auth** | **Aktif** | PostgreSQL (Supabase di produksi) via Prisma 7 + Supabase Auth (`getUser`). |
 
@@ -303,7 +303,7 @@ erDiagram
 
 ---
 
-## API Surface (14 Endpoints)
+## API Surface (16 Endpoints)
 
 Semua endpoint berada di bawah prefix `/api/v1` dan mengembalikan JSON envelope standar `{ success, data, error }` ([envelope.ts](../backend/src/lib/envelope.ts)), kecuali endpoint streaming SSE chat. Seluruh timestamp dikembalikan dalam UTC ISO 8601, parameter `date` menggunakan `YYYY-MM-DD` WIB, dan paginasi dibatasi maksimal `limit = 30` (default `20`).
 
@@ -314,6 +314,8 @@ Kontrak tipe TypeScript lengkap (request, response, error, dan event SSE) didefi
 | `GET` | `/api/v1/health` | Public (tanpa rate limit) | Menjalankan `SELECT 1` ke PostgreSQL dan mengembalikan status koneksi DB. |
 | `GET` | `/api/v1/topics` | Public (`120/min`) | Mengembalikan 8 **Topic** kanonis (`isCustom: false`) terurut `slug`. |
 | `GET` | `/api/v1/digest` | `optionalAuth` (`120/min`) | Mengambil **Digest** sesuai `date` (atau hari ini, fallback ke **Digest** terbaru); mendukung filter `topic`, `personalized=true`, dan paginasi. Multi-source **Story** (`sourceCount >= 2`) diurutkan di atas single-source. |
+| `GET` | `/api/v1/digest/dates` | `optionalAuth` (`120/min`) | Mengembalikan daftar tanggal **Digest** WIB (`YYYY-MM-DD`) terbaru lebih dulu yang memiliki minimal satu **Story** (`limit` default `90`, maksimal `365`). |
+| `GET` | `/api/v1/stories` | `optionalAuth` (`120/min`) | Mencari **Story** lintas **Digest** pada `title` dan `summary` (hybrid FTS `'indonesian'` + per-token `ILIKE`, `q` 2–100 karakter), mendukung filter `topic` dan paginasi, urut relevansi (`title` > `summary`, tie-break `digestDate DESC, updatedAt DESC`), mengisi `isBookmarked` jika signed-in tanpa mencatat **ReadingHistory**. |
 | `GET` | `/api/v1/stories/:id` | `optionalAuth` (`120/min`) | Mengembalikan detail **Story**, daftar **SourceArticle**, dan tautan `previousStory`/`nextStory`. Jika signed-in, mengisi `isBookmarked` dan melakukan upsert **ReadingHistory** (*best-effort*, tidak menggagalkan respons jika gagal). |
 | `GET` | `/api/v1/stories/:id/timeline` | `optionalAuth` (`120/min`) | Mengembalikan rantai **Storyline** (terlama ke terbaru, maksimal 14 entri terpusat pada `:id`) beserta flag `isRead` jika signed-in. |
 | `GET` | `/api/v1/stories/:id/chat` | `requireAuth` (`120/min`) | Mengembalikan **ChatThread** milik **User** untuk **Story** `:id` (atau `threadId: null` jika belum ada), daftar **ChatMessage**, dan status **DailyQuota** saat ini. |

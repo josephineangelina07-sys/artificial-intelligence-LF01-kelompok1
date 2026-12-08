@@ -3,10 +3,12 @@ import type {
   BookmarkItem,
   BookmarkResult,
   ChatThread,
+  DigestDatesResponse,
   DigestResponse,
   HistoryItem,
   Me,
   Paginated,
+  StoryCard,
   StoryDetail,
   StorylineEntry,
   Topic,
@@ -42,6 +44,39 @@ export function getDigest(query: DigestQuery = {}, accessToken?: Token) {
   return apiRequest<DigestResponse>("/digest", {
     query: { ...query },
     accessToken,
+  });
+}
+
+export interface SearchStoriesQuery {
+  /** Search keyword (2–100 chars after trim). */
+  q: string;
+  topic?: TopicSlug;
+  page?: number;
+  /** Max 30. */
+  limit?: number;
+}
+
+/** Searches Stories across all Digests (relevance-first); does not record ReadingHistory. */
+export function searchStories(
+  query: SearchStoriesQuery,
+  accessToken?: Token,
+): Promise<Paginated<StoryCard>> {
+  return apiRequest<Paginated<StoryCard>>("/stories", {
+    query: { ...query },
+    accessToken,
+  });
+}
+
+export interface DigestDatesQuery {
+  /** Default 90, max 365. */
+  limit?: number;
+}
+
+export function getDigestDates(
+  query: DigestDatesQuery = {},
+): Promise<DigestDatesResponse> {
+  return apiRequest<DigestDatesResponse>("/digest/dates", {
+    query: { ...query },
   });
 }
 

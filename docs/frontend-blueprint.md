@@ -13,10 +13,10 @@
 1. **Mobile-first responsif**: Kanvas dasar mobile `390 × 844 px` dengan `BottomNav` + bottom sheet `ChatThread`; pada layar desktop (`>= 1024px`) beradaptasi ke `TopNav`, lebar baca editorial terpusat, layout 2 kolom di `/stories/[id]` (konten `Story` di kiri, panel `ChatThread` sticky di kanan), dan grid 2 kolom di `/saved`.
 2. **Guest-first + Google OAuth**: Pengunjung tanpa login dapat membaca `Digest`, detail `Story`, `Topic`, dan `Storyline`. Fitur `Bookmark`, `ReadingHistory`, preferensi `Topic`, dan `ChatThread` mewajibkan login Google OAuth melalui Supabase Auth.
 3. **Navigasi 3 tab utama**: `Beranda` (`/`), `Tersimpan` (`/saved`), `Akun` (`/account`), ditambah rute `/search`, `/stories/[id]`, dan `/auth/callback`. Semua teks UI menggunakan Bahasa Indonesia; path rute menggunakan Bahasa Inggris.
-4. **Selaras dengan backend *as-built* + 1 kontrak usulan**:
+4. **Selaras dengan backend *as-built***:
    - Fitur backend yang belum ada di mockup lama — **`Storyline`**, **`ReadingHistory`**, dan **arsip `Digest` lintas tanggal** — langsung masuk MVP.
    - Fitur di mockup lama yang tidak ada di backend — **`+ Topik` kustom** dan **pin `ChatMessage` / filter `Chat` di Tersimpan** — dihapus dari MVP.
-   - **Search (`/search`)**: Dipertahankan agar fungsional melalui kontrak usulan `GET /api/v1/stories?q=...` (lihat [Bagian 5.2](#52-kontrak-usulan-endpoint-search-belum-ada-di-backend)).
+   - **Search (`/search`)**: Menggunakan endpoint *as-built* `GET /api/v1/stories?q=...` via `searchStories` (lihat [Bagian 5.1](#51-endpoint-as-built-frontendsrclibapi--frontendsrclibsupabasets)).
    - **Bagikan**: Menggunakan Web Share API / salin URL `/stories/[id]` di browser tanpa endpoint backend.
 
 ---
@@ -326,6 +326,8 @@ Digunakan di `ChatSheet` (mobile bottom sheet ~75% tinggi layar) dan `ChatPanel`
 | --- | --- | --- | --- |
 | Daftar 8 `Topic` kanonis | `getTopics()` | `GET /api/v1/topics` | Publik |
 | Daftar `Story` harian / arsip | `getDigest({ date, topic, personalized, page, limit }, token)` | `GET /api/v1/digest` | `optionalAuth` |
+| Daftar tanggal arsip `Digest` | `getDigestDates({ limit })` | `GET /api/v1/digest/dates` | `optionalAuth` |
+| Pencarian `Story` lintas `Digest` | `searchStories({ q, topic, page, limit }, token)` | `GET /api/v1/stories` | `optionalAuth` |
 | Detail `Story` (+ catat `ReadingHistory`) | `getStory(storyId, token)` | `GET /api/v1/stories/:id` | `optionalAuth` |
 | Linimasa `Storyline` | `getStoryTimeline(storyId, token)` | `GET /api/v1/stories/:id/timeline` | `optionalAuth` |
 | Profil `User`, `Topic`, `DailyQuota` | `getMe(token)` | `GET /api/v1/users/me` | Wajib login |
@@ -340,25 +342,7 @@ Digunakan di `ChatSheet` (mobile bottom sheet ~75% tinggi layar) dan `ChatPanel`
 **Catatan kontrak**:
 - Semua timestamp (`updatedAt`, `createdAt`, `publishedAt`, `bookmarkedAt`, `lastReadAt`, `resetsAt`) berformat ISO 8601 UTC; format ke zona waktu `Asia/Jakarta` (WIB) hanya saat render UI.
 - Jika `ApiError` mengembalikan `code === "TOKEN_EXPIRED"` atau `"UNAUTHORIZED"`, segarkan sesi Supabase atau arahkan ulang ke dialog masuk.
-
-### 5.2 Kontrak Usulan Endpoint Search (Belum Ada di Backend)
-
-Agar halaman `/search` berfungsi penuh lintas `Digest`, backend perlu menambah 1 endpoint non-breaking:
-
-- **Endpoint**: `GET /api/v1/stories` (`optionalAuth`)
-- **Query**:
-  - `q`: string (wajib, min 1–2 karakter setelah trim; pencarian case-insensitive pada `Story.title` dan `Story.summary`)
-  - `topic`: `TopicSlug` (opsional)
-  - `page`: integer >= 1 (default `1`)
-  - `limit`: integer 1..30 (default `20`)
-- **Respons `200 OK`**: Envelope standar `ok(Paginated<StoryCard>)`, terurut terbaru (`digest.digestDate DESC, updatedAt DESC`), dengan `isBookmarked` terisi bila `User` login.
-- **Helper client di `frontend/src/lib/api/endpoints.ts`**:
-  ```ts
-  export function searchStories(
-    query: { q: string; topic?: TopicSlug; page?: number; limit?: number },
-    accessToken?: Token,
-  ): Promise<Paginated<StoryCard>>;
-  ```
+- `GET /api/v1/stories` (`searchStories`) mewajibkan `q` sepanjang `2–100` karakter setelah trim, menggunakan hybrid FTS (`'indonesian'`) + per-token `ILIKE` pada `Story.title` dan `Story.summary`, mengurutkan hasil berdasarkan relevansi (`title` > `summary`, tie-break `digestDate DESC, updatedAt DESC`), membatasi `limit` maksimal `30`, dan tidak mencatat `ReadingHistory`.
 
 ---
 
@@ -385,4 +369,4 @@ Agar halaman `/search` berfungsi penuh lintas `Digest`, backend perlu menambah 1
 1. **Fase 1 — Shell, Token CSS, & Auth**: Pasang Google Fonts (`Fraunces`, `IBM Plex Sans`, `IBM Plex Mono`) dan CSS variables di `globals.css`, bangun `AppShell` (`BottomNav` + `TopNav`), `LoginPromptDialog`, dan `/auth/callback`.
 2. **Fase 2 — Jalur Baca Utama (`/` & `/stories/[id]`)**: Bangun `DigestStatusBar`, `TopicChipBar`, `StoryCard` (`featured` & `default`), `LoadMoreButton`, lalu seluruh blok konten `/stories/[id]` termasuk `StorylineTimeline`.
 3. **Fase 3 — AI `ChatThread`**: Bangun `ChatSheet` (mobile) & `ChatPanel` (desktop) dengan seluruh state (guest, starter prompt, SSE `streamChatMessage`, abort, `citations`, error refund, `429 RATE_LIMITED`).
-4. **Fase 4 — `/saved`, `/account`, & `/search`**: Bangun halaman `Bookmark` + `ReadingHistory`, halaman profil `User` + `DailyQuota` + `TopicPreferencesForm`, serta `/search` (menggunakan kontrak `searchStories` setelah endpoint backend `GET /api/v1/stories` tersedia).
+4. **Fase 4 — `/saved`, `/account`, & `/search`**: Bangun halaman `Bookmark` + `ReadingHistory`, halaman profil `User` + `DailyQuota` + `TopicPreferencesForm`, serta `/search` menggunakan `searchStories` (`GET /api/v1/stories`).
