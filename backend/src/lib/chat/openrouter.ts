@@ -267,10 +267,16 @@ function createStreamAbortLifecycle(callerSignal?: AbortSignal) {
     }
   }
 
-  const totalTimer = setTimeout(() => {
-    const err = new Error("Story chat stream exceeded 60s total timeout");
+  const abortWithTimeout = (message: string) => {
+    const err = new Error(message);
     err.name = "TimeoutError";
     abortWith(err);
+  };
+
+  const totalTimer = setTimeout(() => {
+    abortWithTimeout(
+      `Story chat stream exceeded ${CHAT_STREAM_TOTAL_TIMEOUT_MS / 1000}s total timeout`,
+    );
   }, CHAT_STREAM_TOTAL_TIMEOUT_MS);
 
   const clearStallTimer = () => {
@@ -283,10 +289,19 @@ function createStreamAbortLifecycle(callerSignal?: AbortSignal) {
   const armStallTimer = () => {
     clearStallTimer();
     stallTimer = setTimeout(() => {
-      const err = new Error("Story chat stream stalled for 20s without chunks");
-      err.name = "TimeoutError";
-      abortWith(err);
+      abortWithTimeout(
+        `Story chat stream stalled for ${CHAT_STREAM_STALL_TIMEOUT_MS / 1000}s without chunks`,
+      );
     }, CHAT_STREAM_STALL_TIMEOUT_MS);
+  };
+
+  const awaitWithStallTimeout = async <T>(promise: Promise<T>): Promise<T> => {
+    armStallTimer();
+    try {
+      return await raceWithSignal(promise, controller.signal);
+    } finally {
+      clearStallTimer();
+    }
   };
 
   const cleanup = () => {
@@ -297,8 +312,7 @@ function createStreamAbortLifecycle(callerSignal?: AbortSignal) {
 
   return {
     signal: controller.signal,
-    armStallTimer,
-    clearStallTimer,
+    awaitWithStallTimeout,
     cleanup,
   };
 }
@@ -345,18 +359,13 @@ export function createOpenRouterStoryChatAgent(
       let usage: OpenRouterCompletionUsage | undefined;
 
       try {
-        lifecycle.armStallTimer();
-        const stream = await raceWithSignal(
+        const stream = await lifecycle.awaitWithStallTimeout(
           client.chat.completions.create(params, { signal: lifecycle.signal }),
-          lifecycle.signal,
         );
-        lifecycle.clearStallTimer();
 
         iterator = stream[Symbol.asyncIterator]();
         while (!streamDone) {
-          lifecycle.armStallTimer();
-          const step = await raceWithSignal(iterator.next(), lifecycle.signal);
-          lifecycle.clearStallTimer();
+          const step = await lifecycle.awaitWithStallTimeout(iterator.next());
 
           if (step.done) {
             streamDone = true;
