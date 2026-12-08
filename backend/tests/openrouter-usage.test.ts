@@ -425,6 +425,103 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
     expect(thirdStorySchema.additionalProperties).toBe(false);
   });
 
+  it("serializes existingStories and adds nullable mergeIntoStoryId to the strict schema only when same-day Stories exist", async () => {
+    for (let i = 0; i < 4; i += 1) {
+      createCompletionMock.mockResolvedValueOnce({
+        choices: [{ message: { content: JSON.stringify({ stories: [] }) } }],
+      });
+    }
+
+    const synthesizer = createOpenRouterStorySynthesizer(
+      "test-key",
+      "openai/gpt-oss-120b",
+    );
+    const sampleArticle = {
+      id: "a1",
+      sourceName: "Detik" as const,
+      title: "BI Tahan Suku Bunga",
+      extractedText: "Isi berita.",
+      publishedAt: new Date("2026-12-03T00:00:00.000Z"),
+    };
+
+    await synthesizer.synthesizeTopic("ekonomi", [sampleArticle]);
+    await synthesizer.synthesizeTopic("ekonomi", [sampleArticle], {
+      existingStories: [],
+    });
+    expect(createCompletionMock.mock.calls[1][0]).toEqual(
+      createCompletionMock.mock.calls[0][0],
+    );
+    const baseProps =
+      createCompletionMock.mock.calls[0][0].response_format.json_schema.schema
+        .properties.stories.items.properties;
+    expect(baseProps.mergeIntoStoryId).toBeUndefined();
+    expect(
+      JSON.parse(createCompletionMock.mock.calls[0][0].messages[1].content)
+        .existingStories,
+    ).toBeUndefined();
+
+    const existingStories = [
+      {
+        id: "story-1",
+        title: "BI Tahan Suku Bunga",
+        summary: "BI menahan suku bunga.",
+        keyPoints: ["Suku bunga tetap"],
+        perspectiveComparison: [
+          { sourceName: "CNN Indonesia", angle: "Fokus perbankan" },
+        ],
+        sourceNames: ["CNN Indonesia"],
+      },
+    ];
+    await synthesizer.synthesizeTopic("ekonomi", [sampleArticle], {
+      existingStories,
+    });
+
+    const mergeCall = createCompletionMock.mock.calls[2][0];
+    expect(mergeCall.max_tokens).toBe(8_192);
+    expect(JSON.parse(mergeCall.messages[1].content).existingStories).toEqual(
+      existingStories,
+    );
+    expect(JSON.parse(mergeCall.messages[1].content).recentStories).toBe(
+      undefined,
+    );
+    const mergeSystem = mergeCall.messages[0].content as string;
+    expect(mergeSystem).toContain("mergeIntoStoryId");
+    expect(mergeSystem).toContain("existingStories");
+    const mergeItems =
+      mergeCall.response_format.json_schema.schema.properties.stories.items;
+    expect(mergeItems.properties.mergeIntoStoryId).toEqual({
+      type: ["string", "null"],
+    });
+    expect(mergeItems.properties.continuesStoryId).toBeUndefined();
+    expect(mergeItems.required).toContain("mergeIntoStoryId");
+    expect(mergeItems.additionalProperties).toBe(false);
+
+    const candidates = [
+      {
+        id: "prev-1",
+        digestDate: "2026-12-02",
+        title: "Kemarin",
+        summary: "Ringkasan kemarin",
+      },
+    ];
+    await synthesizer.synthesizeTopic("ekonomi", [sampleArticle], {
+      candidates,
+      existingStories,
+    });
+    const bothCall = createCompletionMock.mock.calls[3][0];
+    const bothPayload = JSON.parse(bothCall.messages[1].content);
+    expect(bothPayload.recentStories).toEqual(candidates);
+    expect(bothPayload.existingStories).toEqual(existingStories);
+    const bothItems =
+      bothCall.response_format.json_schema.schema.properties.stories.items;
+    for (const key of ["mergeIntoStoryId", "continuesStoryId", "whatsNew"]) {
+      expect(bothItems.properties[key]).toEqual({ type: ["string", "null"] });
+      expect(bothItems.required).toContain(key);
+    }
+    expect(bothItems.additionalProperties).toBe(false);
+    expect(bothCall.messages[0].content).toContain("continuesStoryId");
+  });
+
   it("handles partial or missing choices/delta/message frames without throwing", async () => {
     const { logger, infoCalls } = createRecordingLogger();
 

@@ -305,6 +305,7 @@ async function runIngestPipelineUnlocked(
       digestId: collection.digestId,
       runNow,
       articles: collection.persistedArticles,
+      force: deps.force ?? false,
       config: deps.config,
     });
     storyCount = synthesis.storyCount;

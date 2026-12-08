@@ -10,6 +10,8 @@ import {
   type CanonicalTopicSlug,
 } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
+import type { AuthVerifier } from "../src/lib/auth.js";
+import type { StoryChatAgent } from "../src/lib/chat/openrouter.js";
 import type { RawRssItem } from "../src/lib/ingest/adapters.js";
 import {
   getNextIngestSlotUtc,
@@ -19,6 +21,7 @@ import type { FeedConfig } from "../src/lib/ingest/feeds.js";
 import type {
   StorySynthesizer,
   SynthesisArticleInput,
+  SynthesizeTopicOptions,
 } from "../src/lib/ingest/openrouter.js";
 import {
   DEFAULT_MAX_ARTICLE_PROMPT_CHARS,
@@ -49,6 +52,10 @@ const silentLogger: Logger = {
 
 async function resetDatabase(prisma: PrismaClient): Promise<void> {
   await prisma.ingestRun.deleteMany();
+  await prisma.bookmark.deleteMany();
+  await prisma.readingHistory.deleteMany();
+  await prisma.chatMessage.deleteMany();
+  await prisma.chatThread.deleteMany();
   await prisma.sourceArticle.deleteMany();
   await prisma.story.deleteMany();
   await prisma.digest.deleteMany();
@@ -2044,6 +2051,598 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         expect(call.articleCount).toBe(20);
       }
       expect(pollRes.body.data.storyCount).toBe(3);
+    });
+  });
+
+  describe("Slice 9: Single-pass same-day Story merge", () => {
+    const userId = "00000000-0000-4000-8000-000000000001";
+    const auth = { Authorization: "Bearer token-a" };
+    const SLOT_1 = new Date("2026-12-03T00:00:00.000Z"); // 07:00 WIB
+    const SLOT_2 = new Date("2026-12-03T05:00:00.000Z"); // 12:00 WIB
+
+    type SynthesizeHandler = (
+      topicSlug: CanonicalTopicSlug,
+      articles: readonly SynthesisArticleInput[],
+      opts: SynthesizeTopicOptions | undefined,
+    ) => unknown;
+
+    interface MergeHarness {
+      app: ReturnType<typeof createApp>;
+      warnMessages: string[];
+      synthesizeCalls: Array<{
+        topicSlug: CanonicalTopicSlug;
+        articles: readonly SynthesisArticleInput[];
+        opts: SynthesizeTopicOptions | undefined;
+      }>;
+      setNow(next: Date): void;
+      setHandler(handler: SynthesizeHandler): void;
+      setRssItems(items: (url: string) => RawRssItem[]): void;
+    }
+
+    function buildMergeHarness(): MergeHarness {
+      let currentNow = SLOT_1;
+      let handler: SynthesizeHandler = () => ({ stories: [] });
+      let rssItems: (url: string) => RawRssItem[] = () => [];
+      const warnMessages: string[] = [];
+      const synthesizeCalls: MergeHarness["synthesizeCalls"] = [];
+
+      const feeds: FeedConfig[] = [
+        {
+          id: "cnn-ekonomi",
+          sourceName: "CNN Indonesia",
+          topicSlug: "ekonomi",
+          url: "https://www.cnnindonesia.com/ekonomi/rss",
+        },
+        {
+          id: "detik-finance",
+          sourceName: "Detik",
+          topicSlug: "ekonomi",
+          url: "https://finance.detik.com/rss",
+        },
+      ];
+      const authVerifier: AuthVerifier = {
+        async verifyToken(token: string) {
+          return token === "token-a"
+            ? {
+                ok: true,
+                user: {
+                  id: userId,
+                  email: "a@example.com",
+                  displayName: "User A",
+                },
+              }
+            : { ok: false, reason: "invalid" };
+        },
+      };
+      const storyChatAgent: StoryChatAgent = {
+        async *streamReply() {
+          yield { type: "delta", text: "Jawaban terkait BI [1]." };
+        },
+      };
+
+      const app = createApp({
+        prisma,
+        logger: {
+          info: () => {},
+          warn: (message) => {
+            warnMessages.push(message);
+          },
+          error: () => {},
+        },
+        ingestSecret: "secret-123",
+        now: () => currentNow,
+        feedRegistry: feeds,
+        ingestConfig: { maxRetries: 0 },
+        authVerifier,
+        storyChatAgent,
+        dailyQuotaLimit: 5,
+        rssFetcher: {
+          async fetchFeed(url: string): Promise<RawRssItem[]> {
+            return rssItems(url);
+          },
+        },
+        articleExtractor: {
+          async extract(url: string) {
+            return { text: `Konten ${url}. `.repeat(20) };
+          },
+        },
+        storySynthesizer: {
+          async classifyTopics() {
+            return JSON.stringify({ classifications: [] });
+          },
+          async synthesizeTopic(topicSlug, articles, opts) {
+            synthesizeCalls.push({ topicSlug, articles, opts });
+            return JSON.stringify(handler(topicSlug, articles, opts));
+          },
+        },
+      });
+
+      return {
+        app,
+        warnMessages,
+        synthesizeCalls,
+        setNow: (next) => {
+          currentNow = next;
+        },
+        setHandler: (next) => {
+          handler = next;
+        },
+        setRssItems: (next) => {
+          rssItems = next;
+        },
+      };
+    }
+
+    async function seedDay1Story(
+      title: string,
+      digestDate = "2026-12-02",
+    ): Promise<{ id: string }> {
+      const topic = await prisma.topic.findUniqueOrThrow({
+        where: { slug: "ekonomi" },
+        select: { id: true },
+      });
+      const digest = await prisma.digest.upsert({
+        where: { digestDate },
+        create: { digestDate },
+        update: {},
+      });
+      return prisma.story.create({
+        data: {
+          digestId: digest.id,
+          topicId: topic.id,
+          title,
+          summary: `Ringkasan ${title}`,
+          keyPoints: ["k"],
+          perspectiveComparison: [],
+          sourceCount: 1,
+        },
+        select: { id: true },
+      });
+    }
+
+    it("merges a later-slot article into the existing same-day Story in one LLM pass, preserving Story.id, Storyline link, Bookmark, ReadingHistory and ChatThread", async () => {
+      const day1Story = await seedDay1Story("Berita BI Kemarin");
+      const harness = buildMergeHarness();
+      let slot: 1 | 2 = 1;
+
+      harness.setRssItems((url) => {
+        const pubDate = (slot === 1 ? SLOT_1 : SLOT_2).toISOString();
+        if (url.includes("cnnindonesia.com")) {
+          return [
+            {
+              title: "BI Tahan Suku Bunga Acuan",
+              link: "https://www.cnnindonesia.com/ekonomi/merge-cnn",
+              pubDate: SLOT_1.toISOString(),
+            },
+          ];
+        }
+        return slot === 1
+          ? []
+          : [
+              {
+                title: "Suku Bunga BI Tetap, IHSG Menguat",
+                link: "https://finance.detik.com/berita/merge-detik",
+                pubDate,
+              },
+            ];
+      });
+
+      harness.setHandler((_slug, articles, opts) => {
+        if (slot === 1) {
+          return {
+            stories: [
+              {
+                title: "BI Tahan Suku Bunga",
+                summary: "BI mempertahankan suku bunga.",
+                keyPoints: ["Suku bunga tetap"],
+                perspectiveComparison: [
+                  { sourceName: "CNN Indonesia", angle: "Fokus perbankan" },
+                ],
+                sourceArticleIds: articles.map((a) => a.id),
+                continuesStoryId: day1Story.id,
+                whatsNew: "Perkembangan pagi dari CNN.",
+              },
+            ],
+          };
+        }
+        return {
+          stories: [
+            {
+              title: "BI Tahan Suku Bunga, Pasar Respons Positif",
+              summary: "BI menahan suku bunga dan IHSG menguat.",
+              keyPoints: ["Suku bunga tetap", "IHSG menguat"],
+              perspectiveComparison: [
+                { sourceName: "CNN Indonesia", angle: "Fokus perbankan" },
+                { sourceName: "Detik", angle: "Fokus pasar saham" },
+                { sourceName: "Kompas", angle: "Halusinasi" },
+              ],
+              sourceArticleIds: articles.map((a) => a.id),
+              mergeIntoStoryId: opts?.existingStories?.[0]?.id ?? null,
+              continuesStoryId: null,
+              whatsNew: null,
+            },
+          ],
+        };
+      });
+
+      // Slot 1: creates the Story, linked to yesterday's Story.
+      harness.setNow(SLOT_1);
+      const { pollRes: run1 } = await triggerAndWaitForIngest(
+        harness.app,
+        "secret-123",
+      );
+      expect(run1.status).toBe(200);
+      expect(run1.body.data.storyCount).toBe(1);
+      expect(harness.synthesizeCalls).toHaveLength(1);
+      expect(harness.synthesizeCalls[0].opts?.existingStories ?? []).toEqual(
+        [],
+      );
+
+      const slot1Story = await prisma.story.findFirstOrThrow({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+      expect(slot1Story.previousStoryId).toBe(day1Story.id);
+      expect(slot1Story.sourceCount).toBe(1);
+
+      // User state on the morning Story.
+      const bookmarkRes = await request(harness.app)
+        .post(`/api/v1/bookmarks/${slot1Story.id}`)
+        .set(auth);
+      expect(bookmarkRes.status).toBe(201);
+      const readRes = await request(harness.app)
+        .get(`/api/v1/stories/${slot1Story.id}`)
+        .set(auth);
+      expect(readRes.status).toBe(200);
+      const chatRes = await request(harness.app)
+        .post(`/api/v1/stories/${slot1Story.id}/chat/messages`)
+        .set(auth)
+        .send({ content: "Apa intinya?" })
+        .buffer(true);
+      expect(chatRes.status).toBe(200);
+
+      // Slot 2: Detik covers the same event -> merged in place.
+      slot = 2;
+      harness.setNow(SLOT_2);
+      const { pollRes: run2 } = await triggerAndWaitForIngest(
+        harness.app,
+        "secret-123",
+      );
+      expect(run2.status).toBe(200);
+      expect(run2.body.data.storyCount).toBe(1);
+
+      expect(harness.synthesizeCalls).toHaveLength(2);
+      const slot2Existing = harness.synthesizeCalls[1].opts?.existingStories;
+      expect(slot2Existing).toEqual([
+        {
+          id: slot1Story.id,
+          title: "BI Tahan Suku Bunga",
+          summary: "BI mempertahankan suku bunga.",
+          keyPoints: ["Suku bunga tetap"],
+          perspectiveComparison: [
+            { sourceName: "CNN Indonesia", angle: "Fokus perbankan" },
+          ],
+          sourceNames: ["CNN Indonesia"],
+        },
+      ]);
+
+      const digestRes = await request(harness.app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      expect(digestRes.body.data.items).toHaveLength(1);
+      expect(digestRes.body.data.items[0]).toMatchObject({
+        id: slot1Story.id,
+        title: "BI Tahan Suku Bunga, Pasar Respons Positif",
+        summary: "BI menahan suku bunga dan IHSG menguat.",
+        sourceCount: 2,
+        sourceNames: ["CNN Indonesia", "Detik"],
+        updatedAt: SLOT_2.toISOString(),
+        whatsNew: "Perkembangan pagi dari CNN.",
+        continuesFrom: { id: day1Story.id },
+      });
+
+      const detailRes = await request(harness.app).get(
+        `/api/v1/stories/${slot1Story.id}`,
+      );
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.data.keyPoints).toEqual([
+        "Suku bunga tetap",
+        "IHSG menguat",
+      ]);
+      expect(detailRes.body.data.perspectiveComparison).toEqual([
+        { sourceName: "CNN Indonesia", angle: "Fokus perbankan" },
+        { sourceName: "Detik", angle: "Fokus pasar saham" },
+      ]);
+      expect(detailRes.body.data.sourceCount).toBe(2);
+      expect(detailRes.body.data.sourceArticles).toHaveLength(2);
+      expect(detailRes.body.data.previousStory.id).toBe(day1Story.id);
+      expect(detailRes.body.data.whatsNew).toBe("Perkembangan pagi dari CNN.");
+      expect(harness.warnMessages.join("|").toLowerCase()).toContain(
+        "perspectivecomparison",
+      );
+
+      const merged = await prisma.story.findUniqueOrThrow({
+        where: { id: slot1Story.id },
+      });
+      expect(merged.createdAt.toISOString()).toBe(SLOT_1.toISOString());
+      expect(merged.updatedAt.toISOString()).toBe(SLOT_2.toISOString());
+
+      // User state survives the merge.
+      const bookmarks = await request(harness.app)
+        .get("/api/v1/bookmarks")
+        .set(auth);
+      expect(
+        bookmarks.body.data.items.map((i: { id: string }) => i.id),
+      ).toEqual([slot1Story.id]);
+      const history = await request(harness.app)
+        .get("/api/v1/history")
+        .set(auth);
+      expect(history.body.data.items.map((i: { id: string }) => i.id)).toEqual([
+        slot1Story.id,
+      ]);
+      const thread = await request(harness.app)
+        .get(`/api/v1/stories/${slot1Story.id}/chat`)
+        .set(auth);
+      expect(thread.status).toBe(200);
+      expect(thread.body.data.messages).toHaveLength(2);
+    });
+
+    const cnnItem: RawRssItem = {
+      title: "BI Tahan Suku Bunga Acuan",
+      link: "https://www.cnnindonesia.com/ekonomi/edge-cnn",
+      pubDate: SLOT_1.toISOString(),
+    };
+
+    function detikItems(count: number): RawRssItem[] {
+      return Array.from({ length: count }, (_, idx) => ({
+        title: `Berita Detik ${idx + 1}`,
+        link: `https://finance.detik.com/berita/edge-detik-${idx + 1}`,
+        pubDate: SLOT_2.toISOString(),
+      }));
+    }
+
+    function story(
+      articleIds: string[],
+      title: string,
+      perspectives: string[],
+      extra: Record<string, unknown> = {},
+    ) {
+      return {
+        title,
+        summary: `Ringkasan ${title}`,
+        keyPoints: ["k"],
+        perspectiveComparison: perspectives.map((sourceName) => ({
+          sourceName,
+          angle: `Sudut ${sourceName}`,
+        })),
+        sourceArticleIds: articleIds,
+        ...extra,
+      };
+    }
+
+    it("lets mergeIntoStoryId win over continuesStoryId/whatsNew without consuming the Storyline candidate", async () => {
+      const day1A = await seedDay1Story("Hari 1 A");
+      const day1B = await seedDay1Story("Hari 1 B");
+      const harness = buildMergeHarness();
+      let slot: 1 | 2 = 1;
+      harness.setRssItems((url) =>
+        url.includes("cnnindonesia.com")
+          ? [cnnItem]
+          : slot === 1
+            ? []
+            : detikItems(2),
+      );
+      harness.setHandler((_slug, articles, opts) =>
+        slot === 1
+          ? {
+              stories: [
+                story(
+                  articles.map((a) => a.id),
+                  "Story Pagi",
+                  ["CNN Indonesia"],
+                  { continuesStoryId: day1A.id, whatsNew: "Awal A" },
+                ),
+              ],
+            }
+          : {
+              stories: [
+                story([articles[0].id], "Story Digabung", ["Detik"], {
+                  mergeIntoStoryId: opts?.existingStories?.[0]?.id,
+                  continuesStoryId: day1B.id,
+                  whatsNew: "Seharusnya diabaikan",
+                }),
+                story([articles[1].id], "Story Lanjutan B", ["Detik"], {
+                  mergeIntoStoryId: null,
+                  continuesStoryId: day1B.id,
+                  whatsNew: "Lanjutan B",
+                }),
+              ],
+            },
+      );
+
+      harness.setNow(SLOT_1);
+      await triggerAndWaitForIngest(harness.app, "secret-123");
+      const slot1Story = await prisma.story.findFirstOrThrow({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+      expect(slot1Story.previousStoryId).toBe(day1A.id);
+
+      slot = 2;
+      harness.setNow(SLOT_2);
+      const { pollRes } = await triggerAndWaitForIngest(
+        harness.app,
+        "secret-123",
+      );
+      expect(pollRes.body.data.storyCount).toBe(2);
+      expect(harness.warnMessages.join("|")).toContain(
+        "mergeIntoStoryId takes precedence",
+      );
+
+      const merged = await prisma.story.findUniqueOrThrow({
+        where: { id: slot1Story.id },
+      });
+      expect(merged.title).toBe("Story Digabung");
+      expect(merged.previousStoryId).toBe(day1A.id);
+      expect(merged.whatsNew).toBe("Awal A");
+
+      const created = await prisma.story.findFirstOrThrow({
+        where: { title: "Story Lanjutan B" },
+      });
+      expect(created.previousStoryId).toBe(day1B.id);
+      expect(created.whatsNew).toBe("Lanjutan B");
+    });
+
+    it("falls back to creating new Stories with a warning on duplicate or unknown mergeIntoStoryId claims", async () => {
+      const harness = buildMergeHarness();
+      let slot: 1 | 2 = 1;
+      harness.setRssItems((url) =>
+        url.includes("cnnindonesia.com")
+          ? [cnnItem]
+          : slot === 1
+            ? []
+            : detikItems(3),
+      );
+      harness.setHandler((_slug, articles, opts) => {
+        if (slot === 1) {
+          return {
+            stories: [
+              story(
+                articles.map((a) => a.id),
+                "Story Pagi",
+                ["CNN Indonesia"],
+              ),
+            ],
+          };
+        }
+        const targetId = opts?.existingStories?.[0]?.id;
+        return {
+          stories: [
+            story([articles[0].id], "Cluster Merge", ["Detik"], {
+              mergeIntoStoryId: targetId,
+            }),
+            story(
+              [articles[1].id],
+              "Cluster Duplicate",
+              ["CNN Indonesia", "Detik"],
+              { mergeIntoStoryId: targetId },
+            ),
+            story([articles[2].id], "Cluster Unknown", ["Detik"], {
+              mergeIntoStoryId: "00000000-0000-4000-8000-999999999999",
+            }),
+          ],
+        };
+      });
+
+      harness.setNow(SLOT_1);
+      await triggerAndWaitForIngest(harness.app, "secret-123");
+      const slot1Story = await prisma.story.findFirstOrThrow({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+
+      slot = 2;
+      harness.setNow(SLOT_2);
+      const { pollRes } = await triggerAndWaitForIngest(
+        harness.app,
+        "secret-123",
+      );
+      expect(pollRes.body.data.storyCount).toBe(3);
+
+      const warns = harness.warnMessages.join("|");
+      expect(warns).toContain("Duplicate mergeIntoStoryId");
+      expect(warns).toContain("Unknown mergeIntoStoryId");
+
+      const stories = await prisma.story.findMany({
+        where: { digest: { digestDate: "2026-12-03" } },
+      });
+      expect(stories).toHaveLength(3);
+      const byTitle = new Map(stories.map((s) => [s.title, s]));
+      expect(byTitle.get("Cluster Merge")?.id).toBe(slot1Story.id);
+      expect(byTitle.get("Cluster Merge")?.sourceCount).toBe(2);
+      expect(byTitle.get("Cluster Duplicate")?.sourceCount).toBe(1);
+      expect(byTitle.get("Cluster Unknown")?.sourceCount).toBe(1);
+      expect(byTitle.get("Cluster Duplicate")?.perspectiveComparison).toEqual([
+        { sourceName: "Detik", angle: "Sudut Detik" },
+      ]);
+    });
+
+    it("passes at most 20 same-day Stories of the Topic ordered by updatedAt desc with distinct sourceNames, and none on force rebuilds", async () => {
+      const [ekonomi, teknologi] = await Promise.all([
+        prisma.topic.findUniqueOrThrow({ where: { slug: "ekonomi" } }),
+        prisma.topic.findUniqueOrThrow({ where: { slug: "teknologi" } }),
+      ]);
+      const digest = await prisma.digest.create({
+        data: { digestDate: "2026-12-03" },
+      });
+      const seeded: Array<{ id: string; title: string }> = [];
+      for (let i = 0; i < 22; i += 1) {
+        seeded.push(
+          await prisma.story.create({
+            data: {
+              digestId: digest.id,
+              topicId: ekonomi.id,
+              title: `Story ${i}`,
+              summary: `Ringkasan ${i}`,
+              keyPoints: ["k"],
+              perspectiveComparison: [],
+              sourceCount: 1,
+              createdAt: SLOT_1,
+              updatedAt: new Date(SLOT_1.getTime() + i * 60_000),
+            },
+            select: { id: true, title: true },
+          }),
+        );
+      }
+      await prisma.story.create({
+        data: {
+          digestId: digest.id,
+          topicId: teknologi.id,
+          title: "Story Teknologi",
+          summary: "Ringkasan teknologi",
+          keyPoints: ["k"],
+          perspectiveComparison: [],
+          sourceCount: 1,
+          updatedAt: new Date(SLOT_1.getTime() + 60 * 60_000),
+        },
+      });
+      const newest = seeded[21];
+      const sources: Array<[string, string]> = [
+        ["CNN Indonesia", "a"],
+        ["CNN Indonesia", "b"],
+        ["Detik", "c"],
+      ];
+      for (const [sourceName, key] of sources) {
+        await prisma.sourceArticle.create({
+          data: {
+            digestId: digest.id,
+            storyId: newest.id,
+            sourceName,
+            canonicalUrl: `https://example.com/seed-${key}`,
+            title: `Seed ${key}`,
+            publishedAt: SLOT_1,
+          },
+        });
+      }
+
+      const harness = buildMergeHarness();
+      harness.setRssItems((url) =>
+        url.includes("finance.detik.com") ? detikItems(1) : [],
+      );
+      harness.setNow(SLOT_2);
+
+      await triggerAndWaitForIngest(harness.app, "secret-123");
+      expect(harness.synthesizeCalls).toHaveLength(1);
+      const existing = harness.synthesizeCalls[0].opts?.existingStories ?? [];
+      expect(existing).toHaveLength(20);
+      expect(existing.map((s) => s.title)).toEqual(
+        Array.from({ length: 20 }, (_, idx) => `Story ${21 - idx}`),
+      );
+      expect(existing[0].sourceNames).toEqual(["CNN Indonesia", "Detik"]);
+
+      await triggerAndWaitForIngest(harness.app, "secret-123", {
+        force: true,
+      });
+      expect(harness.synthesizeCalls).toHaveLength(2);
+      expect(harness.synthesizeCalls[1].opts?.existingStories ?? []).toEqual(
+        [],
+      );
     });
   });
 });

@@ -14,6 +14,7 @@ import {
   type PersistedIngestArticle,
 } from "./collector.js";
 import type {
+  ExistingStoryInput,
   StorylineCandidateInput,
   StorySynthesizer,
   SynthesisArticleInput,
@@ -32,6 +33,7 @@ export const DEFAULT_SYNTHESIS_CONCURRENCY = 3;
 export const DEFAULT_STORYLINE_LOOKBACK_DAYS = 2;
 export const DEFAULT_MAX_STORYLINE_CANDIDATES = 10;
 export const DEFAULT_MAX_CANDIDATE_SUMMARY_CHARS = 200;
+export const MAX_EXISTING_SAME_DAY_STORIES = 20;
 
 const FRESHNESS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -138,6 +140,7 @@ export const synthesizedStorySchema = z.object({
   sourceArticleIds: z.array(z.string().trim().min(1)).min(1),
   continuesStoryId: z.string().trim().nullable().optional().default(null),
   whatsNew: z.string().trim().nullable().optional().default(null),
+  mergeIntoStoryId: z.string().trim().nullable().optional().default(null),
 });
 
 export const topicSynthesisResponseSchema = z.object({
@@ -151,6 +154,7 @@ export interface SynthesizeDigestStoriesDeps {
   digestId: string;
   runNow: Date;
   articles: readonly PersistedIngestArticle[];
+  force?: boolean;
   config?: IngestConfig;
 }
 
@@ -166,6 +170,7 @@ interface ValidatedStoryOutput {
   uniqueSourceArticleIds: string[];
   previousStoryId: string | null;
   whatsNew: string | null;
+  mergeIntoStoryId: string | null;
 }
 
 function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
@@ -415,10 +420,76 @@ async function classifyGeneralArticles(
 interface StoryValidationContext {
   chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>;
   allowedCandidateIds: ReadonlySet<string>;
+  existingStoriesById: ReadonlyMap<string, ExistingStoryInput>;
   claimedIds: Set<string>;
   claimedCandidateIds: Set<string>;
+  claimedMergeIds: Set<string>;
   logger: Logger;
   topicSlug: CanonicalTopicSlug;
+}
+
+function normalizePublisherName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function collectPublisherNames(names: Iterable<string>): Set<string> {
+  const normalized = new Set<string>();
+  for (const name of names) {
+    normalized.add(normalizePublisherName(name));
+  }
+  return normalized;
+}
+
+function filterPerspectiveComparison(
+  entries: ReadonlyArray<{ sourceName: string; angle: string }>,
+  allowedPublishers: ReadonlySet<string>,
+  logger: Logger,
+  topicSlug: CanonicalTopicSlug,
+): Array<{ sourceName: string; angle: string }> {
+  const kept: Array<{ sourceName: string; angle: string }> = [];
+  const droppedPublishers: string[] = [];
+  for (const entry of entries) {
+    if (allowedPublishers.has(normalizePublisherName(entry.sourceName))) {
+      kept.push(entry);
+    } else {
+      droppedPublishers.push(entry.sourceName);
+    }
+  }
+  if (droppedPublishers.length > 0) {
+    logger.warn(
+      "Dropping perspectiveComparison entries for unlinked publishers",
+      { topicSlug, droppedPublishers },
+    );
+  }
+  return kept;
+}
+
+function resolveMergeTarget(
+  mergeIntoStoryId: string | null,
+  ctx: Pick<
+    StoryValidationContext,
+    "existingStoriesById" | "claimedMergeIds" | "logger" | "topicSlug"
+  >,
+): string | null {
+  if (mergeIntoStoryId === null || mergeIntoStoryId.length === 0) {
+    return null;
+  }
+  if (!ctx.existingStoriesById.has(mergeIntoStoryId)) {
+    ctx.logger.warn("Unknown mergeIntoStoryId; creating a new Story instead", {
+      topicSlug: ctx.topicSlug,
+      mergeIntoStoryId,
+    });
+    return null;
+  }
+  if (ctx.claimedMergeIds.has(mergeIntoStoryId)) {
+    ctx.logger.warn(
+      "Duplicate mergeIntoStoryId claimed in same chunk; creating a new Story instead",
+      { topicSlug: ctx.topicSlug, mergeIntoStoryId },
+    );
+    return null;
+  }
+  ctx.claimedMergeIds.add(mergeIntoStoryId);
+  return mergeIntoStoryId;
 }
 
 function resolveStorylineLink(
@@ -531,39 +602,41 @@ function sanitizeSynthesizedStory(
     keyPoints = keyPoints.slice(0, MAX_STORY_KEY_POINTS);
   }
 
-  const allowedPublishers = new Set<string>();
-  for (const articleId of validSourceArticleIds) {
-    const sourceName = ctx.chunkArticlesById.get(articleId)?.sourceName;
-    if (sourceName) {
-      allowedPublishers.add(sourceName.trim().toLowerCase());
-    }
-  }
+  const mergeIntoStoryId = resolveMergeTarget(story.mergeIntoStoryId, ctx);
 
-  const perspectiveComparison: Array<{ sourceName: string; angle: string }> =
-    [];
-  const droppedPublishers: string[] = [];
-  for (const entry of story.perspectiveComparison) {
-    if (allowedPublishers.has(entry.sourceName.trim().toLowerCase())) {
-      perspectiveComparison.push(entry);
-    } else {
-      droppedPublishers.push(entry.sourceName);
-    }
-  }
-  if (droppedPublishers.length > 0) {
-    ctx.logger.warn(
-      "Dropping perspectiveComparison entries for unlinked publishers",
-      {
-        topicSlug: ctx.topicSlug,
-        droppedPublishers,
-      },
-    );
-  }
-
-  const { previousStoryId, whatsNew } = resolveStorylineLink(
-    story.continuesStoryId,
-    story.whatsNew,
-    ctx,
+  const allowedPublishers = collectPublisherNames(
+    publisherNamesOf(validSourceArticleIds, ctx.chunkArticlesById),
   );
+  if (mergeIntoStoryId !== null) {
+    for (const name of ctx.existingStoriesById.get(mergeIntoStoryId)
+      ?.sourceNames ?? []) {
+      allowedPublishers.add(normalizePublisherName(name));
+    }
+  }
+
+  const perspectiveComparison = filterPerspectiveComparison(
+    story.perspectiveComparison,
+    allowedPublishers,
+    ctx.logger,
+    ctx.topicSlug,
+  );
+
+  let previousStoryId: string | null = null;
+  let whatsNew: string | null = null;
+  if (mergeIntoStoryId !== null) {
+    if (story.continuesStoryId || story.whatsNew) {
+      ctx.logger.warn(
+        "Ignoring continuesStoryId/whatsNew because mergeIntoStoryId takes precedence",
+        { topicSlug: ctx.topicSlug, mergeIntoStoryId },
+      );
+    }
+  } else {
+    ({ previousStoryId, whatsNew } = resolveStorylineLink(
+      story.continuesStoryId,
+      story.whatsNew,
+      ctx,
+    ));
+  }
 
   return {
     title: story.title,
@@ -573,6 +646,7 @@ function sanitizeSynthesizedStory(
     uniqueSourceArticleIds: validSourceArticleIds,
     previousStoryId,
     whatsNew,
+    mergeIntoStoryId,
   };
 }
 
@@ -580,6 +654,7 @@ function validateSynthesisStories(
   raw: string,
   chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
   allowedCandidateIds: ReadonlySet<string>,
+  existingStoriesById: ReadonlyMap<string, ExistingStoryInput>,
   logger: Logger,
   topicSlug: CanonicalTopicSlug,
 ):
@@ -606,8 +681,10 @@ function validateSynthesisStories(
   const ctx: StoryValidationContext = {
     chunkArticlesById,
     allowedCandidateIds,
+    existingStoriesById,
     claimedIds: new Set<string>(),
     claimedCandidateIds: new Set<string>(),
+    claimedMergeIds: new Set<string>(),
     logger,
     topicSlug,
   };
@@ -673,6 +750,41 @@ async function loadStorylineCandidates(
 }
 
 type PrismaTx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
+
+const storedKeyPointsSchema = z.array(z.string());
+const storedPerspectivesSchema = z.array(perspectiveComparisonItemSchema);
+
+async function loadExistingSameDayStories(
+  prisma: PrismaClient,
+  options: { digestId: string; topicId: string },
+): Promise<ExistingStoryInput[]> {
+  const rows = await prisma.story.findMany({
+    where: { digestId: options.digestId, topicId: options.topicId },
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    take: MAX_EXISTING_SAME_DAY_STORIES,
+    select: {
+      id: true,
+      title: true,
+      summary: true,
+      keyPoints: true,
+      perspectiveComparison: true,
+      sourceArticles: { select: { sourceName: true } },
+    },
+  });
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    summary: row.summary,
+    keyPoints: storedKeyPointsSchema.catch([]).parse(row.keyPoints),
+    perspectiveComparison: storedPerspectivesSchema
+      .catch([])
+      .parse(row.perspectiveComparison),
+    sourceNames: Array.from(
+      new Set(row.sourceArticles.map((a) => a.sourceName)),
+    ).sort(),
+  }));
+}
 
 async function createStoryWithRaceFallback(
   tx: PrismaTx,
@@ -743,16 +855,182 @@ function countDistinctPublishersForArticleIds(
   return publishers.size;
 }
 
-async function countDistinctLinkedPublishers(
+async function getDistinctLinkedPublishers(
   tx: PrismaTx,
   storyId: string,
-): Promise<number> {
+): Promise<string[]> {
   const publishers = await tx.sourceArticle.findMany({
     where: { storyId },
     select: { sourceName: true },
     distinct: ["sourceName"],
   });
-  return publishers.length;
+  return publishers.map((p) => p.sourceName).sort();
+}
+
+async function countDistinctLinkedPublishers(
+  tx: PrismaTx,
+  storyId: string,
+): Promise<number> {
+  return (await getDistinctLinkedPublishers(tx, storyId)).length;
+}
+
+interface PersistStoryContext {
+  logger: Logger;
+  digestId: string;
+  runNow: Date;
+  topicId: string;
+  topicSlug: CanonicalTopicSlug;
+  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>;
+}
+
+function publisherNamesOf(
+  articleIds: readonly string[],
+  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
+): string[] {
+  return articleIds.flatMap((id) => {
+    const name = chunkArticlesById.get(id)?.sourceName;
+    return name ? [name] : [];
+  });
+}
+
+type MergeOutcome =
+  | { kind: "merged"; update: ExistingStoryInput }
+  | { kind: "skipped" }
+  | { kind: "fallback"; storyInput: ValidatedStoryOutput };
+
+async function mergeIntoExistingStory(
+  tx: PrismaTx,
+  ctx: PersistStoryContext,
+  storyInput: ValidatedStoryOutput,
+  mergeIntoStoryId: string,
+): Promise<MergeOutcome> {
+  const target = await tx.story.findFirst({
+    where: {
+      id: mergeIntoStoryId,
+      digestId: ctx.digestId,
+      topicId: ctx.topicId,
+    },
+    select: { id: true },
+  });
+
+  if (!target) {
+    ctx.logger.warn(
+      "Merge target Story no longer exists; falling back to creating a new Story",
+      { topicSlug: ctx.topicSlug, mergeIntoStoryId },
+    );
+    return {
+      kind: "fallback",
+      storyInput: {
+        ...storyInput,
+        perspectiveComparison: filterPerspectiveComparison(
+          storyInput.perspectiveComparison,
+          collectPublisherNames(
+            publisherNamesOf(
+              storyInput.uniqueSourceArticleIds,
+              ctx.chunkArticlesById,
+            ),
+          ),
+          ctx.logger,
+          ctx.topicSlug,
+        ),
+      },
+    };
+  }
+
+  const linked = await tx.sourceArticle.updateMany({
+    where: {
+      id: { in: storyInput.uniqueSourceArticleIds },
+      digestId: ctx.digestId,
+      storyId: null,
+    },
+    data: { storyId: target.id },
+  });
+  if (linked.count === 0) {
+    return { kind: "skipped" };
+  }
+
+  const linkedPublishers = await getDistinctLinkedPublishers(tx, target.id);
+  await tx.story.update({
+    where: { id: target.id },
+    data: {
+      title: storyInput.title,
+      summary: storyInput.summary,
+      keyPoints: storyInput.keyPoints,
+      perspectiveComparison: storyInput.perspectiveComparison,
+      sourceCount: linkedPublishers.length,
+      updatedAt: ctx.runNow,
+    },
+  });
+
+  return {
+    kind: "merged",
+    update: {
+      id: target.id,
+      title: storyInput.title,
+      summary: storyInput.summary,
+      keyPoints: storyInput.keyPoints,
+      perspectiveComparison: storyInput.perspectiveComparison,
+      sourceNames: linkedPublishers,
+    },
+  };
+}
+
+async function createStoryFromCluster(
+  tx: PrismaTx,
+  ctx: PersistStoryContext,
+  storyInput: ValidatedStoryOutput,
+): Promise<{ usedCandidateId: string | null } | null> {
+  const initialSourceCount = countDistinctPublishersForArticleIds(
+    storyInput.uniqueSourceArticleIds,
+    ctx.chunkArticlesById,
+  );
+  const { id: createdStoryId, usedCandidateId } =
+    await createStoryWithRaceFallback(
+      tx,
+      ctx.logger,
+      ctx.topicSlug,
+      storyInput,
+      {
+        digestId: ctx.digestId,
+        topicId: ctx.topicId,
+        title: storyInput.title,
+        summary: storyInput.summary,
+        keyPoints: storyInput.keyPoints,
+        perspectiveComparison: storyInput.perspectiveComparison,
+        sourceCount: initialSourceCount,
+        createdAt: ctx.runNow,
+        updatedAt: ctx.runNow,
+      },
+    );
+
+  const linked = await tx.sourceArticle.updateMany({
+    where: {
+      id: { in: storyInput.uniqueSourceArticleIds },
+      digestId: ctx.digestId,
+      storyId: null,
+    },
+    data: { storyId: createdStoryId },
+  });
+
+  if (linked.count === 0) {
+    await tx.story.delete({ where: { id: createdStoryId } });
+    return null;
+  }
+
+  if (linked.count !== storyInput.uniqueSourceArticleIds.length) {
+    const actualSourceCount = await countDistinctLinkedPublishers(
+      tx,
+      createdStoryId,
+    );
+    if (actualSourceCount !== initialSourceCount) {
+      await tx.story.update({
+        where: { id: createdStoryId },
+        data: { sourceCount: actualSourceCount },
+      });
+    }
+  }
+
+  return { usedCandidateId };
 }
 
 async function processTopicChunk(
@@ -760,6 +1038,7 @@ async function processTopicChunk(
   topicId: string,
   chunk: readonly PersistedIngestArticle[],
   candidates: readonly StorylineCandidateInput[],
+  existingStories: readonly ExistingStoryInput[],
   deps: Pick<
     SynthesizeDigestStoriesDeps,
     "prisma" | "logger" | "storySynthesizer" | "digestId" | "runNow"
@@ -768,12 +1047,17 @@ async function processTopicChunk(
     llmTimeoutMs: number;
     maxArticlePromptChars: number;
   },
-): Promise<{ createdCount: number; linkedCandidateIds: string[] }> {
+): Promise<{
+  persistedCount: number;
+  linkedCandidateIds: string[];
+  mergedUpdates: ExistingStoryInput[];
+}> {
   const inputs = chunk.map((a) =>
     toSynthesisInput(a, options.maxArticlePromptChars),
   );
   const chunkArticlesById = new Map(chunk.map((a) => [a.id, a]));
   const allowedCandidateIds = new Set(candidates.map((c) => c.id));
+  const existingStoriesById = new Map(existingStories.map((s) => [s.id, s]));
 
   let validation: ReturnType<typeof validateSynthesisStories>;
   try {
@@ -782,6 +1066,7 @@ async function processTopicChunk(
         deps.storySynthesizer.synthesizeTopic(topicSlug, inputs, {
           signal,
           candidates,
+          existingStories,
         }),
       options.llmTimeoutMs,
       `LLM synthesizeTopic (${topicSlug})`,
@@ -790,6 +1075,7 @@ async function processTopicChunk(
       raw,
       chunkArticlesById,
       allowedCandidateIds,
+      existingStoriesById,
       deps.logger,
       topicSlug,
     );
@@ -803,75 +1089,59 @@ async function processTopicChunk(
       reason: validation.reason,
       articleCount: chunk.length,
     });
-    return { createdCount: 0, linkedCandidateIds: [] };
+    return { persistedCount: 0, linkedCandidateIds: [], mergedUpdates: [] };
   }
 
   if (validation.stories.length === 0) {
-    return { createdCount: 0, linkedCandidateIds: [] };
+    return { persistedCount: 0, linkedCandidateIds: [], mergedUpdates: [] };
   }
 
+  const persistCtx: PersistStoryContext = {
+    logger: deps.logger,
+    digestId: deps.digestId,
+    runNow: deps.runNow,
+    topicId,
+    topicSlug,
+    chunkArticlesById,
+  };
+
   return deps.prisma.$transaction(async (tx) => {
-    let createdCount = 0;
+    let persistedCount = 0;
     const linkedCandidateIds: string[] = [];
+    const mergedUpdates: ExistingStoryInput[] = [];
 
-    for (const storyInput of validation.stories) {
-      const initialSourceCount = countDistinctPublishersForArticleIds(
-        storyInput.uniqueSourceArticleIds,
-        chunkArticlesById,
-      );
-      const { id: createdStoryId, usedCandidateId } =
-        await createStoryWithRaceFallback(
+    for (const validatedStory of validation.stories) {
+      let storyInput = validatedStory;
+
+      if (storyInput.mergeIntoStoryId !== null) {
+        const merge = await mergeIntoExistingStory(
           tx,
-          deps.logger,
-          topicSlug,
+          persistCtx,
           storyInput,
-          {
-            digestId: deps.digestId,
-            topicId,
-            title: storyInput.title,
-            summary: storyInput.summary,
-            keyPoints: storyInput.keyPoints,
-            perspectiveComparison: storyInput.perspectiveComparison,
-            sourceCount: initialSourceCount,
-            createdAt: deps.runNow,
-            updatedAt: deps.runNow,
-          },
+          storyInput.mergeIntoStoryId,
         );
+        if (merge.kind === "merged") {
+          mergedUpdates.push(merge.update);
+          persistedCount += 1;
+          continue;
+        }
+        if (merge.kind === "skipped") {
+          continue;
+        }
+        storyInput = merge.storyInput;
+      }
 
-      const linked = await tx.sourceArticle.updateMany({
-        where: {
-          id: { in: storyInput.uniqueSourceArticleIds },
-          digestId: deps.digestId,
-          storyId: null,
-        },
-        data: { storyId: createdStoryId },
-      });
-
-      if (linked.count === 0) {
-        await tx.story.delete({ where: { id: createdStoryId } });
+      const created = await createStoryFromCluster(tx, persistCtx, storyInput);
+      if (created === null) {
         continue;
       }
-
-      if (linked.count !== storyInput.uniqueSourceArticleIds.length) {
-        const actualSourceCount = await countDistinctLinkedPublishers(
-          tx,
-          createdStoryId,
-        );
-        if (actualSourceCount !== initialSourceCount) {
-          await tx.story.update({
-            where: { id: createdStoryId },
-            data: { sourceCount: actualSourceCount },
-          });
-        }
+      if (created.usedCandidateId !== null) {
+        linkedCandidateIds.push(created.usedCandidateId);
       }
-
-      if (usedCandidateId !== null) {
-        linkedCandidateIds.push(usedCandidateId);
-      }
-      createdCount += 1;
+      persistedCount += 1;
     }
 
-    return { createdCount, linkedCandidateIds };
+    return { persistedCount, linkedCandidateIds, mergedUpdates };
   });
 }
 
@@ -1009,6 +1279,13 @@ export async function synthesizeDigestStories(
         maxSummaryChars: maxCandidateSummaryChars,
       });
 
+      let existingStories: ExistingStoryInput[] = deps.force
+        ? []
+        : await loadExistingSameDayStories(deps.prisma, {
+            digestId: deps.digestId,
+            topicId: plan.topicId,
+          });
+
       let topicCreated = 0;
       for (const chunk of plan.chunks) {
         const result = await processTopicChunk(
@@ -1016,6 +1293,7 @@ export async function synthesizeDigestStories(
           plan.topicId,
           chunk,
           availableCandidates,
+          existingStories,
           {
             prisma: deps.prisma,
             logger: deps.logger,
@@ -1028,7 +1306,15 @@ export async function synthesizeDigestStories(
             maxArticlePromptChars,
           },
         );
-        topicCreated += result.createdCount;
+        topicCreated += result.persistedCount;
+        if (result.mergedUpdates.length > 0) {
+          const updatesById = new Map(
+            result.mergedUpdates.map((story) => [story.id, story]),
+          );
+          existingStories = existingStories.map(
+            (story) => updatesById.get(story.id) ?? story,
+          );
+        }
         if (result.linkedCandidateIds.length > 0) {
           const usedSet = new Set(result.linkedCandidateIds);
           availableCandidates = availableCandidates.filter(
