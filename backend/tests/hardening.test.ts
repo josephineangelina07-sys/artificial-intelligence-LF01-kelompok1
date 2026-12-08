@@ -380,6 +380,45 @@ describe("Ticket 08 hardening HTTP seam", () => {
       }
     });
 
+    it("rate limits /api/v1/users per IP with RATE_LIMITED and leaves /health unaffected", async () => {
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier: createFakeAuthVerifier(),
+        rateLimits: { publicPerMinute: 2, ingestPerMinute: 2 },
+      });
+
+      expect(
+        (
+          await request(app)
+            .get("/api/v1/users/me")
+            .set("Authorization", "Bearer token-a")
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await request(app)
+            .get("/api/v1/users/me")
+            .set("Authorization", "Bearer token-a")
+        ).status,
+      ).toBe(200);
+
+      const limited = await request(app)
+        .get("/api/v1/users/me")
+        .set("Authorization", "Bearer token-a");
+      expect(limited.status).toBe(429);
+      expect(limited.body).toEqual({
+        success: false,
+        data: null,
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many requests, please slow down",
+        },
+      });
+
+      expect((await request(app).get("/api/v1/health")).status).toBe(200);
+    });
+
     it("rate limits the ingest endpoint with its own budget", async () => {
       const app = createApp({
         prisma,
@@ -407,6 +446,70 @@ describe("Ticket 08 hardening HTTP seam", () => {
       const res = await request(app).get("/api/v1/health");
       expect(res.headers["x-content-type-options"]).toBe("nosniff");
       expect(res.headers["x-powered-by"]).toBeUndefined();
+    });
+
+    it("logs errorName, errorMessage, and stack on unexpected 500 without leaking auth headers, body, or PII", async () => {
+      const errorLogs: Array<{
+        message: string;
+        context?: Record<string, unknown>;
+      }> = [];
+      const capturingLogger: Logger = {
+        info: () => {},
+        warn: () => {},
+        error: (message, context) => {
+          errorLogs.push({ message, context });
+        },
+      };
+
+      const failingAuthVerifier: AuthVerifier = {
+        async verifyToken() {
+          throw new Error("Upstream auth service crashed");
+        },
+      };
+
+      const app = createApp({
+        prisma,
+        logger: capturingLogger,
+        authVerifier: failingAuthVerifier,
+      });
+
+      const res = await request(app)
+        .patch("/api/v1/users/me/topics")
+        .set("Authorization", "Bearer super-secret-jwt-token")
+        .send({
+          topicSlugs: ["teknologi"],
+          secretNote: "user-pii@private.example",
+        });
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({
+        success: false,
+        data: null,
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "Internal server error",
+        },
+      });
+
+      expect(errorLogs).toHaveLength(1);
+      expect(errorLogs[0]?.message).toBe("Unhandled request error");
+      expect(errorLogs[0]?.context).toMatchObject({
+        method: "PATCH",
+        path: "/api/v1/users/me/topics",
+        errorName: "Error",
+        errorMessage: "Upstream auth service crashed",
+      });
+      expect(typeof errorLogs[0]?.context?.["stack"]).toBe("string");
+      expect(errorLogs[0]?.context?.["stack"]).toContain(
+        "Upstream auth service crashed",
+      );
+
+      const serialized = JSON.stringify(errorLogs[0]);
+      expect(serialized).not.toContain("super-secret-jwt-token");
+      expect(serialized).not.toContain("Bearer");
+      expect(serialized).not.toContain("user-pii@private.example");
+      expect(serialized).not.toContain("secretNote");
+      expect(serialized).not.toContain("topicSlugs");
     });
   });
 });

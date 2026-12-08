@@ -25,6 +25,7 @@ import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
 import { parseMaxArticlesPerTopic } from "./lib/ingest/synthesizer.js";
 import { createLogger } from "./lib/logger.js";
+import { createGracefulShutdown } from "./lib/shutdown.js";
 import {
   parseRateLimitConfig,
   parseTrustProxy,
@@ -182,28 +183,17 @@ const server = app.listen(port, () => {
   logger.info("NewsBit backend listening", { port, corsOrigin });
 });
 
-function shutdown(signal: string): void {
-  logger.info("Shutting down server", { signal });
-  ingestScheduler?.stop();
-  server.close(() => {
-    void prisma
-      .$disconnect()
-      .then(() => {
-        process.exit(0);
-      })
-      .catch((err: unknown) => {
-        logger.error("Failed to disconnect Prisma cleanly", {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        process.exit(1);
-      });
-  });
-}
+const shutdown = createGracefulShutdown({
+  server,
+  disconnect: () => prisma.$disconnect(),
+  stopScheduler: () => ingestScheduler?.stop(),
+  logger,
+});
 
 process.on("SIGINT", () => {
-  void shutdown("SIGINT");
+  shutdown("SIGINT");
 });
 
 process.on("SIGTERM", () => {
-  void shutdown("SIGTERM");
+  shutdown("SIGTERM");
 });

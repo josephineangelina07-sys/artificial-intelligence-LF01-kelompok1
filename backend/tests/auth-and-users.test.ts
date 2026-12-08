@@ -1,7 +1,15 @@
 import dotenv from "dotenv";
 import express from "express";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createApp } from "../src/app.js";
 import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
@@ -257,6 +265,134 @@ describe("Auth and Users HTTP seam", () => {
 
       const existing = await prisma.user.findUnique({ where: { id: userAId } });
       expect(existing?.displayName).toBe("Original User");
+    });
+
+    it("skips DB writes and leaves User.updatedAt untouched when email and displayName are unchanged", async () => {
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: {
+            id: userAId,
+            email: "unchanged@example.com",
+            displayName: "Jose",
+          },
+        },
+      });
+      const app = createApp({ prisma, logger: silentLogger, authVerifier });
+
+      const firstRes = await request(app)
+        .get("/api/v1/users/me")
+        .set("Authorization", "Bearer token-a");
+      expect(firstRes.status).toBe(200);
+
+      await prisma.$executeRaw`UPDATE "User" SET "updatedAt" = '2020-01-01T00:00:00.000Z'::timestamptz WHERE id = ${userAId}::uuid`;
+
+      const updateSpy = vi.spyOn(prisma.user, "update");
+      const upsertSpy = vi.spyOn(prisma.user, "upsert");
+      const createSpy = vi.spyOn(prisma.user, "create");
+      try {
+        const secondRes = await request(app)
+          .get("/api/v1/users/me")
+          .set("Authorization", "Bearer token-a");
+        expect(secondRes.status).toBe(200);
+        expect(updateSpy).not.toHaveBeenCalled();
+        expect(upsertSpy).not.toHaveBeenCalled();
+        expect(createSpy).not.toHaveBeenCalled();
+      } finally {
+        updateSpy.mockRestore();
+        upsertSpy.mockRestore();
+        createSpy.mockRestore();
+      }
+
+      const persisted = await prisma.user.findUniqueOrThrow({
+        where: { id: userAId },
+      });
+      expect(persisted.updatedAt.toISOString()).toBe(
+        "2020-01-01T00:00:00.000Z",
+      );
+    });
+
+    it("updates User when displayName or email changes and returns 409 CONFLICT if new email belongs to another user", async () => {
+      let userAEmail = "a@example.com";
+      let userADisplayName: string | null = "Alice";
+
+      const authVerifier: AuthVerifier = {
+        async verifyToken(token: string): Promise<AuthVerifyResult> {
+          if (token === "token-a") {
+            return {
+              ok: true,
+              user: {
+                id: userAId,
+                email: userAEmail,
+                displayName: userADisplayName,
+              },
+            };
+          }
+          if (token === "token-b") {
+            return {
+              ok: true,
+              user: {
+                id: userBId,
+                email: "b@example.com",
+                displayName: "Bob",
+              },
+            };
+          }
+          return { ok: false, reason: "invalid" };
+        },
+      };
+      const app = createApp({ prisma, logger: silentLogger, authVerifier });
+
+      expect(
+        (
+          await request(app)
+            .get("/api/v1/users/me")
+            .set("Authorization", "Bearer token-a")
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await request(app)
+            .get("/api/v1/users/me")
+            .set("Authorization", "Bearer token-b")
+        ).status,
+      ).toBe(200);
+
+      userADisplayName = "Alice Updated";
+      const nameUpdateRes = await request(app)
+        .get("/api/v1/users/me")
+        .set("Authorization", "Bearer token-a");
+      expect(nameUpdateRes.status).toBe(200);
+      expect(
+        (await prisma.user.findUniqueOrThrow({ where: { id: userAId } }))
+          .displayName,
+      ).toBe("Alice Updated");
+
+      userAEmail = "a.new@example.com";
+      const emailUpdateRes = await request(app)
+        .get("/api/v1/users/me")
+        .set("Authorization", "Bearer token-a");
+      expect(emailUpdateRes.status).toBe(200);
+      expect(
+        (await prisma.user.findUniqueOrThrow({ where: { id: userAId } })).email,
+      ).toBe("a.new@example.com");
+
+      userAEmail = "b@example.com";
+      const conflictRes = await request(app)
+        .get("/api/v1/users/me")
+        .set("Authorization", "Bearer token-a");
+      expect(conflictRes.status).toBe(409);
+      expect(conflictRes.body).toEqual({
+        success: false,
+        data: null,
+        error: {
+          code: "CONFLICT",
+          message: "Email is already associated with another user",
+        },
+      });
+      expect(
+        (await prisma.user.findUniqueOrThrow({ where: { id: userAId } })).email,
+      ).toBe("a.new@example.com");
     });
   });
 
@@ -548,7 +684,11 @@ describe("Auth and Users HTTP seam", () => {
       const authVerifier = createFakeAuthVerifier({
         "token-a": {
           ok: true,
-          user: { id: userId, email: "guest-up@example.com", displayName: "Opt" },
+          user: {
+            id: userId,
+            email: "guest-up@example.com",
+            displayName: "Opt",
+          },
         },
       });
       const app = createOptionalAuthTestApp(authVerifier);

@@ -40,19 +40,56 @@ function isPrismaUniqueViolation(
   );
 }
 
-async function upsertAuthUser(
+const EMAIL_CONFLICT_MESSAGE = "Email is already associated with another user";
+
+function isUnchangedAuthUser(
+  existing: AuthenticatedUser,
+  verified: VerifiedAuthUser,
+): boolean {
+  return (
+    existing.email === verified.email &&
+    existing.displayName === verified.displayName
+  );
+}
+
+async function updateAuthUser(
   prisma: PrismaClient,
   verified: VerifiedAuthUser,
 ): Promise<AuthenticatedUser> {
   try {
-    return await prisma.user.upsert({
+    return await prisma.user.update({
       where: { id: verified.id },
-      create: {
-        id: verified.id,
+      data: {
         email: verified.email,
         displayName: verified.displayName,
       },
-      update: {
+    });
+  } catch (err: unknown) {
+    if (isPrismaUniqueViolation(err)) {
+      throw new AppError(409, "CONFLICT", EMAIL_CONFLICT_MESSAGE);
+    }
+    throw err;
+  }
+}
+
+async function upsertAuthUser(
+  prisma: PrismaClient,
+  verified: VerifiedAuthUser,
+): Promise<AuthenticatedUser> {
+  const existing = await prisma.user.findUnique({
+    where: { id: verified.id },
+  });
+
+  if (existing) {
+    return isUnchangedAuthUser(existing, verified)
+      ? existing
+      : updateAuthUser(prisma, verified);
+  }
+
+  try {
+    return await prisma.user.create({
+      data: {
+        id: verified.id,
         email: verified.email,
         displayName: verified.displayName,
       },
@@ -67,31 +104,12 @@ async function upsertAuthUser(
     });
 
     if (existingById) {
-      try {
-        return await prisma.user.update({
-          where: { id: verified.id },
-          data: {
-            email: verified.email,
-            displayName: verified.displayName,
-          },
-        });
-      } catch (retryErr: unknown) {
-        if (isPrismaUniqueViolation(retryErr)) {
-          throw new AppError(
-            409,
-            "CONFLICT",
-            "Email is already associated with another user",
-          );
-        }
-        throw retryErr;
-      }
+      return isUnchangedAuthUser(existingById, verified)
+        ? existingById
+        : updateAuthUser(prisma, verified);
     }
 
-    throw new AppError(
-      409,
-      "CONFLICT",
-      "Email is already associated with another user",
-    );
+    throw new AppError(409, "CONFLICT", EMAIL_CONFLICT_MESSAGE);
   }
 }
 

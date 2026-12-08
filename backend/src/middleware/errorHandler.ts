@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { AppError, fail } from "../lib/envelope.js";
+import { formatErrorReason } from "../lib/ingest/collector.js";
 import type { Logger } from "../lib/logger.js";
 
 function isJsonSyntaxError(err: unknown): boolean {
@@ -36,6 +37,8 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       method: req.method,
       path: req.originalUrl,
       errorName: err instanceof Error ? err.name : "UnknownError",
+      errorMessage: formatErrorReason(err),
+      stack: err instanceof Error ? err.stack : undefined,
     });
 
     res.status(500).json(fail("INTERNAL_ERROR", "Internal server error"));

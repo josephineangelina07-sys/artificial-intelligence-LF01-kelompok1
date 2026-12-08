@@ -112,6 +112,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/api/v1/stories", publicRateLimiter);
   app.use("/api/v1/bookmarks", publicRateLimiter);
   app.use("/api/v1/history", publicRateLimiter);
+  app.use("/api/v1/users", publicRateLimiter);
   app.post("/api/v1/internal/ingest", ingestRateLimiter);
   app.get("/api/v1/internal/ingest/:runId", publicRateLimiter);
 
