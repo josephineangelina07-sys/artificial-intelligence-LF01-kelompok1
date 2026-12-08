@@ -673,4 +673,185 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
       });
     });
   });
+
+  describe("Slice 5: Storyline Context & Empty Refusal Citations", () => {
+    it("forwards whatsNew and previousStory summary without loading previousStory SourceArticles", async () => {
+      const topic = await prisma.topic.findUniqueOrThrow({
+        where: { slug: "ekonomi" },
+        select: { id: true },
+      });
+
+      const prevDigest = await prisma.digest.create({
+        data: { digestDate: "2026-12-02" },
+      });
+      const prevStory = await prisma.story.create({
+        data: {
+          digestId: prevDigest.id,
+          topicId: topic.id,
+          title: "Judul Kemarin",
+          summary: "Ringkasan kejadian kemarin.",
+          keyPoints: ["Poin kemarin"],
+          perspectiveComparison: [],
+          sourceCount: 1,
+        },
+        select: { id: true },
+      });
+      await prisma.sourceArticle.create({
+        data: {
+          digestId: prevDigest.id,
+          storyId: prevStory.id,
+          sourceName: "CNN Indonesia",
+          canonicalUrl: "https://example.com/prev/1",
+          title: "Artikel Kemarin",
+          extractedText: "PREVIOUS_STORY_FULL_TEXT_SHOULD_NOT_LOAD",
+          isExcerptOnly: false,
+          publishedAt: new Date("2026-12-02T08:00:00.000Z"),
+        },
+      });
+
+      const currentDigest = await prisma.digest.create({
+        data: { digestDate: "2026-12-03" },
+      });
+      const linkedStory = await prisma.story.create({
+        data: {
+          digestId: currentDigest.id,
+          topicId: topic.id,
+          title: "Judul Hari Ini",
+          summary: "Ringkasan kejadian hari ini.",
+          keyPoints: ["Poin hari ini"],
+          perspectiveComparison: [],
+          previousStoryId: prevStory.id,
+          whatsNew: "BI resmi menahan suku bunga acuan.",
+          sourceCount: 1,
+        },
+        select: { id: true },
+      });
+      await prisma.sourceArticle.create({
+        data: {
+          digestId: currentDigest.id,
+          storyId: linkedStory.id,
+          sourceName: "Detik",
+          canonicalUrl: "https://example.com/curr/1",
+          title: "Artikel Hari Ini",
+          extractedText: "Teks hari ini.",
+          isExcerptOnly: false,
+          publishedAt: new Date("2026-12-03T08:00:00.000Z"),
+        },
+      });
+
+      const standaloneStory = await prisma.story.create({
+        data: {
+          digestId: currentDigest.id,
+          topicId: topic.id,
+          title: "Judul Mandiri",
+          summary: "Ringkasan mandiri.",
+          keyPoints: ["Poin mandiri"],
+          perspectiveComparison: [],
+          sourceCount: 0,
+        },
+        select: { id: true },
+      });
+
+      const capturedInputs: StoryChatStreamInput[] = [];
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply(input) {
+            capturedInputs.push(input);
+            yield { type: "delta", text: "Perkembangan baru [1]." };
+            yield { type: "citations", citations: [] };
+          },
+        },
+      });
+
+      const linkedRes = await request(app)
+        .post(`/api/v1/stories/${linkedStory.id}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Apa yang baru dibanding kemarin?" })
+        .buffer(true);
+      expect(linkedRes.status).toBe(200);
+
+      const standaloneRes = await request(app)
+        .post(`/api/v1/stories/${standaloneStory.id}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Apa intinya?" })
+        .buffer(true);
+      expect(standaloneRes.status).toBe(200);
+
+      expect(capturedInputs).toHaveLength(2);
+      expect(capturedInputs[0].story.whatsNew).toBe(
+        "BI resmi menahan suku bunga acuan.",
+      );
+      expect(capturedInputs[0].story.previousStory).toEqual({
+        digestDate: "2026-12-02",
+        title: "Judul Kemarin",
+        summary: "Ringkasan kejadian kemarin.",
+      });
+      expect(capturedInputs[0].story.sourceArticles).toHaveLength(1);
+      expect(JSON.stringify(capturedInputs[0].story)).not.toContain(
+        "PREVIOUS_STORY_FULL_TEXT_SHOULD_NOT_LOAD",
+      );
+
+      expect(capturedInputs[1].story.whatsNew).toBeNull();
+      expect(capturedInputs[1].story.previousStory).toBeNull();
+    });
+
+    it("emits and persists empty citations [] when the agent returns no citations on refusal", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply() {
+            yield {
+              type: "delta",
+              text: "Informasi tersebut tidak ditemukan dalam sumber berita yang tersedia.",
+            };
+            yield { type: "citations", citations: [] };
+          },
+        },
+      });
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Berapa target tahun 2030?" })
+        .buffer(true);
+
+      expect(postRes.status).toBe(200);
+      const events = parseSseEvents(postRes.text);
+      expect(events.map((e) => e.event)).toEqual([
+        "message_start",
+        "delta",
+        "sources",
+        "message_end",
+      ]);
+      expect(events[2].data).toEqual({ citations: [] });
+
+      const getRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.data.messages).toHaveLength(2);
+      expect(getRes.body.data.messages[0].citations).toBeNull();
+      expect(getRes.body.data.messages[1].citations).toEqual([]);
+    });
+  });
 });

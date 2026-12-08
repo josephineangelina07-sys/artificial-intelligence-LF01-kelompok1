@@ -19,6 +19,7 @@ vi.mock("openai", () => ({
 }));
 
 import {
+  CHAT_SYSTEM_INSTRUCTION,
   createOpenRouterStoryChatAgent,
   type StoryChatStreamChunk,
 } from "../src/lib/chat/openrouter.js";
@@ -62,6 +63,7 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     if (originalApiKey === undefined) {
       delete process.env["OPENROUTER_API_KEY"];
     } else {
@@ -252,6 +254,8 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
         summary: "Ringkasan",
         keyPoints: ["Poin"],
         perspectiveComparison: [],
+        whatsNew: null,
+        previousStory: null,
         sourceArticles: [
           {
             id: "art-1",
@@ -273,6 +277,8 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
 
     const chatCall = createCompletionMock.mock.calls[0][0];
     expect(chatCall.stream).toBe(true);
+    expect(chatCall.max_tokens).toBe(2_048);
+    expect(chatCall.stream_options).toEqual({ include_usage: true });
     expect(chatCall.reasoning).toEqual({ effort: "low", exclude: true });
     expect(chatCall.provider).toBeUndefined();
 
@@ -329,6 +335,8 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
         summary: "Ringkasan",
         keyPoints: ["Poin"],
         perspectiveComparison: [],
+        whatsNew: null,
+        previousStory: null,
         sourceArticles: [],
       },
       history: [],
@@ -451,6 +459,8 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
         summary: "Ringkasan",
         keyPoints: ["Poin"],
         perspectiveComparison: [],
+        whatsNew: null,
+        previousStory: null,
         sourceArticles: [
           {
             id: "art-1",
@@ -472,12 +482,7 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
 
     expect(chunks).toEqual([
       { type: "delta", text: "Aman." },
-      {
-        type: "citations",
-        citations: [
-          { title: "Detik: Judul Artikel", url: "https://finance.detik.com/1" },
-        ],
-      },
+      { type: "citations", citations: [] },
     ]);
     expect(infoCalls).toHaveLength(1);
 
@@ -488,5 +493,372 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
     );
     await expect(synthesizer.classifyTopics([])).resolves.toBe("");
     await expect(synthesizer.synthesizeTopic("ekonomi", [])).resolves.toBe("");
+  });
+
+  it("includes whatsNew, previousStory summary, and [1]/[2] indexed sourceArticles in the grounded system prompt", async () => {
+    async function* fakeStream() {
+      yield { choices: [{ delta: { content: "Perkembangan baru [1]." } }] };
+    }
+    createCompletionMock
+      .mockResolvedValueOnce(fakeStream())
+      .mockResolvedValueOnce(fakeStream());
+
+    const agent = createOpenRouterStoryChatAgent(
+      "test-key",
+      "openai/gpt-oss-120b",
+    );
+
+    const baseArticles = [
+      {
+        id: "art-1",
+        sourceName: "CNN Indonesia",
+        title: "Berita Pertama",
+        url: "https://cnn.example.com/1",
+        extractedText: "Isi pertama",
+        isExcerptOnly: false,
+        publishedAt: new Date("2026-12-03T01:00:00.000Z"),
+      },
+      {
+        id: "art-2",
+        sourceName: "Detik",
+        title: "Berita Kedua",
+        url: "https://detik.example.com/2",
+        extractedText: "Isi kedua",
+        isExcerptOnly: true,
+        publishedAt: new Date("2026-12-03T02:00:00.000Z"),
+      },
+    ];
+
+    for await (const chunk of agent.streamReply({
+      story: {
+        id: "story-2",
+        digestDate: "2026-12-03",
+        topicSlug: "ekonomi",
+        topicName: "Ekonomi",
+        title: "Judul Lanjutan",
+        summary: "Ringkasan hari ini",
+        keyPoints: ["Poin 1"],
+        perspectiveComparison: [],
+        whatsNew: "Kemenkeu merilis aturan turunan baru.",
+        previousStory: {
+          digestDate: "2026-12-02",
+          title: "Judul Kemarin",
+          summary: "Ringkasan kemarin",
+        },
+        sourceArticles: baseArticles,
+      },
+      history: [],
+      userMessage: "Apa yang baru dibanding kemarin?",
+      systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+    })) {
+      expect(chunk).toBeDefined();
+    }
+
+    for await (const chunk of agent.streamReply({
+      story: {
+        id: "story-3",
+        digestDate: "2026-12-03",
+        topicSlug: "ekonomi",
+        topicName: "Ekonomi",
+        title: "Judul Mandiri",
+        summary: "Ringkasan mandiri",
+        keyPoints: ["Poin 1"],
+        perspectiveComparison: [],
+        whatsNew: null,
+        previousStory: null,
+        sourceArticles: baseArticles,
+      },
+      history: [],
+      userMessage: "Apa intinya?",
+      systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+    })) {
+      expect(chunk).toBeDefined();
+    }
+
+    const withStorylinePrompt = createCompletionMock.mock.calls[0][0]
+      .messages[0].content as string;
+    expect(withStorylinePrompt).toContain("[1]");
+    expect(withStorylinePrompt).toContain("[2]");
+    expect(withStorylinePrompt.toLowerCase()).toContain("tidak ditemukan");
+
+    const marker = "Story Grounding Context (JSON):\n";
+    const jsonWithStoryline = JSON.parse(
+      withStorylinePrompt.slice(
+        withStorylinePrompt.indexOf(marker) + marker.length,
+      ),
+    );
+    expect(jsonWithStoryline.whatsNew).toBe(
+      "Kemenkeu merilis aturan turunan baru.",
+    );
+    expect(jsonWithStoryline.previousStory).toEqual({
+      digestDate: "2026-12-02",
+      title: "Judul Kemarin",
+      summary: "Ringkasan kemarin",
+    });
+    expect(jsonWithStoryline.sourceArticles[0].citation).toBe("[1]");
+    expect(jsonWithStoryline.sourceArticles[1].citation).toBe("[2]");
+
+    const withoutStorylinePrompt = createCompletionMock.mock.calls[1][0]
+      .messages[0].content as string;
+    const jsonWithoutStoryline = JSON.parse(
+      withoutStorylinePrompt.slice(
+        withoutStorylinePrompt.indexOf(marker) + marker.length,
+      ),
+    );
+    expect(jsonWithoutStoryline.whatsNew).toBeNull();
+    expect(jsonWithoutStoryline.previousStory).toBeNull();
+  });
+
+  it("extracts citations from [N] markers and verbatim URLs and returns [] on refusals or out-of-bounds markers", async () => {
+    const articles = [
+      {
+        id: "art-1",
+        sourceName: "CNN Indonesia",
+        title: "Berita Satu",
+        url: "https://cnn.example.com/1",
+        extractedText: "Teks 1",
+        isExcerptOnly: false,
+        publishedAt: new Date("2026-12-03T01:00:00.000Z"),
+      },
+      {
+        id: "art-2",
+        sourceName: "Detik",
+        title: "Berita Dua",
+        url: "https://detik.example.com/2",
+        extractedText: "Teks 2",
+        isExcerptOnly: false,
+        publishedAt: new Date("2026-12-03T02:00:00.000Z"),
+      },
+    ];
+
+    async function collectCitationsForAnswer(answer: string) {
+      async function* fakeStream() {
+        yield { choices: [{ delta: { content: answer } }] };
+      }
+      createCompletionMock.mockResolvedValueOnce(fakeStream());
+      const agent = createOpenRouterStoryChatAgent(
+        "test-key",
+        "openai/gpt-oss-120b",
+      );
+      const chunks: StoryChatStreamChunk[] = [];
+      for await (const chunk of agent.streamReply({
+        story: {
+          id: "story-1",
+          digestDate: "2026-12-03",
+          topicSlug: "ekonomi",
+          topicName: "Ekonomi",
+          title: "Judul",
+          summary: "Ringkasan",
+          keyPoints: ["Poin"],
+          perspectiveComparison: [],
+          whatsNew: null,
+          previousStory: null,
+          sourceArticles: articles,
+        },
+        history: [],
+        userMessage: "Tes",
+        systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+      })) {
+        chunks.push(chunk);
+      }
+      return chunks.find((c) => c.type === "citations");
+    }
+
+    expect(
+      await collectCitationsForAnswer("Fakta menurut sumber [2]."),
+    ).toEqual({
+      type: "citations",
+      citations: [
+        { title: "Detik: Berita Dua", url: "https://detik.example.com/2" },
+      ],
+    });
+
+    expect(
+      await collectCitationsForAnswer("Didukung [1] dan [2], serta ulang [1]."),
+    ).toEqual({
+      type: "citations",
+      citations: [
+        {
+          title: "CNN Indonesia: Berita Satu",
+          url: "https://cnn.example.com/1",
+        },
+        { title: "Detik: Berita Dua", url: "https://detik.example.com/2" },
+      ],
+    });
+
+    expect(
+      await collectCitationsForAnswer(
+        "Lihat [1] dan https://detik.example.com/2 serta https://cnn.example.com/1.",
+      ),
+    ).toEqual({
+      type: "citations",
+      citations: [
+        {
+          title: "CNN Indonesia: Berita Satu",
+          url: "https://cnn.example.com/1",
+        },
+        { title: "Detik: Berita Dua", url: "https://detik.example.com/2" },
+      ],
+    });
+
+    expect(
+      await collectCitationsForAnswer(
+        "Maaf, informasi tersebut tidak ditemukan dalam sumber berita yang tersedia.",
+      ),
+    ).toEqual({
+      type: "citations",
+      citations: [],
+    });
+
+    expect(
+      await collectCitationsForAnswer("Marker tidak valid [0] atau [99]."),
+    ).toEqual({
+      type: "citations",
+      citations: [],
+    });
+  });
+
+  it("aborts hanging chat streams on 20s idle stall timeout, 60s total timeout, and caller abort", async () => {
+    vi.useFakeTimers();
+
+    const agent = createOpenRouterStoryChatAgent(
+      "test-key",
+      "openai/gpt-oss-120b",
+    );
+    const baseInput = {
+      story: {
+        id: "story-1",
+        digestDate: "2026-12-03",
+        topicSlug: "ekonomi",
+        topicName: "Ekonomi",
+        title: "Judul",
+        summary: "Ringkasan",
+        keyPoints: ["Poin"],
+        perspectiveComparison: [],
+        whatsNew: null,
+        previousStory: null,
+        sourceArticles: [],
+      },
+      history: [],
+      userMessage: "Tes timeout",
+      systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+    };
+
+    // 1. 20s idle stall timeout
+    let stallSignal: AbortSignal | undefined;
+    createCompletionMock.mockImplementationOnce(
+      (_params: unknown, opts?: { signal?: AbortSignal }) => {
+        stallSignal = opts?.signal;
+        return Promise.resolve({
+          [Symbol.asyncIterator]() {
+            let count = 0;
+            return {
+              next() {
+                count += 1;
+                if (count === 1) {
+                  return Promise.resolve({
+                    done: false,
+                    value: { choices: [{ delta: { content: "Awal " } }] },
+                  });
+                }
+                return new Promise(() => {});
+              },
+            };
+          },
+        });
+      },
+    );
+
+    const stallChunks: StoryChatStreamChunk[] = [];
+    const stallRun = (async () => {
+      for await (const chunk of agent.streamReply(baseInput)) {
+        stallChunks.push(chunk);
+      }
+    })();
+    const stallRejection = expect(stallRun).rejects.toThrow();
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(stallChunks).toEqual([{ type: "delta", text: "Awal " }]);
+    expect(stallSignal?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await stallRejection;
+    expect(stallSignal?.aborted).toBe(true);
+
+    // 2. 60s total timeout even when chunks arrive every 15s (resetting stall timer)
+    let totalSignal: AbortSignal | undefined;
+    createCompletionMock.mockImplementationOnce(
+      (_params: unknown, opts?: { signal?: AbortSignal }) => {
+        totalSignal = opts?.signal;
+        return Promise.resolve({
+          [Symbol.asyncIterator]() {
+            return {
+              next() {
+                return new Promise((resolve) => {
+                  setTimeout(() => {
+                    resolve({
+                      done: false,
+                      value: { choices: [{ delta: { content: "tick " } }] },
+                    });
+                  }, 15_000);
+                });
+              },
+            };
+          },
+        });
+      },
+    );
+
+    const totalChunks: StoryChatStreamChunk[] = [];
+    const totalRun = (async () => {
+      for await (const chunk of agent.streamReply(baseInput)) {
+        totalChunks.push(chunk);
+      }
+    })();
+    const totalRejection = expect(totalRun).rejects.toThrow();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(totalChunks).toHaveLength(3);
+    expect(totalSignal?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await totalRejection;
+    expect(totalSignal?.aborted).toBe(true);
+
+    // 3. Caller signal abort propagates immediately
+    let callerAbortUpstreamSignal: AbortSignal | undefined;
+    createCompletionMock.mockImplementationOnce(
+      (_params: unknown, opts?: { signal?: AbortSignal }) => {
+        callerAbortUpstreamSignal = opts?.signal;
+        return Promise.resolve({
+          [Symbol.asyncIterator]() {
+            return {
+              next() {
+                return new Promise(() => {});
+              },
+            };
+          },
+        });
+      },
+    );
+
+    const callerController = new AbortController();
+    const callerRun = (async () => {
+      for await (const chunk of agent.streamReply({
+        ...baseInput,
+        signal: callerController.signal,
+      })) {
+        expect(chunk).toBeDefined();
+      }
+    })();
+    const callerRejection = expect(callerRun).rejects.toThrow();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callerAbortUpstreamSignal?.aborted).toBe(false);
+    callerController.abort(new Error("Client disconnected"));
+    await callerRejection;
+    expect(callerAbortUpstreamSignal?.aborted).toBe(true);
   });
 });

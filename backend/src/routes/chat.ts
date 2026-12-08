@@ -38,8 +38,16 @@ const STORY_CHAT_CONTEXT_SELECT = {
   summary: true,
   keyPoints: true,
   perspectiveComparison: true,
+  whatsNew: true,
   digest: { select: { digestDate: true } },
   topic: { select: { slug: true, name: true } },
+  previousStory: {
+    select: {
+      title: true,
+      summary: true,
+      digest: { select: { digestDate: true } },
+    },
+  },
   sourceArticles: {
     select: {
       id: true,
@@ -118,6 +126,14 @@ function buildChatStoryContext(story: StoryWithChatContext): ChatStoryContext {
     summary: story.summary,
     keyPoints: asStringArray(story.keyPoints),
     perspectiveComparison: asPerspectiveComparison(story.perspectiveComparison),
+    whatsNew: story.whatsNew,
+    previousStory: story.previousStory
+      ? {
+          digestDate: story.previousStory.digest.digestDate,
+          title: story.previousStory.title,
+          summary: story.previousStory.summary,
+        }
+      : null,
     sourceArticles: cappedArticles,
   };
 }
