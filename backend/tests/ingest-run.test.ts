@@ -483,6 +483,22 @@ describe("Async IngestRun lease, polling & cron mutual exclusion", () => {
       error: () => {},
     };
 
+    const noopIngestAdapters = {
+      articleExtractor: {
+        async extract() {
+          return null;
+        },
+      },
+      storySynthesizer: {
+        async classifyTopics() {
+          return JSON.stringify({ classifications: [] });
+        },
+        async synthesizeTopic() {
+          return JSON.stringify({ stories: [] });
+        },
+      },
+    };
+
     const scheduler = startInProcessIngestScheduler({
       logger: cronLogger,
       now: () => new Date("2026-12-03T04:59:59.990Z"), // 10ms before 05:00 UTC slot
@@ -496,19 +512,7 @@ describe("Async IngestRun lease, polling & cron mutual exclusion", () => {
               return [];
             },
           },
-          articleExtractor: {
-            async extract() {
-              return null;
-            },
-          },
-          storySynthesizer: {
-            async classifyTopics() {
-              return JSON.stringify({ classifications: [] });
-            },
-            async synthesizeTopic() {
-              return JSON.stringify({ stories: [] });
-            },
-          },
+          ...noopIngestAdapters,
           now: () => new Date("2026-12-03T05:00:00.000Z"),
         }),
     });
@@ -546,19 +550,7 @@ describe("Async IngestRun lease, polling & cron mutual exclusion", () => {
           return [];
         },
       },
-      articleExtractor: {
-        async extract() {
-          return null;
-        },
-      },
-      storySynthesizer: {
-        async classifyTopics() {
-          return JSON.stringify({ classifications: [] });
-        },
-        async synthesizeTopic() {
-          return JSON.stringify({ stories: [] });
-        },
-      },
+      ...noopIngestAdapters,
       now: () => httpNow,
     });
 
@@ -582,19 +574,7 @@ describe("Async IngestRun lease, polling & cron mutual exclusion", () => {
             return [];
           },
         },
-        articleExtractor: {
-          async extract() {
-            return null;
-          },
-        },
-        storySynthesizer: {
-          async classifyTopics() {
-            return JSON.stringify({ classifications: [] });
-          },
-          async synthesizeTopic() {
-            return JSON.stringify({ stories: [] });
-          },
-        },
+        ...noopIngestAdapters,
         now: () => httpNow,
       }),
     ).rejects.toBeInstanceOf(IngestAlreadyRunningError);

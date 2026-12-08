@@ -60,6 +60,14 @@ export class IngestAlreadyRunningError extends Error {
   }
 }
 
+const STARTED_INGEST_RUN_SELECT = {
+  id: true,
+  status: true,
+  digestDate: true,
+  force: true,
+  startedAt: true,
+} satisfies Prisma.IngestRunSelect;
+
 interface AcquireLeaseOptions {
   digestDate: string;
   force: boolean;
@@ -97,13 +105,7 @@ async function acquireIngestRunLease(
           startedAt: options.now,
           leaseExpiresAt,
         },
-        select: {
-          id: true,
-          status: true,
-          digestDate: true,
-          force: true,
-          startedAt: true,
-        },
+        select: STARTED_INGEST_RUN_SELECT,
       });
     });
 
@@ -248,19 +250,23 @@ async function executeAcquiredIngestRun(
   }
 }
 
-export async function startIngestRun(
+async function prepareIngestRun(
   deps: RunIngestPipelineDeps,
-): Promise<StartedIngestRun> {
+): Promise<{ started: StartedIngestRun; runNow: Date }> {
   const runNow = deps.now();
-  const digestDate = getWibDateString(runNow);
-  const force = deps.force ?? false;
-
   const started = await acquireIngestRunLease(deps.prisma, {
-    digestDate,
-    force,
+    digestDate: getWibDateString(runNow),
+    force: deps.force ?? false,
     now: runNow,
     leaseDurationMs: DEFAULT_INGEST_LEASE_MS,
   });
+  return { started, runNow };
+}
+
+export async function startIngestRun(
+  deps: RunIngestPipelineDeps,
+): Promise<StartedIngestRun> {
+  const { started, runNow } = await prepareIngestRun(deps);
 
   void executeAcquiredIngestRun(started, runNow, deps).catch(() => undefined);
   return started;
@@ -269,16 +275,7 @@ export async function startIngestRun(
 export async function runIngestPipeline(
   deps: RunIngestPipelineDeps,
 ): Promise<IngestPipelineResult> {
-  const runNow = deps.now();
-  const digestDate = getWibDateString(runNow);
-  const force = deps.force ?? false;
-
-  const started = await acquireIngestRunLease(deps.prisma, {
-    digestDate,
-    force,
-    now: runNow,
-    leaseDurationMs: DEFAULT_INGEST_LEASE_MS,
-  });
+  const { started, runNow } = await prepareIngestRun(deps);
 
   return executeAcquiredIngestRun(started, runNow, deps);
 }
