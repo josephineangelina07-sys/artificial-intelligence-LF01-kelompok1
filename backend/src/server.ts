@@ -15,6 +15,7 @@ import {
   startInProcessIngestScheduler,
   type InProcessIngestScheduler,
 } from "./lib/ingest/cron.js";
+import { formatErrorReason } from "./lib/ingest/collector.js";
 import { loadFeedRegistry } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
@@ -101,29 +102,28 @@ try {
   process.exit(1);
 }
 
-let maxArticlesPerTopic: number;
-try {
-  maxArticlesPerTopic = parseMaxArticlesPerTopic(
-    process.env["INGEST_MAX_ARTICLES_PER_TOPIC"],
-  );
-} catch (err: unknown) {
-  logger.error("Invalid INGEST_MAX_ARTICLES_PER_TOPIC environment variable", {
-    error: err instanceof Error ? err.message : String(err),
-  });
-  process.exit(1);
+function parseEnvOrExit<T>(
+  envName: string,
+  parser: (raw: string | undefined) => T,
+): T {
+  try {
+    return parser(process.env[envName]);
+  } catch (err: unknown) {
+    logger.error(`Invalid ${envName} environment variable`, {
+      error: formatErrorReason(err),
+    });
+    process.exit(1);
+  }
 }
 
-let maxGeneralArticles: number;
-try {
-  maxGeneralArticles = parseMaxGeneralArticles(
-    process.env["INGEST_MAX_GENERAL_ARTICLES"],
-  );
-} catch (err: unknown) {
-  logger.error("Invalid INGEST_MAX_GENERAL_ARTICLES environment variable", {
-    error: err instanceof Error ? err.message : String(err),
-  });
-  process.exit(1);
-}
+const maxArticlesPerTopic = parseEnvOrExit(
+  "INGEST_MAX_ARTICLES_PER_TOPIC",
+  parseMaxArticlesPerTopic,
+);
+const maxGeneralArticles = parseEnvOrExit(
+  "INGEST_MAX_GENERAL_ARTICLES",
+  parseMaxGeneralArticles,
+);
 const ingestConfig = { maxArticlesPerTopic, maxGeneralArticles };
 
 const openRouterConfig = readOptionalOpenRouterConfigFromEnv();

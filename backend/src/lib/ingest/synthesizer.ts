@@ -412,13 +412,22 @@ async function classifyGeneralArticles(
   return classifiedMap;
 }
 
+interface StoryValidationContext {
+  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>;
+  allowedCandidateIds: ReadonlySet<string>;
+  claimedIds: Set<string>;
+  claimedCandidateIds: Set<string>;
+  logger: Logger;
+  topicSlug: CanonicalTopicSlug;
+}
+
 function resolveStorylineLink(
   continuesStoryId: string | null,
   whatsNewInput: string | null,
-  allowedCandidateIds: ReadonlySet<string>,
-  claimedCandidateIds: Set<string>,
-  logger: Logger,
-  topicSlug: CanonicalTopicSlug,
+  ctx: Pick<
+    StoryValidationContext,
+    "allowedCandidateIds" | "claimedCandidateIds" | "logger" | "topicSlug"
+  >,
 ): { previousStoryId: string | null; whatsNew: string | null } {
   const rawContinuesId =
     continuesStoryId && continuesStoryId.length > 0 ? continuesStoryId : null;
@@ -427,33 +436,33 @@ function resolveStorylineLink(
 
   if (rawContinuesId === null) {
     if (rawWhatsNew !== null) {
-      logger.warn("Dropping whatsNew without a storyline link", {
-        topicSlug,
+      ctx.logger.warn("Dropping whatsNew without a storyline link", {
+        topicSlug: ctx.topicSlug,
       });
     }
     return { previousStoryId: null, whatsNew: null };
   }
 
-  if (!allowedCandidateIds.has(rawContinuesId)) {
-    logger.warn("Dropping invalid storyline link: candidate not in batch", {
-      topicSlug,
+  if (!ctx.allowedCandidateIds.has(rawContinuesId)) {
+    ctx.logger.warn("Dropping invalid storyline link: candidate not in batch", {
+      topicSlug: ctx.topicSlug,
       continuesStoryId: rawContinuesId,
     });
     return { previousStoryId: null, whatsNew: null };
   }
 
-  if (claimedCandidateIds.has(rawContinuesId)) {
-    logger.warn("Dropping duplicate storyline link claimed in same batch", {
-      topicSlug,
+  if (ctx.claimedCandidateIds.has(rawContinuesId)) {
+    ctx.logger.warn("Dropping duplicate storyline link claimed in same batch", {
+      topicSlug: ctx.topicSlug,
       continuesStoryId: rawContinuesId,
     });
     return { previousStoryId: null, whatsNew: null };
   }
 
-  claimedCandidateIds.add(rawContinuesId);
+  ctx.claimedCandidateIds.add(rawContinuesId);
   if (rawWhatsNew === null) {
-    logger.warn("Storyline link has empty whatsNew", {
-      topicSlug,
+    ctx.logger.warn("Storyline link has empty whatsNew", {
+      topicSlug: ctx.topicSlug,
       continuesStoryId: rawContinuesId,
     });
   }
@@ -462,12 +471,7 @@ function resolveStorylineLink(
 
 function sanitizeSynthesizedStory(
   story: z.infer<typeof synthesizedStorySchema>,
-  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
-  allowedCandidateIds: ReadonlySet<string>,
-  claimedIds: Set<string>,
-  claimedCandidateIds: Set<string>,
-  logger: Logger,
-  topicSlug: CanonicalTopicSlug,
+  ctx: StoryValidationContext,
 ): ValidatedStoryOutput | null {
   const dedupedIds = Array.from(new Set(story.sourceArticleIds));
   const validSourceArticleIds: string[] = [];
@@ -475,9 +479,9 @@ function sanitizeSynthesizedStory(
   const duplicateIds: string[] = [];
 
   for (const articleId of dedupedIds) {
-    if (!chunkArticlesById.has(articleId)) {
+    if (!ctx.chunkArticlesById.has(articleId)) {
       unknownIds.push(articleId);
-    } else if (claimedIds.has(articleId)) {
+    } else if (ctx.claimedIds.has(articleId)) {
       duplicateIds.push(articleId);
     } else {
       validSourceArticleIds.push(articleId);
@@ -485,36 +489,42 @@ function sanitizeSynthesizedStory(
   }
 
   if (unknownIds.length > 0) {
-    logger.warn("Stripping unknown sourceArticleIds from synthesized Story", {
-      topicSlug,
-      unknownIds,
-    });
+    ctx.logger.warn(
+      "Stripping unknown sourceArticleIds from synthesized Story",
+      {
+        topicSlug: ctx.topicSlug,
+        unknownIds,
+      },
+    );
   }
   if (duplicateIds.length > 0) {
-    logger.warn(
+    ctx.logger.warn(
       "Stripping already-claimed sourceArticleIds from synthesized Story",
       {
-        topicSlug,
+        topicSlug: ctx.topicSlug,
         duplicateIds,
       },
     );
   }
 
   if (validSourceArticleIds.length === 0) {
-    logger.warn("Dropping synthesized Story with no valid sourceArticleIds", {
-      topicSlug,
-    });
+    ctx.logger.warn(
+      "Dropping synthesized Story with no valid sourceArticleIds",
+      {
+        topicSlug: ctx.topicSlug,
+      },
+    );
     return null;
   }
 
   for (const articleId of validSourceArticleIds) {
-    claimedIds.add(articleId);
+    ctx.claimedIds.add(articleId);
   }
 
   let keyPoints = story.keyPoints;
   if (keyPoints.length > MAX_STORY_KEY_POINTS) {
-    logger.warn("Truncating excess keyPoints on synthesized Story", {
-      topicSlug,
+    ctx.logger.warn("Truncating excess keyPoints on synthesized Story", {
+      topicSlug: ctx.topicSlug,
       originalCount: keyPoints.length,
       maxKeyPoints: MAX_STORY_KEY_POINTS,
     });
@@ -523,7 +533,7 @@ function sanitizeSynthesizedStory(
 
   const allowedPublishers = new Set<string>();
   for (const articleId of validSourceArticleIds) {
-    const sourceName = chunkArticlesById.get(articleId)?.sourceName;
+    const sourceName = ctx.chunkArticlesById.get(articleId)?.sourceName;
     if (sourceName) {
       allowedPublishers.add(sourceName.trim().toLowerCase());
     }
@@ -540,10 +550,10 @@ function sanitizeSynthesizedStory(
     }
   }
   if (droppedPublishers.length > 0) {
-    logger.warn(
+    ctx.logger.warn(
       "Dropping perspectiveComparison entries for unlinked publishers",
       {
-        topicSlug,
+        topicSlug: ctx.topicSlug,
         droppedPublishers,
       },
     );
@@ -552,10 +562,7 @@ function sanitizeSynthesizedStory(
   const { previousStoryId, whatsNew } = resolveStorylineLink(
     story.continuesStoryId,
     story.whatsNew,
-    allowedCandidateIds,
-    claimedCandidateIds,
-    logger,
-    topicSlug,
+    ctx,
   );
 
   return {
@@ -596,20 +603,18 @@ function validateSynthesisStories(
     };
   }
 
-  const claimedIds = new Set<string>();
-  const claimedCandidateIds = new Set<string>();
+  const ctx: StoryValidationContext = {
+    chunkArticlesById,
+    allowedCandidateIds,
+    claimedIds: new Set<string>(),
+    claimedCandidateIds: new Set<string>(),
+    logger,
+    topicSlug,
+  };
   const validatedStories: ValidatedStoryOutput[] = [];
 
   for (const story of zodResult.data.stories) {
-    const sanitized = sanitizeSynthesizedStory(
-      story,
-      chunkArticlesById,
-      allowedCandidateIds,
-      claimedIds,
-      claimedCandidateIds,
-      logger,
-      topicSlug,
-    );
+    const sanitized = sanitizeSynthesizedStory(story, ctx);
     if (sanitized !== null) {
       validatedStories.push(sanitized);
     }
@@ -726,13 +731,13 @@ async function createStoryWithRaceFallback(
 
 function countDistinctPublishersForArticleIds(
   articleIds: readonly string[],
-  sourceNameByArticleId: ReadonlyMap<string, string>,
+  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
 ): number {
   const publishers = new Set<string>();
   for (const articleId of articleIds) {
-    const sourceName = sourceNameByArticleId.get(articleId);
-    if (sourceName !== undefined) {
-      publishers.add(sourceName);
+    const article = chunkArticlesById.get(articleId);
+    if (article !== undefined) {
+      publishers.add(article.sourceName);
     }
   }
   return publishers.size;
@@ -808,14 +813,11 @@ async function processTopicChunk(
   return deps.prisma.$transaction(async (tx) => {
     let createdCount = 0;
     const linkedCandidateIds: string[] = [];
-    const sourceNameByArticleId = new Map(
-      chunk.map((article) => [article.id, article.sourceName]),
-    );
 
     for (const storyInput of validation.stories) {
       const initialSourceCount = countDistinctPublishersForArticleIds(
         storyInput.uniqueSourceArticleIds,
-        sourceNameByArticleId,
+        chunkArticlesById,
       );
       const { id: createdStoryId, usedCandidateId } =
         await createStoryWithRaceFallback(
