@@ -89,6 +89,7 @@ export interface StoryCard {
   topic: TopicRef;
   sourceCount: number;
   sourceNames: string[];
+  imageUrl: string | null;
   isBookmarked: boolean;
   updatedAt: string;
 }
@@ -114,6 +115,7 @@ export interface SourceArticle {
   sourceName: string;
   title: string;
   url: string;
+  imageUrl: string | null;
   isExcerptOnly: boolean;
   publishedAt: string;
 }
@@ -130,6 +132,7 @@ export interface StoryDetail {
   nextStory: StoryLinkRef | null;
   topic: TopicRef;
   sourceCount: number;
+  imageUrl: string | null;
   sourceArticles: SourceArticle[];
   isBookmarked: boolean;
   updatedAt: string;

@@ -7,8 +7,8 @@ Dipakai sebagai acuan Google Stitch dan tim frontend (Next.js App Router + React
 
 - **Produk**: NewsBit, rangkuman berita hari ini dari beberapa sumber, ditambah AI agent untuk tanya jawab.
 - **Platform**: Mobile-first responsif. Kanvas dasar mobile 390 × 844 px (`BottomNav` + bottom sheet), beradaptasi di desktop (`>= 1024px`) ke `TopNav`, lebar baca editorial terpusat, dan layout 2 kolom di Detail `Story`. Semua teks UI dalam Bahasa Indonesia.
-- **Karakter**: Clean, tenang, editorial. Seperti membaca koran berkualitas dengan nuansa vintage yang hangat, tetapi tetap modern dan minimal.
-- **Bukan**: retro, neo-brutalist, atau dekoratif. Tidak ada border tebal, bayangan keras, gradien, foto, atau emoji.
+- **Karakter**: Clean, tenang, editorial. Seperti membaca koran berkualitas dengan nuansa vintage yang hangat, tetapi tetap modern, padat, dan visual sebagai AI News Aggregator.
+- **Bukan**: retro, neo-brutalist, atau dekoratif. Tidak ada border tebal, bayangan keras, gradien mencolok, atau emoji. Foto berita asli dari penerbit dipakai untuk mempercepat pemindaian topik.
 - **Prinsip**:
   1. Satu kartu (`StoryCard`) berisi satu `Story`: tag `Topic`, judul, `summary` ringkas (maks. 3–4 baris), strip `Lanjutan` (`whatsNew`) bila bagian dari `Storyline`, sumber, dan jam. `keyPoints` tampil di Detail `Story`. Tanpa paragraf panjang.
   2. Warna tidak jadi satu-satunya penanda. Status dan sumber selalu disertai teks atau ikon.
@@ -75,14 +75,19 @@ Aturan:
 - **Elevation**: bayangan sangat tipis `0 1px 2px rgba(60,45,25,.07)` untuk kartu. Tombol utama boleh bayangan lembut `0 6px 16px rgba(120,50,25,.25)`. Tidak ada bayangan keras.
 - **Ikon**: garis tipis, stroke 1,7 px, ukuran 20 px, ujung bulat.
 - **Touch target**: minimal 44 × 44 px (chip 40 px masih boleh karena berjarak 8 px).
-- **Gambar**: tidak dipakai. Kartu hanya teks.
+- **Gambar**: Foto berita asli dari sumber penerbit (`imageUrl` dari RSS/`og:image`) ditampilkan di kartu dengan rasio aspek tetap (`16:9` / `16:10` / thumbnail kompak) dan `referrerPolicy="no-referrer"`. Bila gambar tidak tersedia atau gagal dimuat, tampilkan pelat topik editorial (`StoryThumbnail`) tanpa ikon broken-image.
 
 ## 5. Components
 
-### Kartu berita (`StoryCard`)
+### Kartu berita (`StoryCard`) & Dek Geser Mobile (`MobileStoryDeck`)
 
-Latar `card`, border `line`, radius 14 px. Tersedia dalam varian `featured` (kartu pertama Beranda, headline 24/32), `default` (headline 19/26), dan `compact` (untuk halaman Tersimpan).
-Isi berurutan: tag `Topic` (Meta, `accent`) dengan tombol `Bookmark` di kanan atas, judul (Fraunces), `summary` ringkas (IBM Plex Sans 15 px, maks. 3–4 baris), strip opsional `Lanjutan` + 1 baris `whatsNew` bila `continuesFrom !== null`, baris chip sumber, dan jam WIB di kanan (Meta, `ink-soft`).
+Latar `card`, border `line`, radius 14 px. Tersedia dalam varian:
+- `lead` (kartu utama Bento desktop 7 kolom, foto `16:9` + badge jumlah sumber & sintesis AI, judul 24/31, ringkasan 2 baris, chip sumber, dan tautan `Baca & Tanya AI`).
+- `brief` (kartu padat horizontal di Bento kanan 5 kolom desktop & daftar lanjutan mobile: thumbnail kiri, tag topik, judul 2 baris, sumber & jam).
+- `grid` (kartu foto 3 kolom desktop di bawah Bento: foto `16:10`, tag topik, judul 2 baris, ringkasan 2 baris, chip sumber & jam).
+- `featured`, `default`, `compact` (dengan thumbnail opsional di kanan untuk Pencarian dan Tersimpan).
+
+Di layar mobile (`< 1024px`), 6 berita teratas di Beranda tampil sebagai `MobileStoryDeck`: dek kartu horizontal *snap-scroll* yang memperlihatkan tepi kartu berikutnya, lengkap dengan indikator titik, penghitung `1 / N`, dan tombol `<` `>`.
 
 ### Chip topik (`TopicChipBar`)
 
@@ -93,9 +98,9 @@ Aktif: latar `ink`, teks `card`. Di Beranda urutannya: `Untuk Kamu`, `Semua`, la
 
 IBM Plex Mono 11 px, teks `source-text`, latar `source-bg`, radius 6 px, padding 4 × 8 px.
 
-### Badge pembaruan & arsip tanggal
+### Pemilih arsip tanggal (`DigestDatePicker`)
 
-Badge `HARI INI` (latar `ink`, teks `card`, Meta 11 px) atau `ARSIP` saat melihat tanggal sebelumnya, diikuti teks `Diperbarui HH:mm WIB` (Meta, `ink-soft`) dan pemilih tanggal `< Tanggal >` untuk arsip `Digest`.
+Tombol pill ringkas (`Hari ini` atau tanggal singkat seperti `8 Des` saat mode arsip) dengan ikon kalender dan popover editorial (`--card`, border `--line-strong`, daftar tanggal edisi `Digest`, aksi `Ke hari ini`, serta catatan `Diperbarui HH:mm WIB` di kaki popover). Di desktop menyatu di ujung kanan baris `TopicChipBar`; di mobile berada di baris header atas bersama logo `NewsBit` dan tombol `Cari`. Strip konteks `Arsip · <Tanggal lengkap>` + `Kembali ke hari ini` hanya muncul di atas berita saat membaca edisi tanggal lampau, dan waktu pembaruan tampil halus di kaki daftar berita.
 
 ### Kartu perbandingan sumber
 
@@ -138,7 +143,7 @@ Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint le
 
 | Layar | Rute | Isi utama |
 | --- | --- | --- |
-| **Beranda** | `/` | Header (tanggal WIB, judul NewsBit, tombol cari ke `/search`), badge pembaruan + arsip tanggal, chip topik (`Untuk Kamu`, `Semua`, 8 `Topic`), `StoryCard` utama (`featured`) dan lanjutan (`default`), tombol `Muat lebih banyak`, nav 3 tab (`Beranda` aktif). |
+| **Beranda** | `/` | Baris kontrol tunggal (`TopicChipBar`: `Untuk Kamu`, `Semua`, 8 `Topic` + `DigestDatePicker` di kanan desktop / baris atas mobile), strip konteks `Arsip` kondisional saat tanggal lampau dipilih, desktop Front-Page Bento (1 `lead` + 4 `brief`) + grid foto 3 kolom, mobile `MobileStoryDeck` geser horizontal + daftar `brief`, tombol `Muat lebih banyak`, kolofon pembaruan, nav 3 tab (`Beranda` aktif). |
 | **Pencarian** | `/search` | Input pencarian lintas `Digest` (`?q=&topic=`), filter chip 8 `Topic`, hasil `StoryCard`, tombol `Muat lebih banyak`. (Memerlukan endpoint usulan `GET /api/v1/stories?q=...`). |
 | **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), tag, headline, meta, `Apa yang Baru` (`whatsNew`), `summary` & `keyPoints`, `Perbandingan sumber` & daftar `SourceArticle`, `Linimasa Cerita` (`Storyline`), serta `ChatThread` (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop). |
 | **Tersimpan** | `/saved` | Sub-tab `Disimpan` (`Bookmark` + filter `Topic`) dan **Riwayat Baca** (`ReadingHistory` + filter tanggal WIB), kartu `compact` (1 kolom mobile, 2 kolom desktop), nav 3 tab (`Tersimpan` aktif). |
@@ -159,7 +164,7 @@ Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint le
 **Don't**
 
 - Jangan pakai gradien, bayangan keras, border tebal, atau warna retro mencolok (mustard, vermilion, teal terang).
-- Jangan pakai foto atau emoji.
+- Jangan pakai emoji atau gambar dekoratif generik; gunakan foto berita penerbit atau pelat topik editorial `StoryThumbnail`.
 - Jangan tumpuk dua gaya serif berbeda ukuran dalam satu kartu.
 - Jangan pakai teks rata kanan-kiri (justify).
 - Jangan menaruh paragraf panjang di kartu.

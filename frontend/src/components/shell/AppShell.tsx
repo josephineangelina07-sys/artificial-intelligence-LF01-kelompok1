@@ -6,7 +6,7 @@ import { TopNav } from "./TopNav";
 interface AppShellProps {
   activeTab?: NavTab;
   hideBottomNav?: boolean;
-  maxWidth?: "editorial" | "wide";
+  maxWidth?: "editorial" | "wide" | "frontpage";
   children: React.ReactNode;
 }
 
@@ -17,11 +17,15 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const containerClass =
-    maxWidth === "wide" ? "max-w-5xl" : "max-w-3xl";
+    maxWidth === "frontpage"
+      ? "max-w-6xl"
+      : maxWidth === "wide"
+        ? "max-w-5xl"
+        : "max-w-3xl";
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
-      <TopNav activeTab={activeTab} />
+      <TopNav activeTab={activeTab} maxWidth={maxWidth} />
       <main
         className={`mx-auto w-full ${containerClass} ${
           hideBottomNav ? "pb-10" : "pb-24 lg:pb-12"
