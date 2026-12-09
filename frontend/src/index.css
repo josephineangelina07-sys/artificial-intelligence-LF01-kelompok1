@@ -1,44 +1,97 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+@import "tailwindcss";
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@theme {
+  --color-paper: #F5F0E6;
+  --color-card: #FBF8F1;
+  --color-ink: #2A2420;
+  --color-ink-soft: #6B6055;
+  --color-accent: #8C5344;
+  --color-source-text: #3F5B3B;
+  --color-source-bg: #EAEEDF;
+  --color-line: #E3DAC8;
+  --color-line-strong: #D9CEB8;
+  --color-bubble-agent: #F0E9DA;
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-headline: "Fraunces", Georgia, serif;
+  --font-heading: "Fraunces", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-button: "IBM Plex Sans", system-ui, sans-serif;
+  --font-meta: "IBM Plex Mono", ui-monospace, monospace;
+
+  --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+  --shadow-cta: 0 4px 12px rgba(42, 36, 32, 0.14), 0 1px 2px rgba(42, 36, 32, 0.08);
+}
 
 :root {
-  --color-paper: #F4EFE6;
-  --color-card: #FFFDF8;
-  --color-ink: #1F1B16;
-  --color-ink-soft: #5B5348;
-  --color-vermilion: #C23B1F;
-  --color-teal: #1F6F68;
-  --color-mustard: #F2C14E;
-
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
-  --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
+  --paper: #F5F0E6;
+  --card: #FBF8F1;
+  --ink: #2A2420;
+  --ink-soft: #6B6055;
+  --accent: #8C5344;
+  --source-text: #3F5B3B;
+  --source-bg: #EAEEDF;
+  --line: #E3DAC8;
+  --line-strong: #D9CEB8;
+  --bubble-agent: #F0E9DA;
+  --scrim: rgba(42, 36, 32, 0.45);
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-meta: "IBM Plex Mono", ui-monospace, monospace;
+  --radius-card: 16px;
+  --radius-bubble: 16px;
+  --radius-sheet: 22px;
+  --radius-source: 6px;
+  --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+  --shadow-cta: 0 4px 12px rgba(42, 36, 32, 0.14), 0 1px 2px rgba(42, 36, 32, 0.08);
+  --space-screen: 20px;
+  --space-card-gap: 16px;
 }
 
-@layer base {
-  body {
-    background-color: var(--color-paper);
-    color: var(--color-ink);
-    font-family: var(--font-body);
-    font-size: 16px;
-    line-height: 26px;
-    margin: 0;
-    padding: 0;
-  }
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Utility class komponen kartu Clean Retro siap pakai untuk seluruh tim */
-@layer components {
-  .retro-card {
-    @apply bg-card border-2 border-ink rounded-retro shadow-retro;
-  }
-  .retro-btn-primary {
-    @apply bg-vermilion text-white border-2 border-ink rounded-retro shadow-retro font-mono text-xs font-semibold uppercase tracking-wider px-4 py-2 transition-all active:translate-x-[2px] active:translate-y-[2px] active:shadow-retro-sm;
-  }
-  .retro-btn-secondary {
-    @apply bg-card text-ink border-2 border-ink rounded-retro shadow-retro font-mono text-xs font-semibold uppercase tracking-wider px-4 py-2 transition-all hover:bg-surface-container active:translate-x-[2px] active:translate-y-[2px] active:shadow-retro-sm;
+.shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+.shadow-cta {
+  box-shadow: var(--shadow-cta);
+}
+
+.press-btn {
+  touch-action: manipulation;
+  transition-property: transform, background-color, color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.press-btn:active {
+  transform: scale(0.96);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
