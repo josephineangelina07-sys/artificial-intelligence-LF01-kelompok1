@@ -12,8 +12,8 @@
 
 | Komponen | Status | Lokasi & Catatan |
 | --- | --- | --- |
-| **Backend API & Pipeline** | **Selesai (MVP 01–10)** | [backend/](../backend/) — Express 5 + TypeScript + Prisma 7, 16 endpoint aktif, 11 tabel, ingest RSS + OpenRouter (`openai/gpt-oss-120b`), SSE chat + `DailyQuota`. |
-| **Frontend UI** | **Scaffold + Typed Client** | [frontend/src/app/](../frontend/src/app/) masih placeholder; fondasi integrasi sudah siap di [frontend/src/lib/api/](../frontend/src/lib/api/) dan [frontend/src/lib/supabase.ts](../frontend/src/lib/supabase.ts). |
+| **Backend API & Pipeline** | **Selesai (MVP 01–10)** | [backend/](../backend/) — Express 5 + TypeScript + Prisma 7, 17 endpoint aktif, 12 model (termasuk `IngestRun` + `GET /api/v1/internal/ingest/:runId`), ingest RSS + OpenRouter (`openai/gpt-oss-120b`), SSE chat + `DailyQuota`. |
+| **Frontend UI** | **Selesai (MVP)** | [frontend/src/app/](../frontend/src/app/) — halaman Next.js 16 App Router (`/`, `/stories/[id]`, `/search`, `/saved`, `/account`, `/login`, `/auth/callback`, `/auth/reset-password`) dengan *client-driven fetching* & Supabase browser auth ([ADR-0009](adr/0009-client-driven-frontend-with-supabase-browser-auth.md)), didukung [frontend/src/lib/api/](../frontend/src/lib/api/), [frontend/src/lib/supabase.ts](../frontend/src/lib/supabase.ts), dan [frontend/src/components/](../frontend/src/components/). |
 | **Database & Auth** | **Aktif** | PostgreSQL (Supabase di produksi) via Prisma 7 + Supabase Auth (`getUser`). |
 
 ---
@@ -26,7 +26,7 @@ Browser mengakses aplikasi Next.js 16 App Router di port `3005`. Semua panggilan
 flowchart LR
     U["Browser / Reader"] -->|"HTTPS /api/v1/*"| FE["Next.js 16 App Router (:3005)"]
     FE -->|"Rewrite /api/* -> BACKEND_URL"| BE["Express 5 API (:3006)"]
-    U -.->|"Login OAuth / Session"| SA["Supabase Auth"]
+    U -.->|"Login OAuth / Email & Session"| SA["Supabase Auth"]
 
     BE -->|"Verify Bearer Token (getUser)"| SA
     BE -->|"Prisma 7 (SQL)"| DB["PostgreSQL / Supabase DB"]
@@ -34,7 +34,7 @@ flowchart LR
     BE -->|"JSON Schema & SSE Streaming"| OR["OpenRouter API (openai/gpt-oss-120b)"]
 ```
 
-- **Keamanan HTTP & Guardrail ([backend/src/app.ts](../backend/src/app.ts)):** `helmet`, `cors` (default origin `http://localhost:3005`), dan per-IP `express-rate-limit` (`120 req/menit` untuk rute baca/bookmark/history, `6 req/menit` untuk `/api/v1/internal`). `/api/v1/health` tidak dibatasi rate limiter, sedangkan `/api/v1/users/*` dilindungi langsung oleh `requireAuth`.
+- **Keamanan HTTP & Guardrail ([backend/src/app.ts](../backend/src/app.ts)):** `helmet`, `cors` (default origin `http://localhost:3005`), dan per-IP `express-rate-limit`: `publicRateLimiter` (`120 req/menit`) diterapkan ke `/api/v1/topics`, `/api/v1/digest`, `/api/v1/stories`, `/api/v1/bookmarks`, `/api/v1/history`, `/api/v1/users`, dan `GET /api/v1/internal/ingest/:runId`; hanya `POST /api/v1/internal/ingest` yang memakai `ingestRateLimiter` (`6 req/menit`), sedangkan `/api/v1/health` tidak dibatasi rate limiter.
 - **Sumber Berita ([backend/config/feeds.json](../backend/config/feeds.json)):** 24 sumber RSS HTTPS dari `CNN Indonesia`, `Detik`, dan `ANTARA` (Kompas dikecualikan sesuai [ADR-0003](adr/0003-daily-rss-ingest-without-kompas.md)).
 - **LLM Provider ([backend/src/lib/openrouter.ts](../backend/src/lib/openrouter.ts)):** OpenRouter API (`https://openrouter.ai/api/v1`) dengan model default `openai/gpt-oss-120b` dan `reasoning: { effort: "low", exclude: true }` ([ADR-0007](adr/0007-openrouter-gpt-oss-over-groq.md)).
 
@@ -48,12 +48,13 @@ Pipeline ingest mengumpulkan berita 24 jam terakhir, mengekstrak teks artikel, m
 
 ```mermaid
 flowchart TD
-    T1["POST /api/v1/internal/ingest (X-Ingest-Secret)"] --> LOCK
-    T2["In-Process Cron (07:00, 12:00, 18:00 WIB)"] --> LOCK
+    T1["POST /api/v1/internal/ingest (X-Ingest-Secret)"] --> LEASE
+    T2["GitHub Actions (.github/workflows/daily-ingest.yml) / Cron In-Process"] --> LEASE
 
-    LOCK{"Advisory Lock pg_try_advisory_xact_lock (max 20m)"} -->|"Sudah terkunci"| ERR409["409 CONFLICT: Ingest already running"]
-    LOCK -->|"Berhasil"| FETCH["Fetch 24 RSS HTTPS (timeout 10s, retry 2x, window 24h, filter stale)"]
+    LEASE{"Acquire IngestRun lease (partial unique index WHERE status = 'RUNNING', 3m lease)"} -->|"Sudah RUNNING"| ERR409["409 CONFLICT: Ingest already running"]
+    LEASE -->|"Berhasil (HTTP 202 Accepted + runId)"| BG["Eksekusi async di background (heartbeat 30s, cap 20m)"]
 
+    BG --> FETCH["Fetch 24 RSS HTTPS (timeout 10s, retry 2x, window 24h, filter stale)"]
     FETCH --> DEDUP["Canonicalize URL (hapus utm_*) & Dedup vs SourceArticle"]
     DEDUP --> EXT["Readability Extract (concurrency 6, min 200 char, max 15.000 char)"]
     EXT -->|"Gagal / < 200 char"| FALLBACK["Fallback RSS title + description (isExcerptOnly = true)"]
@@ -65,14 +66,16 @@ flowchart TD
     REBUILD --> CLASSIFY
 
     CLASSIFY["OpenRouter classifyTopics untuk sumber topicSlug = null (ANTARA top-news/terkini)"] --> CAP["Cap per Topic (default 20): overlap judul lintas penerbit + full-text + recency + round-robin"]
-    CAP --> CAND["Muat max 10 kandidat Storyline (2 hari WIB sebelumnya, nextStory = null)"]
-    CAND --> SYNTH["OpenRouter synthesizeTopic per chunk 20 (concurrency 3, strict json_schema + Zod)"]
-    SYNTH --> SAVE["Simpan Story (SAVEPOINT storyline_link) & tautkan SourceArticle.storyId"]
+    CAP --> CAND["Muat max 10 kandidat Storyline (2 hari WIB sebelumnya, nextStory = null) + ringkasan Story hari ini"]
+    CAND --> SYNTH["OpenRouter synthesizeTopic per chunk 20 (concurrency 3, strict json_schema + Zod, 1-pass same-day merge)"]
+    SYNTH --> SAVE["Simpan / Merge Story (SAVEPOINT storyline_link, sourceCount = distinct Publisher) & tautkan SourceArticle.storyId"]
+    SAVE --> FINAL["Update IngestRun (COMPLETED / FAILED) untuk polling GET /api/v1/internal/ingest/:runId"]
 ```
 
-- **Single-flight lock:** `withIngestLock` memakai transaction-scoped advisory lock PostgreSQL (`hashtext('newsbit:ingest')`) agar trigger HTTP dan cron tidak pernah berjalan bersamaan, termasuk saat memakai connection pooler.
+- **Async `202 Accepted` & `IngestRun` lease ([ADR-0008](adr/0008-async-ingest-run-and-same-day-story-merge.md)):** `POST /api/v1/internal/ingest` langsung mengembalikan `202 Accepted` beserta `runId` dan menjalankan pipeline di background. Single-flight ditegakkan lewat tabel `IngestRun` dengan partial unique index PostgreSQL (`WHERE status = 'RUNNING'`), lease 3 menit yang diperpanjang heartbeat tiap 30 detik, serta batas eksekusi keras 20 menit. Status dipantau via `GET /api/v1/internal/ingest/:runId`.
+- **Single-pass same-day Story merge:** Pada run lanjutan di hari WIB yang sama, `synthesizeTopic` menerima ringkasan **Story** yang sudah ada untuk **Topic** terkait dan menggabungkan **SourceArticle** baru yang cocok ke **Story** tersebut dalam satu pass LLM, sambil mempertahankan `previousStoryId` dan `whatsNew` serta menghitung ulang `sourceCount` berdasarkan jumlah **Publisher** unik.
 - **Proteksi `{ "force": true }`:** Jika semua penerbit gagal (`succeededSources === 0 && failedSources > 0`), rebuild dibatalkan agar **Digest** hari ini tidak terhapus kosong.
-- **Cron in-process ([cron.ts](../backend/src/lib/ingest/cron.ts)):** Aktif hanya jika `ENABLE_IN_PROCESS_CRON=true`, dijadwalkan pada `00:00`, `05:00`, dan `11:00` UTC (`07:00`, `12:00`, `18:00` WIB).
+- **Penjadwalan:** GitHub Actions ([.github/workflows/daily-ingest.yml](../.github/workflows/daily-ingest.yml)) memicu ingest pada `00:00`, `05:00`, dan `11:00` UTC (`07:00`, `12:00`, `18:00` WIB) lalu melakukan polling `GET /api/v1/internal/ingest/:runId` setiap 10 detik. Cron in-process ([cron.ts](../backend/src/lib/ingest/cron.ts)) bersifat opsional dan aktif hanya jika `ENABLE_IN_PROCESS_CRON=true` dengan jadwal yang sama.
 
 ### 2. Grounded Story Chat SSE + `DailyQuota`
 
@@ -97,26 +100,27 @@ sequenceDiagram
         API->>DB: Upsert ChatThread & ambil 10 ChatMessage terakhir
         API-->>Reader: HTTP 200 SSE headers + event: message_start
 
-        API->>OR: streamReply (Story + SourceArticle context max 12.000 char, tanpa web search)
+        API->>OR: streamReply (konteks Story + whatsNew + ringkasan previousStory + SourceArticle terindeks [1], [2]... max 12.000 char, tanpa web search)
         loop Streaming token
             OR-->>API: delta chunk
-            API-->>Reader: event: delta
+            API-->>Reader: event: delta (menandai firstDeltaEmitted)
         end
 
         alt Stream sukses & jawaban tidak kosong
             OR-->>API: selesai + usage
-            API-->>Reader: event: sources (citations dari URL terpakai / semua SourceArticle)
+            API-->>Reader: event: sources (kutipan [N] atau URL verbatim; [] bila uncited/refusal)
             API->>DB: $transaction: insert USER + ASSISTANT ChatMessage & update ChatThread.updatedAt
             API->>DB: getUserQuotaStatus
             API-->>Reader: event: message_end (messageId, createdAt, quota)
-        else Error provider / abort / jawaban kosong
-            API->>DB: refundDailyQuota (decrement usedCount)
+        else Error provider / jawaban kosong / abort sebelum delta pertama
+            API->>DB: refundDailyQuota (decrement usedCount; tidak refund jika sudah ada delta atau sudah persist)
             API-->>Reader: event: error (AI_PROVIDER_ERROR)
         end
     end
 ```
 
-- **Grounding ketat:** System prompt melarang agent mengarang fakta atau menggunakan pengetahuan di luar **Story** dan **SourceArticle** yang ditautkan (kapasitas konteks dibatasi `3.000` karakter per **SourceArticle**, total `12.000` karakter, dan maksimal `10` **ChatMessage** riwayat).
+- **Grounding & kutipan ketat:** System prompt melarang agent mengarang fakta atau menggunakan pengetahuan di luar **Story** (termasuk `whatsNew` dan ringkasan `previousStory` bila ada) serta **SourceArticle** terindeks `[1]`, `[2]`, ... yang ditautkan (kapasitas konteks dibatasi `3.000` karakter per **SourceArticle**, total `12.000` karakter, dan maksimal `10` **ChatMessage** riwayat). Kutipan (`citations`) hanya mencocokkan penanda `[N]` atau URL verbatim di jawaban, dan mengembalikan `[]` saat tidak ada sumber yang dikutip (mis. saat penolakan), tanpa fallback ke semua **SourceArticle**.
+- **Refund `DailyQuota` yang adil:** Kuota dikembalikan jika terjadi error sebelum penyimpanan atau client memutus koneksi (*abort*) *sebelum* delta pertama dikirim; setelah delta pertama dikirim ke client atau pesan tersimpan, kuota tidak di-refund.
 - **Atomisitas riwayat chat:** Karena `USER` dan `ASSISTANT` **ChatMessage** ditulis bersamaan dalam satu `$transaction` di akhir stream, kegagalan AI tidak pernah meninggalkan pesan `USER` tanpa jawaban di **ChatThread**.
 
 ### 3. Auth & Lazy `User` Sync
@@ -178,7 +182,7 @@ flowchart LR
 
 ## Data Model
 
-Skema database aktif dikelola di [backend/prisma/schema.prisma](../backend/prisma/schema.prisma) dan terdiri dari **11 model**.
+Skema database aktif dikelola di [backend/prisma/schema.prisma](../backend/prisma/schema.prisma) dan terdiri dari **12 model**.
 
 ```mermaid
 erDiagram
@@ -295,15 +299,32 @@ erDiagram
         datetime firstReadAt
         datetime lastReadAt
     }
+
+    IngestRun {
+        string id PK
+        string digestDate
+        boolean force
+        enum status
+        datetime startedAt
+        datetime leaseExpiresAt
+        datetime finishedAt
+        json succeededSources
+        json failedSources
+        int articleCount
+        int storyCount
+        int durationMs
+        string errorMessage
+    }
 ```
 
 - **Aturan Cascade & Unik Penting:**
   - Menghapus **Story** melakukan `Cascade` ke `ChatThread`, `Bookmark`, dan `ReadingHistory`, serta `SetNull` pada `SourceArticle.storyId` dan `Story.previousStoryId` downstream.
   - `DailyQuota` unik pada `(userId, dateWib)`, `ChatThread` unik pada `(userId, storyId)`, `Digest.digestDate` unik (`YYYY-MM-DD` WIB), dan `SourceArticle.canonicalUrl` unik secara global.
+  - `IngestRun` memiliki partial unique index PostgreSQL (`IngestRun_single_running_idx` pada `status WHERE status = 'RUNNING'`) untuk menjamin maksimal satu proses ingest aktif pada satu waktu.
 
 ---
 
-## API Surface (16 Endpoints)
+## API Surface (17 Endpoints)
 
 Semua endpoint berada di bawah prefix `/api/v1` dan mengembalikan JSON envelope standar `{ success, data, error }` ([envelope.ts](../backend/src/lib/envelope.ts)), kecuali endpoint streaming SSE chat. Seluruh timestamp dikembalikan dalam UTC ISO 8601, parameter `date` menggunakan `YYYY-MM-DD` WIB, dan paginasi dibatasi maksimal `limit = 30` (default `20`).
 
@@ -324,18 +345,22 @@ Kontrak tipe TypeScript lengkap (request, response, error, dan event SSE) didefi
 | `POST` | `/api/v1/bookmarks/:storyId` | `requireAuth` (`120/min`) | Menambahkan **Bookmark** secara idempoten (`201` saat baru dibuat, `200` jika sudah ada). |
 | `DELETE` | `/api/v1/bookmarks/:storyId` | `requireAuth` (`120/min`) | Menghapus **Bookmark** milik **User** untuk `:storyId` (`200` dengan `{ storyId, removed }`). |
 | `GET` | `/api/v1/history` | `requireAuth` (`120/min`) | Mengembalikan daftar **ReadingHistory** milik **User** terurut `lastReadAt` terbaru, dengan filter opsional `date` (WIB) dan paginasi. |
-| `GET` | `/api/v1/users/me` | `requireAuth` | Mengembalikan profil **User**, preferensi **Topic** tersimpan, dan status **DailyQuota** hari ini. |
-| `PATCH` | `/api/v1/users/me/topics` | `requireAuth` | Mengganti seluruh preferensi **UserTopic** milik **User** secara atomik berdasarkan array `topicSlugs` kanonis. |
-| `POST` | `/api/v1/internal/ingest` | `X-Ingest-Secret` (`6/min`) | Memicu pipeline ingest + sintesis harian (mendukung `{ "force": true }` untuk rebuild **Digest** hari ini); menolak `409` jika ingest lain sedang memegang advisory lock. |
+| `GET` | `/api/v1/users/me` | `requireAuth` (`120/min`) | Mengembalikan profil **User**, preferensi **Topic** tersimpan, dan status **DailyQuota** hari ini. |
+| `PATCH` | `/api/v1/users/me/topics` | `requireAuth` (`120/min`) | Mengganti seluruh preferensi **UserTopic** milik **User** secara atomik berdasarkan array `topicSlugs` kanonis. |
+| `POST` | `/api/v1/internal/ingest` | `X-Ingest-Secret` (`6/min`) | Memicu pipeline ingest + sintesis harian secara async (`202 Accepted` dengan `{ runId, status, digestDate, force, startedAt }`, mendukung `{ "force": true }`); menolak `409` jika ada `IngestRun` berstatus `RUNNING`. |
+| `GET` | `/api/v1/internal/ingest/:runId` | `X-Ingest-Secret` (`120/min`) | Memeriksa status dan hasil eksekusi `IngestRun` (`RUNNING`, `COMPLETED`, `FAILED`, jumlah artikel/story, durasi, dan sumber gagal) untuk polling. |
 
 ---
 
 ## Peta Repositori & Referensi
 
 ```text
+├── .github/workflows/
+│   ├── ci.yml                   # Pipeline CI lint, typecheck, & test
+│   └── daily-ingest.yml         # Cron GitHub Actions (07:00, 12:00, 18:00 WIB) + polling IngestRun
 ├── backend/
 │   ├── config/feeds.json        # Daftar 24 sumber RSS allowlisted (CNN, Detik, ANTARA)
-│   ├── prisma/schema.prisma     # Sumber kebenaran skema DB (11 model)
+│   ├── prisma/schema.prisma     # Sumber kebenaran skema DB (12 model)
 │   └── src/
 │       ├── app.ts & server.ts   # Perakitan Express app, middleware, cron, graceful shutdown
 │       ├── routes/              # Handler HTTP (digest, stories, chat, bookmarks, history, users, internal)
@@ -344,17 +369,18 @@ Kontrak tipe TypeScript lengkap (request, response, error, dan event SSE) didefi
 ├── frontend/
 │   ├── next.config.ts           # Proxy rewrite /api/* -> BACKEND_URL
 │   └── src/
-│       ├── app/                 # Halaman App Router (masih scaffold/placeholder)
+│       ├── app/                 # Halaman App Router (/, /stories/[id], /search, /saved, /account, /login, /auth/callback, /auth/reset-password)
+│       ├── components/          # Komponen UI per domain (digest, story, chat, saved, account, auth, shell, feedback)
 │       └── lib/                 # Typed API client (api/*) & Supabase client (supabase.ts)
 ├── docs/
 │   ├── architecture.md          # Dokumen ini (arsitektur & alur as-built)
 │   ├── dev-setup.md             # Setup Postgres lokal, migrasi test, dan tips PowerShell/Git Bash
-│   └── adr/                     # Architecture Decision Records (0001–0007)
+│   └── adr/                     # Architecture Decision Records (0001–0010, tanpa 0006)
 ├── GLOSSARY.md                  # Kosakata domain kanonis
 └── DESIGN.md                    # Design token & panduan visual frontend
 ```
 
-> **Catatan file non-runtime:** Beberapa file sisa merge awal seperti [backend/src/index.js](../backend/src/index.js), [frontend/src/data/mockData.js](../frontend/src/data/mockData.js), [frontend/src/index.css](../frontend/src/index.css), dan `frontend/tailwind.config.js` masih ada di repositori tetapi tidak dipakai oleh jalur runtime aktif.
+> **Catatan file non-runtime:** Beberapa file sisa merge awal seperti [frontend/src/data/mockData.js](../frontend/src/data/mockData.js), [frontend/src/index.css](../frontend/src/index.css), dan `frontend/tailwind.config.js` masih ada di repositori tetapi tidak dipakai oleh jalur runtime aktif.
 
 ### Index Architecture Decision Records (ADR)
 
@@ -365,8 +391,10 @@ Kontrak tipe TypeScript lengkap (request, response, error, dan event SSE) didefi
 | [0003](adr/0003-daily-rss-ingest-without-kompas.md) | Ingest RSS harian dari CNN Indonesia, Detik, dan ANTARA tanpa Kompas | Aktif |
 | [0004](adr/0004-lazy-public-user-table-for-supabase-auth.md) | Sinkronisasi tabel `public."User"` secara lazy dari Supabase Auth | Aktif |
 | [0005](adr/0005-per-topic-llm-clustering-and-synthesis.md) | Clustering dan sintesis berita per **Topic** via LLM | Aktif |
-| [0006](adr/0006-groq-gpt-oss-over-gemini.md) | Pemakaian Groq `gpt-oss-120b` menggantikan Gemini | *Superseded by ADR-0007* |
 | [0007](adr/0007-openrouter-gpt-oss-over-groq.md) | Migrasi provider LLM ke OpenRouter (`openai/gpt-oss-120b`) | Aktif |
+| [0008](adr/0008-async-ingest-run-and-same-day-story-merge.md) | Eksekusi ingest async (`202 Accepted` + `IngestRun` lease) dan *same-day Story merge* satu pass | Aktif |
+| [0009](adr/0009-client-driven-frontend-with-supabase-browser-auth.md) | Pengambilan data *client-driven* di frontend dengan Supabase browser auth | Aktif |
+| [0010](adr/0010-linear-emergent-storyline-via-previous-story-link.md) | **Storyline** linear emergen via `Story.previousStoryId` (`@unique`) | Aktif |
 
 ---
 
@@ -376,10 +404,9 @@ Item berikut pernah dibahas pada tahap proposal atau disiapkan di skema/kontrak,
 
 | Fitur / Komponen | Status Saat Ini | Keterangan |
 | --- | --- | --- |
-| **Frontend UI Pages & Components** | Belum dibangun | [frontend/src/app/](../frontend/src/app/) baru berisi placeholder; halaman Digest, Story detail, Chat, Bookmark, History, dan Login perlu dibangun di atas `src/lib/api/`. |
 | **Fact-Check Standalone (`/fact-checks`)** | Belum dibangun | Tidak ada tabel atau endpoint `/fact-checks`; verifikasi fakta saat ini dilakukan lewat sintesis multi-sumber dan grounded chat per **Story**. |
 | **Web Search Grounding di Story Chat** | Belum dibangun | AI chat murni memakai konteks **Story** + **SourceArticle** di database tanpa pencarian web eksternal. |
 | **Custom `Topic` (`isCustom: true`)** | Belum dibangun | Kolom `Topic.isCustom` ada di Prisma, tetapi API hanya mengekspos dan memvalidasi 8 **Topic** kanonis. |
 | **Pinning `ChatMessage`** | Belum aktif | Respons `GET /api/v1/stories/:id/chat` selalu mengembalikan `isPinned: false` dan belum ada endpoint untuk pin/unpin. |
 | **Monetisasi & Multi-Tier Quota** | Belum dibangun | **DailyQuota** dikontrol satu batas global lewat env `DAILY_QUOTA_LIMIT` (default `15`/hari). |
-| **Production Deployment & External Cron** | Belum terpasang | Server berjalan lokal; penjadwal produksi eksternal (mis. GitHub Actions / cron cloud ke `/api/v1/internal/ingest`) belum dikonfigurasi. |
+| **Production Deployment & External Cron** | Sebagian tersedia | Workflow penjadwalan eksternal [.github/workflows/daily-ingest.yml](../.github/workflows/daily-ingest.yml) sudah tersedia, namun deployment host produksi dan konfigurasi secrets (`INGEST_API_URL`, `INGEST_SECRET`) tetap bersifat eksternal. |

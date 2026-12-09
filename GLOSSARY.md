@@ -9,31 +9,39 @@ The collection of curated **Story** items published for a single calendar date i
 _Avoid_: Feed, daily list, batch
 
 **Story**:
-A single news event under one **Topic** synthesized from one or more **SourceArticle** records, containing a summary, key points, and cross-source perspective comparison. Multi-source coverage is measured by distinct publishers, and an existing **Story** in the same **Digest** is updated in place when later articles cover the same event.
+A single news event under exactly one **Topic** synthesized from one or more **SourceArticle** records, containing a summary, key points, and perspective comparison across **Publisher**s. Multi-source coverage counts distinct **Publisher**s; later articles on the same event within the same **Digest** and **Topic** update the **Story** in place, while cross-day continuations form a **Storyline**.
 _Avoid_: Article, news item, post
 
 **SourceArticle**:
-An original news article ingested from a single external publisher (e.g., CNN Indonesia, Detik, ANTARA) that serves as evidence and attribution for a **Story**.
+An original news article ingested into a **Digest** from a single **Publisher** that may be linked to a **Story** as evidence and attribution, while unassigned or overflow articles remain in the **Digest** without a **Story**.
 _Avoid_: Raw news, scraped page, story
+
+**Publisher**:
+An external Indonesian news organization whose articles NewsBit ingests as **SourceArticle** records (e.g., CNN Indonesia, Detik, ANTARA) and by which multi-source **Story** coverage is counted.
+_Avoid_: Source, outlet, media
 
 **Topic**:
 One of the 8 canonical news categories (`nasional`, `ekonomi`, `teknologi`, `internasional`, `olahraga`, `hiburan`, `gaya-hidup`, `otomotif`) used to organize **Story** items and user preferences.
 _Avoid_: Category, tag, channel
 
 **User**:
-An authenticated NewsBit reader mirrored from Supabase Auth who stores **Topic** preferences, owns **ChatThread** conversations, and consumes **DailyQuota**.
+An authenticated NewsBit reader who stores **Topic** preferences, saves **Bookmark**s, tracks **ReadingHistory**, owns **ChatThread** conversations, and consumes **DailyQuota**.
 _Avoid_: Account, reader, member, profile
 
+**Guest**:
+An unauthenticated reader who can browse **Digest**, **Story**, **Storyline**, and search results without signing in, without personalized **Topic** preferences, **Bookmark**s, **ReadingHistory**, or **ChatThread** access.
+_Avoid_: Visitor, anonymous user
+
 **ChatThread**:
-A persistent conversation between one authenticated **User** and the AI agent scoped to a single **Story**.
+A persistent conversation between one authenticated **User** and the AI agent scoped to a single **Story**. It is removed together with its **Story**.
 _Avoid_: Session, chat room
 
 **ChatMessage**:
-A single `USER` or `ASSISTANT` turn inside a **ChatThread**, where assistant replies include source citations.
+A single user or assistant turn inside a **ChatThread**, where assistant replies are grounded in the **Story** and may include citations to linked **SourceArticle** records (omitted on refusals).
 _Avoid_: Prompt, reply, bubble
 
 **DailyQuota**:
-The per-**User** daily allowance of AI agent questions, configured externally and reset at 00:00 WIB.
+The per-**User** daily allowance of **ChatThread** questions reset at 00:00 WIB. A reserved question is refunded if the response fails or is aborted before content begins streaming.
 _Avoid_: Rate limit (for business-tier allowance), credit
 
 **Bookmark**:
@@ -41,13 +49,13 @@ A **Story** that a **User** saved to revisit later. It is removed together with 
 _Avoid_: Favorite, saved item, pin
 
 **ReadingHistory**:
-The record of which **Story** items a **User** opened while signed in, keeping one entry per **Story** with its first and most recent read times.
+The record of which **Story** items a **User** opened while signed in, keeping one entry per **Story** with its first and most recent read times. It is removed together with its **Story**.
 _Avoid_: Log, recently viewed, activity
 
 **Storyline**:
-A chain of **Story** items from successive **Digest**s that cover one ongoing event, each linked to its predecessor with a short note of what changed.
+A linear, non-branching chain of **Story** items across **Digest**s (with gaps of up to two days) that cover one ongoing event. Each **Story** links to at most one predecessor with a short note of what changed.
 _Avoid_: Thread (clashes with **ChatThread**), saga, follow-up
 
 **IngestRun**:
-A tracked execution of the daily news ingestion pipeline for a **Digest** date, used to enforce single-flight execution and report run status and outcomes.
+A tracked execution of the daily news ingestion pipeline for a **Digest** date that records collection and synthesis status and outcomes.
 _Avoid_: Job, worker, task, batch

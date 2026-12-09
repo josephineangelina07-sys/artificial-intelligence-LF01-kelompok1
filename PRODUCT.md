@@ -16,13 +16,13 @@ NewsBit aggregates multi-source Indonesian news into one daily **Digest** (by WI
 
 ## Positioning
 
-Unlike raw RSS aggregators or ungrounded general chatbots, NewsBit clusters multi-publisher coverage into single-event **Story** units, surfaces how different publishers frame the same event, links ongoing developments across days via **Storyline**, and restricts AI Q&A strictly to linked **SourceArticle** evidence with citations and a transparent **DailyQuota**.
+Unlike raw RSS aggregators or ungrounded general chatbots, NewsBit clusters multi-**Publisher** coverage into single-event **Story** units, surfaces how different **Publisher**s frame the same event, links ongoing developments across days via **Storyline**, and restricts AI Q&A strictly to linked **SourceArticle** evidence with citations and a transparent **DailyQuota**.
 
 ## Operating Context
 
 - **Daily cadence**: Automated ingest runs on WIB (`Asia/Jakarta`) schedule (`07:00`, `12:00`, `18:00` WIB) producing a daily **Digest** with archive access across prior dates.
 - **Sources**: 24 allowlisted HTTPS RSS feeds from `CNN Indonesia`, `Detik`, and `ANTARA`.
-- **Guest-first access**: Readers can browse **Digest**, **Story** details, **Storyline**, and search without signing in; Google OAuth via Supabase Auth unlocks **Topic** preferences, **Bookmark**, **ReadingHistory**, and **ChatThread**.
+- **Guest-first access**: **Guest**s can browse **Digest**, **Story** details, **Storyline**, and search without signing in; Supabase Auth (Google OAuth or email/password, including password reset) unlocks **Topic** preferences, **Bookmark**, **ReadingHistory**, and **ChatThread**.
 - **Language**: All user-facing UI copy, dates, and times (`Asia/Jakarta` WIB) are in Bahasa Indonesia.
 
 ## Capabilities and Constraints
@@ -30,7 +30,7 @@ Unlike raw RSS aggregators or ungrounded general chatbots, NewsBit clusters mult
 - **8 canonical `Topic` categories**: `nasional`, `ekonomi`, `teknologi`, `internasional`, `olahraga`, `hiburan`, `gaya-hidup`, `otomotif` (no custom topics in MVP).
 - **Read & discovery**: Daily and archived **Digest** browsing, `Untuk Kamu` personalized filtering, cross-day `Story` search (`q` 2–100 chars), and `Storyline` timeline (up to 14 entries).
 - **Reader state**: Idempotent **Bookmark** toggle and automatic **ReadingHistory** tracking for signed-in **User**s.
-- **Grounded AI `ChatThread`**: SSE streaming Q&A per **Story** with source citations, abort support, automatic **DailyQuota** refund on pre-stream failure, and daily reset at `00:00 WIB`.
+- **Grounded AI `ChatThread`**: SSE streaming Q&A per **Story** with source citations, abort support, automatic **DailyQuota** refund on failure or abort before the first streamed token, and daily reset at `00:00 WIB`.
 - **Technical constraints**: Next.js 16 App Router (`cacheComponents: true`) proxying `/api/*` to Express 5 + Prisma 7 backend; client-driven fetching via Supabase browser session (`ADR-0009`).
 
 ## Brand Commitments
@@ -49,8 +49,8 @@ Unlike raw RSS aggregators or ungrounded general chatbots, NewsBit clusters mult
 ## Product Principles
 
 1. **Comprehension under 15 seconds**: Lead with concise **Story** summaries and structured key points rather than walls of text.
-2. **Multi-source transparency**: Always attribute publishers and highlight differing angles across sources.
-3. **Guest-first, zero sudden walls**: Let anyone read news immediately; prompt for Google sign-in only when invoking personal or AI actions.
+2. **Multi-source transparency**: Always attribute **Publisher**s and highlight differing angles across sources.
+3. **Guest-first, zero sudden walls**: Let any **Guest** read news immediately; prompt for sign-in (Google OAuth or email/password) only when invoking personal or AI actions.
 4. **Honest system feedback**: Clearly communicate loading, empty states, quota limits, and aborted or refunded AI responses.
 
 ## Accessibility & Inclusion
