@@ -9,3 +9,5 @@
 - **Deterministic dedup + per-Topic structured Gemini clustering & synthesis (chosen)**: Produces accurate cross-source grouping and perspective comparisons while bounding LLM usage to roughly 8 calls per ingest run.
 
 > **Provider update:** the LLM provider is now OpenRouter `openai/gpt-oss-120b` (see ADR-0007). The per-Topic structured clustering design is unchanged; "Gemini" above reads as "the LLM".
+
+> **Same-day merge update:** Incremental runs on an existing **Digest** also pass that **Topic**'s existing same-day **Story** items into the single per-**Topic** synthesis call so matching new articles update the existing **Story** in place (see ADR-0008).
