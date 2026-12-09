@@ -120,12 +120,24 @@ export interface SourceArticle {
   publishedAt: string;
 }
 
+export interface StoryBriefHighlight {
+  heading: string;
+  body: string;
+}
+
+export interface StoryBrief {
+  highlights: StoryBriefHighlight[];
+  whyItMatters: string | null;
+  suggestedQuestions: string[];
+}
+
 export interface StoryDetail {
   id: string;
   digestDate: string;
   title: string;
   summary: string;
   keyPoints: string[];
+  brief: StoryBrief | null;
   perspectiveComparison: PerspectiveComparison[];
   whatsNew: string | null;
   previousStory: StoryLinkRef | null;

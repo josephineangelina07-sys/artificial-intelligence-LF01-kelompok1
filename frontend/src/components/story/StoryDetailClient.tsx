@@ -13,13 +13,18 @@ import {
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
 import { isChatDeepLinkParam } from "@/lib/storyCard";
+import {
+  estimateReadingSeconds,
+  getHeroPhotoAttribution,
+  resolveStoryBrief,
+} from "@/lib/storyBrief";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatSheet } from "@/components/chat/ChatSheet";
 import { EmptyState, ErrorBanner } from "@/components/feedback/SystemStates";
-import { KeyPointsList } from "./KeyPointsList";
-import { PerspectiveSection } from "./PerspectiveSection";
-import { SourceArticleList } from "./SourceArticleList";
+import { EditorialBriefSection } from "./EditorialBriefSection";
+import { SourcePressSection } from "./SourcePressSection";
+import { StoryHeroMedia } from "./StoryHeroMedia";
 import { StorylineTimeline } from "./StorylineTimeline";
 import { StoryTopBar } from "./StoryTopBar";
 import { WhatsNewBox } from "./WhatsNewBox";
@@ -134,6 +139,9 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const story = state.story;
   const hasStoryline =
     story !== null && (story.previousStory !== null || story.nextStory !== null);
+  const resolvedBrief = story ? resolveStoryBrief(story) : null;
+  const readingTime = story ? estimateReadingSeconds(story) : null;
+  const heroCaptionSource = story ? getHeroPhotoAttribution(story) : null;
 
   useEffect(() => {
     if (
@@ -198,13 +206,18 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
         {isLoading ? (
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
             <div aria-hidden="true" className="animate-pulse space-y-4">
-              <div className="h-3.5 w-48 rounded bg-line/80" />
-              <div className="h-8 w-full rounded bg-line/90" />
-              <div className="h-8 w-4/5 rounded bg-line/90" />
-              <div className="mt-6 space-y-2.5">
+              <div className="h-9 w-full rounded bg-line/90" />
+              <div className="h-9 w-4/5 rounded bg-line/90" />
+              <div className="h-3.5 w-60 rounded bg-line/75" />
+              <div className="mt-4 space-y-2">
                 <div className="h-4 w-full rounded bg-line/75" />
-                <div className="h-4 w-11/12 rounded bg-line/75" />
-                <div className="h-4 w-3/4 rounded bg-line/75" />
+                <div className="h-4 w-5/6 rounded bg-line/75" />
+              </div>
+              <div className="mt-5 aspect-[16/9] w-full rounded-card bg-line/65" />
+              <div className="mt-6 space-y-3 border-t border-line pt-6">
+                <div className="h-6 w-44 rounded bg-line/85" />
+                <div className="h-4 w-full rounded bg-line/70" />
+                <div className="h-4 w-11/12 rounded bg-line/70" />
               </div>
             </div>
             <div className="hidden lg:block h-80 animate-pulse rounded-card border border-line bg-card" />
@@ -224,35 +237,51 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
         ) : (
           <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-8">
             <article className="min-w-0 pb-24 lg:pb-8">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+              <h1 className="text-left font-display text-[30px] font-bold leading-[37px] tracking-[-0.025em] text-ink text-balance sm:text-[36px] sm:leading-[43px]">
+                {story.title}
+              </h1>
+
+              <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
                 <span className="text-accent">{story.topic.name}</span>
                 <span aria-hidden="true">·</span>
                 <span>{formatWibShortDate(story.digestDate)}</span>
                 <span aria-hidden="true">·</span>
                 <span>{formatWibTime(story.updatedAt)}</span>
+                {readingTime ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{readingTime}</span>
+                  </>
+                ) : null}
                 <span aria-hidden="true">·</span>
-                <span>{story.sourceCount} sumber</span>
+                <span>{story.sourceCount} media</span>
               </div>
 
-              <h1 className="mt-2.5 text-left font-display text-[28px] font-bold leading-[36px] tracking-[-0.02em] text-ink">
-                {story.title}
-              </h1>
+              <p className="mt-5 max-w-[65ch] text-left text-[17px] leading-[28px] text-ink/90 sm:text-[18px] sm:leading-[30px]">
+                {story.summary}
+              </p>
+
+              <StoryHeroMedia
+                imageUrl={story.imageUrl}
+                captionSource={heroCaptionSource}
+                storyTitle={story.title}
+              />
 
               {story.whatsNew && hasStoryline ? (
-                <div className="mt-5">
+                <div className="mt-6">
                   <WhatsNewBox whatsNew={story.whatsNew} />
                 </div>
               ) : null}
 
-              <p className="mt-5 text-left text-[16px] leading-[26px] text-ink">
-                {story.summary}
-              </p>
+              {resolvedBrief ? (
+                <EditorialBriefSection brief={resolvedBrief} />
+              ) : null}
 
-              <KeyPointsList keyPoints={story.keyPoints} />
-
-              <PerspectiveSection items={story.perspectiveComparison} />
-
-              <SourceArticleList articles={story.sourceArticles} />
+              <SourcePressSection
+                articles={story.sourceArticles}
+                perspectives={story.perspectiveComparison}
+                sourceCount={story.sourceCount}
+              />
 
               {hasStoryline ? (
                 <StorylineTimeline
@@ -263,7 +292,11 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
               ) : null}
             </article>
 
-            <ChatPanel storyId={story.id} panelRef={chatPanelRef} />
+            <ChatPanel
+              storyId={story.id}
+              panelRef={chatPanelRef}
+              suggestedQuestions={resolvedBrief?.suggestedQuestions}
+            />
           </div>
         )}
       </div>
@@ -284,6 +317,7 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
             storyId={story.id}
             open={chatSheetOpen}
             onClose={() => setChatSheetOpen(false)}
+            suggestedQuestions={resolvedBrief?.suggestedQuestions}
           />
         </>
       ) : null}

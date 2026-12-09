@@ -10,9 +10,15 @@ interface ChatSheetProps {
   storyId: string;
   open: boolean;
   onClose: () => void;
+  suggestedQuestions?: string[];
 }
 
-export function ChatSheet({ storyId, open, onClose }: ChatSheetProps) {
+export function ChatSheet({
+  storyId,
+  open,
+  onClose,
+  suggestedQuestions,
+}: ChatSheetProps) {
   const titleId = useId();
   const chat = useStoryChat({ storyId, enabled: open });
 
@@ -80,7 +86,11 @@ export function ChatSheet({ storyId, open, onClose }: ChatSheetProps) {
           </button>
         </div>
 
-        <ChatThreadView storyId={storyId} chat={chat} />
+        <ChatThreadView
+          storyId={storyId}
+          chat={chat}
+          suggestedQuestions={suggestedQuestions}
+        />
       </div>
     </div>
   );

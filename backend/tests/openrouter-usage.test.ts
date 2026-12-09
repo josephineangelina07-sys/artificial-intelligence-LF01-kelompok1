@@ -961,4 +961,48 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
     await callerRejection;
     expect(callerAbortUpstreamSignal?.aborted).toBe(true);
   });
+
+  it("enforces strict Editorial Brief JSON schema and modern editorial guidance in synthesizeTopic", async () => {
+    createCompletionMock.mockResolvedValueOnce({
+      choices: [{ message: { content: JSON.stringify({ stories: [] }) } }],
+    });
+
+    const synthesizer = createOpenRouterStorySynthesizer(
+      "test-key",
+      "openai/gpt-oss-120b",
+    );
+    await synthesizer.synthesizeTopic("nasional", [
+      {
+        id: "a1",
+        sourceName: "CNN Indonesia",
+        title: "Contoh Berita",
+        extractedText: "Isi berita.",
+        publishedAt: new Date("2026-12-03T00:00:00.000Z"),
+      },
+    ]);
+
+    const call = createCompletionMock.mock.calls[0][0];
+    const storySchema =
+      call.response_format.json_schema.schema.properties.stories.items;
+    expect(storySchema.required).toEqual(
+      expect.arrayContaining([
+        "title",
+        "summary",
+        "brief",
+        "perspectiveComparison",
+        "sourceArticleIds",
+      ]),
+    );
+    expect(storySchema.properties.brief.additionalProperties).toBe(false);
+    expect(storySchema.properties.brief.required).toEqual([
+      "highlights",
+      "whyItMatters",
+      "suggestedQuestions",
+    ]);
+    expect(storySchema.properties.brief.properties.whyItMatters).toEqual({
+      type: ["string", "null"],
+    });
+    expect(call.messages[0].content).toContain("brief.highlights");
+    expect(call.messages[0].content).toContain("brief.whyItMatters");
+  });
 });

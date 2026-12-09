@@ -3,7 +3,7 @@ import {
   CANONICAL_TOPIC_SLUGS,
   type CanonicalTopicSlug,
 } from "../../db/seedTopics.js";
-import type { PrismaClient } from "../../generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
 import type { Logger } from "../logger.js";
 import { formatErrorReason } from "../errors.js";
 import {
@@ -15,6 +15,7 @@ import {
 } from "./collector.js";
 import type {
   ExistingStoryInput,
+  StoryBrief,
   StorylineCandidateInput,
   StorySynthesizer,
   SynthesisArticleInput,
@@ -29,6 +30,8 @@ export const DEFAULT_MAX_GENERAL_ARTICLES = 60;
 export const DEFAULT_SYNTHESIS_CHUNK_SIZE = 20;
 export const DEFAULT_MAX_ARTICLE_PROMPT_CHARS = 1_500;
 export const MAX_STORY_KEY_POINTS = 5;
+export const MAX_BRIEF_HIGHLIGHTS = 4;
+export const MAX_BRIEF_SUGGESTED_QUESTIONS = 3;
 export const DEFAULT_SYNTHESIS_CONCURRENCY = 3;
 export const DEFAULT_STORYLINE_LOOKBACK_DAYS = 2;
 export const DEFAULT_MAX_STORYLINE_CANDIDATES = 10;
@@ -132,16 +135,39 @@ export const perspectiveComparisonItemSchema = z.object({
   angle: z.string().trim().min(1),
 });
 
-export const synthesizedStorySchema = z.object({
-  title: z.string().trim().min(1),
-  summary: z.string().trim().min(1),
-  keyPoints: z.array(z.string().trim().min(1)).min(1),
-  perspectiveComparison: z.array(perspectiveComparisonItemSchema),
-  sourceArticleIds: z.array(z.string().trim().min(1)).min(1),
-  continuesStoryId: z.string().trim().nullable().optional().default(null),
-  whatsNew: z.string().trim().nullable().optional().default(null),
-  mergeIntoStoryId: z.string().trim().nullable().optional().default(null),
+export const storyBriefHighlightSchema = z.object({
+  heading: z.string().trim().min(1),
+  body: z.string().trim().min(1),
 });
+
+export const storyBriefSchema = z.object({
+  highlights: z.array(storyBriefHighlightSchema).min(1),
+  whyItMatters: z.string().trim().nullable().optional().default(null),
+  suggestedQuestions: z.array(z.string().trim().min(1)).optional().default([]),
+});
+
+export type { StoryBrief };
+
+export const synthesizedStorySchema = z
+  .object({
+    title: z.string().trim().min(1),
+    summary: z.string().trim().min(1),
+    brief: storyBriefSchema.nullable().optional().default(null),
+    keyPoints: z.array(z.string().trim().min(1)).optional(),
+    perspectiveComparison: z.array(perspectiveComparisonItemSchema),
+    sourceArticleIds: z.array(z.string().trim().min(1)).min(1),
+    continuesStoryId: z.string().trim().nullable().optional().default(null),
+    whatsNew: z.string().trim().nullable().optional().default(null),
+    mergeIntoStoryId: z.string().trim().nullable().optional().default(null),
+  })
+  .refine(
+    (story) =>
+      (story.brief !== null && story.brief.highlights.length > 0) ||
+      (Array.isArray(story.keyPoints) && story.keyPoints.length > 0),
+    {
+      message: "Story must include either brief.highlights or keyPoints",
+    },
+  );
 
 export const topicSynthesisResponseSchema = z.object({
   stories: z.array(synthesizedStorySchema),
@@ -165,12 +191,71 @@ export interface SynthesizeDigestStoriesResult {
 interface ValidatedStoryOutput {
   title: string;
   summary: string;
+  brief: StoryBrief | null;
   keyPoints: string[];
   perspectiveComparison: Array<{ sourceName: string; angle: string }>;
   uniqueSourceArticleIds: string[];
   previousStoryId: string | null;
   whatsNew: string | null;
   mergeIntoStoryId: string | null;
+}
+
+export function normalizeStoryBrief(
+  raw: z.infer<typeof storyBriefSchema>,
+  logger?: Logger,
+  topicSlug?: CanonicalTopicSlug,
+): StoryBrief {
+  let highlights = raw.highlights.map((item) => ({
+    heading: item.heading.replace(/:+$/, "").trim() || item.heading,
+    body: item.body,
+  }));
+  if (highlights.length > MAX_BRIEF_HIGHLIGHTS) {
+    logger?.warn("Truncating excess brief highlights on synthesized Story", {
+      topicSlug,
+      originalCount: highlights.length,
+      maxHighlights: MAX_BRIEF_HIGHLIGHTS,
+    });
+    highlights = highlights.slice(0, MAX_BRIEF_HIGHLIGHTS);
+  }
+
+  const whyItMatters =
+    raw.whyItMatters && raw.whyItMatters.length > 0 ? raw.whyItMatters : null;
+
+  const seenQuestions = new Set<string>();
+  const suggestedQuestions: string[] = [];
+  for (const question of raw.suggestedQuestions) {
+    const key = question.toLowerCase();
+    if (!seenQuestions.has(key)) {
+      seenQuestions.add(key);
+      suggestedQuestions.push(question);
+      if (suggestedQuestions.length >= MAX_BRIEF_SUGGESTED_QUESTIONS) {
+        break;
+      }
+    }
+  }
+
+  return {
+    highlights,
+    whyItMatters,
+    suggestedQuestions,
+  };
+}
+
+export function deriveKeyPointsFromBrief(brief: StoryBrief): string[] {
+  return brief.highlights
+    .slice(0, MAX_STORY_KEY_POINTS)
+    .map((item) => `${item.heading}: ${item.body}`);
+}
+
+export function parseStoredStoryBrief(value: unknown): StoryBrief | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const parsed = storyBriefSchema.safeParse(value);
+  if (!parsed.success) {
+    return null;
+  }
+  return normalizeStoryBrief(parsed.data);
 }
 
 function chunkArray<T>(items: readonly T[], chunkSize: number): T[][] {
@@ -592,14 +677,34 @@ function sanitizeSynthesizedStory(
     ctx.claimedIds.add(articleId);
   }
 
-  let keyPoints = story.keyPoints;
-  if (keyPoints.length > MAX_STORY_KEY_POINTS) {
-    ctx.logger.warn("Truncating excess keyPoints on synthesized Story", {
-      topicSlug: ctx.topicSlug,
-      originalCount: keyPoints.length,
-      maxKeyPoints: MAX_STORY_KEY_POINTS,
-    });
-    keyPoints = keyPoints.slice(0, MAX_STORY_KEY_POINTS);
+  let brief: StoryBrief | null = null;
+  let keyPoints: string[];
+
+  if (story.brief !== null) {
+    brief = normalizeStoryBrief(story.brief, ctx.logger, ctx.topicSlug);
+    if (story.keyPoints && story.keyPoints.length > 0) {
+      keyPoints = story.keyPoints;
+      if (keyPoints.length > MAX_STORY_KEY_POINTS) {
+        ctx.logger.warn("Truncating excess keyPoints on synthesized Story", {
+          topicSlug: ctx.topicSlug,
+          originalCount: keyPoints.length,
+          maxKeyPoints: MAX_STORY_KEY_POINTS,
+        });
+        keyPoints = keyPoints.slice(0, MAX_STORY_KEY_POINTS);
+      }
+    } else {
+      keyPoints = deriveKeyPointsFromBrief(brief);
+    }
+  } else {
+    keyPoints = story.keyPoints ?? [];
+    if (keyPoints.length > MAX_STORY_KEY_POINTS) {
+      ctx.logger.warn("Truncating excess keyPoints on synthesized Story", {
+        topicSlug: ctx.topicSlug,
+        originalCount: keyPoints.length,
+        maxKeyPoints: MAX_STORY_KEY_POINTS,
+      });
+      keyPoints = keyPoints.slice(0, MAX_STORY_KEY_POINTS);
+    }
   }
 
   const mergeIntoStoryId = resolveMergeTarget(story.mergeIntoStoryId, ctx);
@@ -641,6 +746,7 @@ function sanitizeSynthesizedStory(
   return {
     title: story.title,
     summary: story.summary,
+    brief,
     keyPoints,
     perspectiveComparison,
     uniqueSourceArticleIds: validSourceArticleIds,
@@ -767,23 +873,28 @@ async function loadExistingSameDayStories(
       title: true,
       summary: true,
       keyPoints: true,
+      brief: true,
       perspectiveComparison: true,
       sourceArticles: { select: { sourceName: true } },
     },
   });
 
-  return rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    summary: row.summary,
-    keyPoints: storedKeyPointsSchema.catch([]).parse(row.keyPoints),
-    perspectiveComparison: storedPerspectivesSchema
-      .catch([])
-      .parse(row.perspectiveComparison),
-    sourceNames: Array.from(
-      new Set(row.sourceArticles.map((a) => a.sourceName)),
-    ).sort(),
-  }));
+  return rows.map((row) => {
+    const brief = parseStoredStoryBrief(row.brief);
+    return {
+      id: row.id,
+      title: row.title,
+      summary: row.summary,
+      keyPoints: storedKeyPointsSchema.catch([]).parse(row.keyPoints),
+      ...(brief ? { brief } : {}),
+      perspectiveComparison: storedPerspectivesSchema
+        .catch([])
+        .parse(row.perspectiveComparison),
+      sourceNames: Array.from(
+        new Set(row.sourceArticles.map((a) => a.sourceName)),
+      ).sort(),
+    };
+  });
 }
 
 async function createStoryWithRaceFallback(
@@ -796,6 +907,7 @@ async function createStoryWithRaceFallback(
     topicId: string;
     title: string;
     summary: string;
+    brief: Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput;
     keyPoints: string[];
     perspectiveComparison: Array<{ sourceName: string; angle: string }>;
     sourceCount: number;
@@ -955,6 +1067,9 @@ async function mergeIntoExistingStory(
     data: {
       title: storyInput.title,
       summary: storyInput.summary,
+      brief: storyInput.brief
+        ? (storyInput.brief as unknown as Prisma.InputJsonValue)
+        : Prisma.DbNull,
       keyPoints: storyInput.keyPoints,
       perspectiveComparison: storyInput.perspectiveComparison,
       sourceCount: linkedPublishers.length,
@@ -969,6 +1084,7 @@ async function mergeIntoExistingStory(
       title: storyInput.title,
       summary: storyInput.summary,
       keyPoints: storyInput.keyPoints,
+      ...(storyInput.brief ? { brief: storyInput.brief } : {}),
       perspectiveComparison: storyInput.perspectiveComparison,
       sourceNames: linkedPublishers,
     },
@@ -995,6 +1111,9 @@ async function createStoryFromCluster(
         topicId: ctx.topicId,
         title: storyInput.title,
         summary: storyInput.summary,
+        brief: storyInput.brief
+          ? (storyInput.brief as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
         keyPoints: storyInput.keyPoints,
         perspectiveComparison: storyInput.perspectiveComparison,
         sourceCount: initialSourceCount,

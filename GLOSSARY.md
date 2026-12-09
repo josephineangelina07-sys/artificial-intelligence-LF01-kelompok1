@@ -9,8 +9,12 @@ The collection of curated **Story** items published for a single calendar date i
 _Avoid_: Feed, daily list, batch
 
 **Story**:
-A single news event under exactly one **Topic** synthesized from one or more **SourceArticle** records, containing a summary, key points, and perspective comparison across **Publisher**s. Multi-source coverage counts distinct **Publisher**s; later articles on the same event within the same **Digest** and **Topic** update the **Story** in place, while cross-day continuations form a **Storyline**.
+A single news event under exactly one **Topic** synthesized from one or more **SourceArticle** records, containing a summary, an **Editorial Brief**, and perspective comparison across **Publisher**s. Multi-source coverage counts distinct **Publisher**s; later articles on the same event within the same **Digest** and **Topic** update the **Story** in place, while cross-day continuations form a **Storyline**.
 _Avoid_: Article, news item, post
+
+**Editorial Brief**:
+A structured narrative breakdown of a **Story** comprising short thematic highlights, an optional significance note, and story-specific follow-up prompts for **ChatThread**.
+_Avoid_: Bullet list, key points list
 
 **SourceArticle**:
 An original news article ingested into a **Digest** from a single **Publisher** that may be linked to a **Story** as evidence and attribution, while unassigned or overflow articles remain in the **Digest** without a **Story**.

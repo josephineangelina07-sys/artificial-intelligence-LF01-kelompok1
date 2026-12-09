@@ -1546,5 +1546,66 @@ describe("POST /api/v1/internal/ingest LLM synthesis hardening HTTP seam (Slices
         [],
       );
     });
+
+    it("persists structured brief, caps highlights & suggestedQuestions, and derives keyPoints automatically", async () => {
+      const harness = buildMergeHarness();
+      harness.setRssItems((url) =>
+        url.includes("finance.detik.com") ? detikItems(1) : [],
+      );
+      harness.setHandler((_topicSlug, articles) => ({
+        stories: [
+          {
+            title: "Suku Bunga Acuan Tetap",
+            summary: "Bank Indonesia menahan suku bunga acuan bulan ini.",
+            brief: {
+              highlights: [
+                { heading: "Poin Satu", body: "Penjelasan satu." },
+                { heading: "Poin Dua:", body: "Penjelasan dua." },
+                { heading: "Poin Tiga", body: "Penjelasan tiga." },
+                { heading: "Poin Empat", body: "Penjelasan empat." },
+                { heading: "Poin Lima", body: "Penjelasan lima." },
+              ],
+              whyItMatters: "Menjaga stabilitas cicilan kredit masyarakat.",
+              suggestedQuestions: [
+                "Apa dampaknya ke KPR?",
+                "Apa dampaknya ke KPR?",
+                "Kapan rapat BI berikutnya?",
+                "Bagaimana respons pasar?",
+                "Pertanyaan kelima berlebih?",
+              ],
+            },
+            perspectiveComparison: [],
+            sourceArticleIds: [articles[0].id],
+          },
+        ],
+      }));
+
+      await triggerAndWaitForIngest(harness.app, "secret-123");
+
+      const digestRes = await request(harness.app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      const storyId = digestRes.body.data.items[0].id;
+
+      const detailRes = await request(harness.app).get(
+        `/api/v1/stories/${storyId}`,
+      );
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.data.brief.highlights).toHaveLength(4);
+      expect(detailRes.body.data.brief.highlights[1].heading).toBe("Poin Dua");
+      expect(detailRes.body.data.brief.whyItMatters).toBe(
+        "Menjaga stabilitas cicilan kredit masyarakat.",
+      );
+      expect(detailRes.body.data.brief.suggestedQuestions).toEqual([
+        "Apa dampaknya ke KPR?",
+        "Kapan rapat BI berikutnya?",
+        "Bagaimana respons pasar?",
+      ]);
+      expect(detailRes.body.data.keyPoints).toEqual([
+        "Poin Satu: Penjelasan satu.",
+        "Poin Dua: Penjelasan dua.",
+        "Poin Tiga: Penjelasan tiga.",
+        "Poin Empat: Penjelasan empat.",
+      ]);
+    });
   });
 });

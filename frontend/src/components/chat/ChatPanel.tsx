@@ -8,9 +8,14 @@ import { useStoryChat } from "./useStoryChat";
 interface ChatPanelProps {
   storyId: string;
   panelRef?: Ref<HTMLElement>;
+  suggestedQuestions?: string[];
 }
 
-export function ChatPanel({ storyId, panelRef }: ChatPanelProps) {
+export function ChatPanel({
+  storyId,
+  panelRef,
+  suggestedQuestions,
+}: ChatPanelProps) {
   const chat = useStoryChat({ storyId, enabled: true });
 
   return (
@@ -27,7 +32,11 @@ export function ChatPanel({ storyId, panelRef }: ChatPanelProps) {
         {chat.state.quota ? <QuotaBadge quota={chat.state.quota} /> : null}
       </div>
 
-      <ChatThreadView storyId={storyId} chat={chat} />
+      <ChatThreadView
+        storyId={storyId}
+        chat={chat}
+        suggestedQuestions={suggestedQuestions}
+      />
     </aside>
   );
 }

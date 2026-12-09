@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CANONICAL_TOPIC_SLUGS } from "../db/seedTopics.js";
 import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
+import { parseStoredStoryBrief } from "../lib/ingest/synthesizer.js";
 import type { Logger } from "../lib/logger.js";
 import {
   buildPagination,
@@ -73,6 +74,7 @@ const STORY_DETAIL_SELECT = {
   title: true,
   summary: true,
   keyPoints: true,
+  brief: true,
   perspectiveComparison: true,
   sourceCount: true,
   whatsNew: true,
@@ -420,6 +422,7 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
         title: story.title,
         summary: story.summary,
         keyPoints: story.keyPoints,
+        brief: parseStoredStoryBrief(story.brief),
         perspectiveComparison: story.perspectiveComparison,
         whatsNew: story.whatsNew,
         previousStory: toStoryLink(story.previousStory),

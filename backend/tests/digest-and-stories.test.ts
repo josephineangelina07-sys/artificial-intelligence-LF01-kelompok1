@@ -730,6 +730,7 @@ describe("Daily Digest and Story Read HTTP seam", () => {
         title: "Rupiah Menguat",
         summary: "Nilai tukar rupiah menguat terhadap dolar AS.",
         keyPoints: ["Menguat 0,5%", "Didukung arus modal masuk"],
+        brief: null,
         perspectiveComparison: [
           { sourceName: "ANTARA", angle: "Fokus pada data BI" },
           { sourceName: "Detik", angle: "Fokus pada sentimen pasar" },
@@ -870,6 +871,63 @@ describe("Daily Digest and Story Read HTTP seam", () => {
         null,
         "https://akcdn.detik.net.id/visual/2026/12/03/story-photo.jpg",
       ]);
+    });
+
+    it("returns structured brief on Story detail while omitting brief from Digest cards", async () => {
+      const ekonomiId = await getTopicId("ekonomi");
+      const digest = await prisma.digest.create({
+        data: { digestDate: "2026-12-03" },
+      });
+
+      const story = await prisma.story.create({
+        data: {
+          digestId: digest.id,
+          topicId: ekonomiId,
+          title: "Tarif Listrik Tetap Stabil",
+          summary: "Pemerintah menahan tarif listrik hingga kuartal depan.",
+          keyPoints: ["Tarif rumah tangga tetap: Berlaku untuk 13 golongan."],
+          brief: {
+            highlights: [
+              {
+                heading: "Tarif rumah tangga tetap",
+                body: "Sebanyak 13 golongan pelanggan nonsubsidi tidak mengalami kenaikan tarif.",
+              },
+            ],
+            whyItMatters:
+              "Menjaga daya beli rumah tangga menjelang periode libur akhir tahun.",
+            suggestedQuestions: [
+              "Golongan mana saja yang tarifnya tidak berubah?",
+            ],
+          },
+          perspectiveComparison: [],
+          sourceCount: 1,
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier: createFakeAuthVerifier({}),
+        now: () => new Date("2026-12-03T12:00:00.000Z"),
+      });
+
+      const digestRes = await request(app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      expect(digestRes.body.data.items[0].brief).toBeUndefined();
+
+      const detailRes = await request(app).get(`/api/v1/stories/${story.id}`);
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.data.brief).toEqual({
+        highlights: [
+          {
+            heading: "Tarif rumah tangga tetap",
+            body: "Sebanyak 13 golongan pelanggan nonsubsidi tidak mengalami kenaikan tarif.",
+          },
+        ],
+        whyItMatters:
+          "Menjaga daya beli rumah tangga menjelang periode libur akhir tahun.",
+        suggestedQuestions: ["Golongan mana saja yang tarifnya tidak berubah?"],
+      });
     });
   });
 });

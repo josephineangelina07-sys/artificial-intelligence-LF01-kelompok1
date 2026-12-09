@@ -10,7 +10,7 @@ Dipakai sebagai acuan Google Stitch dan tim frontend (Next.js App Router + React
 - **Karakter**: Clean, tenang, editorial. Seperti membaca koran berkualitas dengan nuansa vintage yang hangat, tetapi tetap modern, padat, dan visual sebagai AI News Aggregator.
 - **Bukan**: retro, neo-brutalist, atau dekoratif. Tidak ada border tebal, bayangan keras, gradien mencolok, atau emoji. Foto berita asli dari penerbit dipakai untuk mempercepat pemindaian topik.
 - **Prinsip**:
-  1. Satu kartu (`StoryCard`) berisi satu `Story`: tag `Topic`, judul, `summary` ringkas (maks. 3–4 baris), strip `Lanjutan` (`whatsNew`) bila bagian dari `Storyline`, sumber, dan jam. `keyPoints` tampil di Detail `Story`. Tanpa paragraf panjang.
+  1. Satu kartu (`StoryCard`) berisi satu `Story`: tag `Topic`, judul, `summary` ringkas (maks. 3–4 baris), strip `Lanjutan` (`whatsNew`) bila bagian dari `Storyline`, sumber, dan jam. **Editorial Brief** (`highlights` + `whyItMatters` opsional) tampil di Detail `Story` dalam format narasi ringkas tanpa bullet kaku. Tanpa paragraf panjang di kartu.
   2. Warna tidak jadi satu-satunya penanda. Status dan sumber selalu disertai teks atau ikon.
   3. Satu aksen warna saja (terakota) agar tampilan tetap tenang.
   4. Teks rata kiri.
@@ -102,9 +102,13 @@ IBM Plex Mono 11 px, teks `source-text`, latar `source-bg`, radius 6 px, padding
 
 Tombol pill ringkas (`Hari ini` atau tanggal singkat seperti `8 Des` saat mode arsip) dengan ikon kalender dan popover editorial (`--card`, border `--line-strong`, daftar tanggal edisi `Digest`, aksi `Ke hari ini`, serta catatan `Diperbarui HH:mm WIB` di kaki popover). Di desktop menyatu di ujung kanan baris `TopicChipBar`; di mobile berada di baris header atas bersama logo `NewsBit` dan tombol `Cari`. Strip konteks `Arsip · <Tanggal lengkap>` + `Kembali ke hari ini` hanya muncul di atas berita saat membaca edisi tanggal lampau, dan waktu pembaruan tampil halus di kaki daftar berita.
 
-### Kartu perbandingan sumber
+### Detail `Story`: Editorial Brief & Kartu Sumber Pers
 
-Kartu kecil per sumber: chip sumber di kiri, jam terbit di kanan (Meta), satu baris gist di bawahnya (14/22). Pada daftar `SourceArticle`, tampilkan label kecil `Cuplikan` jika `isExcerptOnly: true`.
+- **Headline & Deck**: Judul `Fraunces 700` (30–36 px), diikuti baris dateline `IBM Plex Mono` (`Topic · tanggal · jam · estimasi waktu baca · jumlah media`), lalu deck pembuka `summary` (`17–18 px`).
+- **Foto Hero**: Foto berita asli (`16:9`, `referrerPolicy="no-referrer"`) dengan kredit penerbit halus di bawahnya. Disembunyikan sepenuhnya bila `imageUrl` tidak tersedia atau gagal dimuat.
+- **Editorial Brief (`Yang Perlu Kamu Tahu`)**: 2–4 blok narasi berstruktur `heading` (`IBM Plex Sans 600`, `16 px`) + `body` (`15,5 px`, `max-w-[66ch]`) yang dipisahkan garis rambut `--line` tanpa bullet titik kaku, ditutup blok opsional `Kenapa ini penting` (`--card`, border `--line`) bila sumber memuat dampak nyata.
+- **Kartu Sumber Pers (`Baca Sumber Lengkap`)**: Kartu artikel asli penerbit tepat setelah Editorial Brief dengan foto (atau header masthead monogram penerbit bila tanpa foto), judul asli penerbit, jam WIB, lencana `Cuplikan` bila `isExcerptOnly`, domain host, serta aksi tegas `Baca di <Publisher> ↗`.
+- **Perbandingan sumber (sekunder)**: Pemicu *collapsed* di bawah kartu sumber (`Lihat beda sudut pandang media`), hanya tampil bila `sourceCount >= 2` dan `perspectiveComparison.length >= 2`. Ketika dibuka, menampilkan ringkasan sudut pandang tiap penerbit dalam satu inset editorial `--bubble-agent`.
 
 ### Linimasa `Storyline`
 
@@ -145,7 +149,7 @@ Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint le
 | --- | --- | --- |
 | **Beranda** | `/` | Baris kontrol tunggal (`TopicChipBar`: `Untuk Kamu`, `Semua`, 8 `Topic` + isyarat gulir horizontal desktop + `DigestDatePicker` di kanan desktop / baris atas mobile), strip konteks `Arsip` kondisional saat tanggal lampau dipilih, desktop Front-Page Bento (1 `lead` + 3 `brief`) + grid foto 3 kolom, mobile `MobileStoryDeck` geser horizontal + daftar `brief`, tautan sekunder `Tanya AI` (`?chat=1`) pada `lead`, `grid`, dan `MobileStoryDeck`, tombol `Muat lebih banyak`, kolofon pembaruan, nav 3 tab (`Beranda` aktif). |
 | **Pencarian** | `/search` | Input pencarian lintas `Digest` (`?q=&topic=`), filter chip 8 `Topic`, hasil `StoryCard`, tombol `Muat lebih banyak`. (Memerlukan endpoint usulan `GET /api/v1/stories?q=...`). |
-| **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), tag, headline, meta, `Apa yang Baru` (`whatsNew`), `summary` & `keyPoints`, `Perbandingan sumber` & daftar `SourceArticle`, `Linimasa Cerita` (`Storyline`), serta `ChatThread` (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop; mendukung deep-link `?chat=1` untuk membuka sheet mobile atau memfokuskan panel desktop otomatis). |
+| **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), headline `Fraunces` + dateline (termasuk estimasi baca & jumlah media), deck `summary`, foto hero kondisional, `Perkembangan terbaru` (`whatsNew`), Editorial Brief (`Yang Perlu Kamu Tahu` + `Kenapa ini penting`), `Baca Sumber Lengkap` (kartu pers penerbit), `Perbandingan sumber` sekunder (*collapsed*, hanya saat `>= 2` media), `Linimasa Cerita` (`Storyline`), serta `ChatThread` dengan `suggestedQuestions` spesifik berita (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop; mendukung deep-link `?chat=1`). |
 | **Tersimpan** | `/saved` | Sub-tab `Disimpan` (`Bookmark` + filter `Topic`) dan **Riwayat Baca** (`ReadingHistory` + filter tanggal WIB), kartu `compact` (1 kolom mobile, 2 kolom desktop), nav 3 tab (`Tersimpan` aktif). |
 | **Akun** | `/account` | Ajakan Masuk (jika tamu) atau profil `User`, meteran `DailyQuota` (reset `00:00 WIB`), preferensi 8 `Topic`, dan tombol keluar, nav 3 tab (`Akun` aktif). |
 | **Masuk / Daftar** | `/login` | Halaman auth standalone (layout *Asymmetric Broadsheet*) dengan Google OAuth, Email + Kata Sandi (`Masuk` / `Daftar` / `Lupa kata sandi`), dan Magic Link, mendukung `?next=` & `?mode=`. |

@@ -1,4 +1,5 @@
 import type OpenAI from "openai";
+import type { StoryBrief } from "../ingest/openrouter.js";
 import type { Logger } from "../logger.js";
 import {
   createOpenRouterClient,
@@ -58,6 +59,7 @@ export interface ChatStoryContext {
   title: string;
   summary: string;
   keyPoints: string[];
+  brief?: StoryBrief | null;
   perspectiveComparison: Array<{ sourceName: string; angle: string }>;
   whatsNew: string | null;
   previousStory: ChatPreviousStoryContext | null;
@@ -150,6 +152,14 @@ function buildGroundedSystemInstruction(input: StoryChatStreamInput): string {
     title: input.story.title,
     summary: input.story.summary,
     keyPoints: input.story.keyPoints,
+    ...(input.story.brief
+      ? {
+          brief: {
+            highlights: input.story.brief.highlights,
+            whyItMatters: input.story.brief.whyItMatters,
+          },
+        }
+      : {}),
     perspectiveComparison: input.story.perspectiveComparison,
     whatsNew: input.story.whatsNew,
     previousStory: input.story.previousStory

@@ -68,6 +68,7 @@ model Story {
   title                 String
   summary               String
   keyPoints             Json
+  brief                 Json?
   perspectiveComparison Json
   sourceCount           Int              @default(1)
   // Linear Storyline chain across Digests. A `{ "force": true }` rebuild deletes

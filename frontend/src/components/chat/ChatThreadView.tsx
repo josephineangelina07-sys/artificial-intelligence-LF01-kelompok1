@@ -12,18 +12,23 @@ import { formatWibTime } from "@/lib/wib";
 import { ChatMessageBubble } from "./ChatMessageBubble";
 import type { useStoryChat } from "./useStoryChat";
 
-const STARTER_PROMPTS = [
-  "Apa dampak utamanya?",
-  "Apa perbedaan sudut pandang antar sumber?",
-  "Bagaimana konteks dan kronologinya?",
+const DEFAULT_STARTER_PROMPTS = [
+  "Apa dampak nyatanya bagi masyarakat?",
+  "Bagaimana kronologi lengkap peristiwa ini?",
+  "Detail penting apa yang perlu dicermati?",
 ];
 
 interface ChatThreadViewProps {
   storyId: string;
   chat: ReturnType<typeof useStoryChat>;
+  suggestedQuestions?: string[];
 }
 
-export function ChatThreadView({ storyId, chat }: ChatThreadViewProps) {
+export function ChatThreadView({
+  storyId,
+  chat,
+  suggestedQuestions,
+}: ChatThreadViewProps) {
   const { status, signInWithGoogle } = useAuth();
   const [input, setInput] = useState("");
   const [signingIn, setSigningIn] = useState(false);
@@ -123,7 +128,10 @@ export function ChatThreadView({ storyId, chat }: ChatThreadViewProps) {
               hanya bersumber dari artikel di cerita ini.
             </p>
             <div className="flex flex-col gap-2">
-              {STARTER_PROMPTS.map((prompt) => (
+              {((suggestedQuestions && suggestedQuestions.length > 0
+                ? suggestedQuestions
+                : DEFAULT_STARTER_PROMPTS
+              )).map((prompt) => (
                 <button
                   key={prompt}
                   type="button"

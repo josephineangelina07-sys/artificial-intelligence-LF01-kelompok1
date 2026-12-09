@@ -11,6 +11,7 @@ import {
   type ChatStoryContext,
   type StoryChatAgent,
 } from "../lib/chat/openrouter.js";
+import { parseStoredStoryBrief } from "../lib/ingest/synthesizer.js";
 import { AppError, ok } from "../lib/envelope.js";
 import type { Logger } from "../lib/logger.js";
 import {
@@ -37,6 +38,7 @@ const STORY_CHAT_CONTEXT_SELECT = {
   title: true,
   summary: true,
   keyPoints: true,
+  brief: true,
   perspectiveComparison: true,
   whatsNew: true,
   digest: { select: { digestDate: true } },
@@ -125,6 +127,7 @@ function buildChatStoryContext(story: StoryWithChatContext): ChatStoryContext {
     title: story.title,
     summary: story.summary,
     keyPoints: asStringArray(story.keyPoints),
+    brief: parseStoredStoryBrief(story.brief),
     perspectiveComparison: asPerspectiveComparison(story.perspectiveComparison),
     whatsNew: story.whatsNew,
     previousStory: story.previousStory
