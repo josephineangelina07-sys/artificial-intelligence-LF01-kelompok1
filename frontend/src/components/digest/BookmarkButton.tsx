@@ -1,9 +1,11 @@
 "use client";
 
 import { Bookmark } from "lucide-react";
+import { getBookmarkAriaLabel } from "@/lib/storyCard";
 
 interface BookmarkButtonProps {
   isBookmarked: boolean;
+  storyTitle?: string;
   pending?: boolean;
   showLabel?: boolean;
   onClick: () => void;
@@ -12,15 +14,14 @@ interface BookmarkButtonProps {
 
 export function BookmarkButton({
   isBookmarked,
+  storyTitle,
   pending = false,
   showLabel = false,
   onClick,
   className = "",
 }: BookmarkButtonProps) {
   const label = isBookmarked ? "Tersimpan" : "Simpan";
-  const ariaLabel = isBookmarked
-    ? "Hapus dari berita tersimpan"
-    : "Simpan berita";
+  const ariaLabel = getBookmarkAriaLabel(isBookmarked, storyTitle);
 
   return (
     <button
@@ -32,10 +33,10 @@ export function BookmarkButton({
         e.stopPropagation();
         onClick();
       }}
-      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full transition-colors disabled:opacity-60 ${
+      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
         showLabel
           ? "border border-line-strong bg-card px-3.5 text-sm font-semibold"
-          : "min-w-11 hover:bg-bubble-agent/70"
+          : "h-11 w-11 min-w-11 hover:bg-bubble-agent/70"
       } ${
         isBookmarked ? "text-accent" : "text-ink-soft hover:text-ink"
       } ${className}`}

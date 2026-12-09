@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import type { StoryCard as StoryCardType } from "@/lib/api";
+import {
+  formatPublisherSummary,
+  resolveStorylineUpdateText,
+} from "@/lib/storyCard";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
 import { BookmarkButton } from "./BookmarkButton";
 import { SourceChip } from "./SourceChip";
@@ -27,16 +31,30 @@ export function StoryCard({
   priority = false,
   onToggleBookmark,
 }: StoryCardProps) {
-  const visibleSources = story.sourceNames.slice(0, 3);
-  const extraSourceCount = Math.max(
-    0,
-    story.sourceCount - visibleSources.length,
+  const defaultPublishers = formatPublisherSummary(
+    story.sourceNames,
+    story.sourceCount,
+    3,
+  );
+  const briefPublishers = formatPublisherSummary(
+    story.sourceNames,
+    story.sourceCount,
+    1,
+  );
+  const gridPublishers = formatPublisherSummary(
+    story.sourceNames,
+    story.sourceCount,
+    2,
+  );
+  const storylineUpdateText = resolveStorylineUpdateText(
+    story.whatsNew,
+    story.continuesFrom,
   );
   const timeText = timestampLabel ?? formatWibTime(story.updatedAt);
 
   if (variant === "lead") {
     return (
-      <article className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-card transition-colors hover:border-line-strong">
+      <article className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
         <div className="relative">
           <StoryThumbnail
             imageUrl={story.imageUrl}
@@ -46,13 +64,14 @@ export function StoryCard({
             priority={priority}
           />
           <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-1.5">
-            <span className="rounded-[6px] bg-ink/85 px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-card">
+            <span className="rounded-source bg-ink/85 px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-card">
               {story.sourceCount} Sumber · Sintesis AI
             </span>
           </div>
-          <div className="absolute top-2.5 right-2.5 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-line bg-card/90">
+          <div className="absolute top-2.5 right-2.5 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-card/90 shadow-[var(--shadow-card)]">
             <BookmarkButton
               isBookmarked={story.isBookmarked}
+              storyTitle={story.title}
               pending={bookmarkPending}
               onClick={() => onToggleBookmark(story)}
             />
@@ -72,7 +91,7 @@ export function StoryCard({
           <h2 className="mt-2 text-left font-display text-[24px] font-bold leading-[31px] tracking-[-0.02em] text-ink">
             <Link
               href={`/stories/${story.id}`}
-              className="after:absolute after:inset-0 focus:outline-none group-hover:text-accent transition-colors"
+              className="rounded-[4px] transition-colors after:absolute after:inset-0 group-hover:text-accent"
             >
               {story.title}
             </Link>
@@ -84,12 +103,12 @@ export function StoryCard({
 
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              {visibleSources.map((name) => (
+              {defaultPublishers.visibleNames.map((name) => (
                 <SourceChip key={name} name={name} />
               ))}
-              {extraSourceCount > 0 ? (
+              {defaultPublishers.extraCount > 0 ? (
                 <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                  +{extraSourceCount}
+                  +{defaultPublishers.extraCount}
                 </span>
               ) : null}
             </div>
@@ -111,7 +130,7 @@ export function StoryCard({
 
   if (variant === "brief") {
     return (
-      <article className="group relative flex items-stretch gap-3 rounded-card border border-line bg-card p-3 transition-colors hover:border-line-strong">
+      <article className="group relative flex items-stretch gap-3 rounded-card border border-line bg-card p-3 shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
         <StoryThumbnail
           imageUrl={story.imageUrl}
           topicSlug={story.topic.slug}
@@ -132,6 +151,7 @@ export function StoryCard({
               </div>
               <BookmarkButton
                 isBookmarked={story.isBookmarked}
+                storyTitle={story.title}
                 pending={bookmarkPending}
                 onClick={() => onToggleBookmark(story)}
                 className="relative z-10 -my-2 -mr-2 shrink-0"
@@ -141,7 +161,7 @@ export function StoryCard({
             <h2 className="mt-1 line-clamp-2 text-left font-display text-[15.5px] font-semibold leading-[20.5px] tracking-[-0.015em] text-ink">
               <Link
                 href={`/stories/${story.id}`}
-                className="after:absolute after:inset-0 focus:outline-none group-hover:text-accent transition-colors"
+                className="rounded-[4px] transition-colors after:absolute after:inset-0 group-hover:text-accent"
               >
                 {story.title}
               </Link>
@@ -149,10 +169,7 @@ export function StoryCard({
           </div>
 
           <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
-            <span className="truncate">
-              {story.sourceNames[0] ?? "NewsBit"}
-              {story.sourceCount > 1 ? ` +${story.sourceCount - 1}` : ""}
-            </span>
+            <span className="truncate">{briefPublishers.summaryText}</span>
             {timeText ? <span className="shrink-0">{timeText}</span> : null}
           </div>
         </div>
@@ -161,11 +178,8 @@ export function StoryCard({
   }
 
   if (variant === "grid") {
-    const gridSources = story.sourceNames.slice(0, 2);
-    const gridExtra = Math.max(0, story.sourceCount - gridSources.length);
-
     return (
-      <article className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-card transition-colors hover:border-line-strong">
+      <article className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
         <div className="relative">
           <StoryThumbnail
             imageUrl={story.imageUrl}
@@ -173,9 +187,10 @@ export function StoryCard({
             topicName={story.topic.name}
             aspectClass="aspect-[16/10]"
           />
-          <div className="absolute top-2 right-2 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-line bg-card/90">
+          <div className="absolute top-2.5 right-2.5 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-card/90 shadow-[var(--shadow-card)]">
             <BookmarkButton
               isBookmarked={story.isBookmarked}
+              storyTitle={story.title}
               pending={bookmarkPending}
               onClick={() => onToggleBookmark(story)}
             />
@@ -193,7 +208,7 @@ export function StoryCard({
           <h2 className="mt-1.5 line-clamp-2 text-left font-display text-[17px] font-bold leading-[22.5px] tracking-[-0.015em] text-ink">
             <Link
               href={`/stories/${story.id}`}
-              className="after:absolute after:inset-0 focus:outline-none group-hover:text-accent transition-colors"
+              className="rounded-[4px] transition-colors after:absolute after:inset-0 group-hover:text-accent"
             >
               {story.title}
             </Link>
@@ -205,12 +220,12 @@ export function StoryCard({
 
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
             <div className="flex flex-wrap items-center gap-1">
-              {gridSources.map((name) => (
+              {gridPublishers.visibleNames.map((name) => (
                 <SourceChip key={name} name={name} />
               ))}
-              {gridExtra > 0 ? (
+              {gridPublishers.extraCount > 0 ? (
                 <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                  +{gridExtra}
+                  +{gridPublishers.extraCount}
                 </span>
               ) : null}
             </div>
@@ -241,7 +256,7 @@ export function StoryCard({
 
   return (
     <article
-      className={`group relative rounded-card border border-line bg-card transition-colors hover:border-line-strong ${paddingClass}`}
+      className={`group relative rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper ${paddingClass}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -262,6 +277,7 @@ export function StoryCard({
 
             <BookmarkButton
               isBookmarked={story.isBookmarked}
+              storyTitle={story.title}
               pending={bookmarkPending}
               onClick={() => onToggleBookmark(story)}
               className="relative z-10 -mr-2 -my-2 shrink-0"
@@ -273,7 +289,7 @@ export function StoryCard({
           >
             <Link
               href={`/stories/${story.id}`}
-              className="after:absolute after:inset-0 focus:outline-none group-hover:text-accent transition-colors"
+              className="rounded-[4px] transition-colors after:absolute after:inset-0 group-hover:text-accent"
             >
               {story.title}
             </Link>
@@ -302,29 +318,25 @@ export function StoryCard({
         ) : null}
       </div>
 
-      {variant !== "compact" && story.continuesFrom !== null ? (
+      {variant !== "compact" && storylineUpdateText !== null ? (
         <div className="mt-3 flex items-baseline gap-2 border-t border-line pt-2.5">
           <span className="shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
             Lanjutan
           </span>
           <p className="min-w-0 truncate text-[14px] leading-[20px] text-ink-soft">
-            {story.whatsNew ??
-              `Kelanjutan dari ${formatWibShortDate(
-                story.continuesFrom.digestDate,
-                { includeYear: false },
-              )}`}
+            {storylineUpdateText}
           </p>
         </div>
       ) : null}
 
       <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          {visibleSources.map((name) => (
+          {defaultPublishers.visibleNames.map((name) => (
             <SourceChip key={name} name={name} />
           ))}
-          {extraSourceCount > 0 ? (
+          {defaultPublishers.extraCount > 0 ? (
             <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-              +{extraSourceCount}
+              +{defaultPublishers.extraCount}
             </span>
           ) : null}
         </div>

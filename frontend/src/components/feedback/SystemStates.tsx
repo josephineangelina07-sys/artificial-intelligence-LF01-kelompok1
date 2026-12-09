@@ -12,7 +12,7 @@ export function SkeletonCard({ variant = "default" }: SkeletonCardProps) {
     return (
       <div
         aria-hidden="true"
-        className="animate-pulse overflow-hidden rounded-card border border-line bg-card"
+        className="animate-pulse overflow-hidden rounded-card border border-line bg-card shadow-[var(--shadow-card)]"
       >
         <div className="aspect-[16/9] w-full bg-line/75" />
         <div className="p-5">
@@ -21,8 +21,8 @@ export function SkeletonCard({ variant = "default" }: SkeletonCardProps) {
           <div className="mt-2 h-6 w-3/4 rounded bg-line/80" />
           <div className="mt-3 h-4 w-full rounded bg-line/70" />
           <div className="mt-4 flex gap-2 border-t border-line pt-3">
-            <div className="h-5 w-20 rounded-[6px] bg-line/75" />
-            <div className="h-5 w-16 rounded-[6px] bg-line/75" />
+            <div className="h-5 w-20 rounded-source bg-line/75" />
+            <div className="h-5 w-16 rounded-source bg-line/75" />
           </div>
         </div>
       </div>
@@ -33,7 +33,7 @@ export function SkeletonCard({ variant = "default" }: SkeletonCardProps) {
     return (
       <div
         aria-hidden="true"
-        className="flex animate-pulse items-stretch gap-3 rounded-card border border-line bg-card p-3"
+        className="flex animate-pulse items-stretch gap-3 rounded-card border border-line bg-card p-3 shadow-[var(--shadow-card)]"
       >
         <div className="h-[78px] w-[88px] shrink-0 rounded-[8px] bg-line/75 lg:h-[84px] lg:w-[104px]" />
         <div className="flex flex-1 flex-col justify-between py-0.5">
@@ -49,7 +49,7 @@ export function SkeletonCard({ variant = "default" }: SkeletonCardProps) {
     return (
       <div
         aria-hidden="true"
-        className="animate-pulse overflow-hidden rounded-card border border-line bg-card"
+        className="animate-pulse overflow-hidden rounded-card border border-line bg-card shadow-[var(--shadow-card)]"
       >
         <div className="aspect-[16/10] w-full bg-line/75" />
         <div className="p-3.5">
@@ -87,8 +87,8 @@ export function SkeletonCard({ variant = "default" }: SkeletonCardProps) {
       ) : null}
       <div className="mt-4 flex items-center justify-between gap-2">
         <div className="flex gap-2">
-          <div className="h-5 w-20 rounded-[6px] bg-line/75" />
-          <div className="h-5 w-16 rounded-[6px] bg-line/75" />
+          <div className="h-5 w-20 rounded-source bg-line/75" />
+          <div className="h-5 w-16 rounded-source bg-line/75" />
         </div>
         <div className="h-3 w-14 rounded bg-line/60" />
       </div>

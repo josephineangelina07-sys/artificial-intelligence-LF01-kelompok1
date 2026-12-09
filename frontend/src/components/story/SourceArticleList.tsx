@@ -35,7 +35,7 @@ export function SourceArticleList({ articles }: SourceArticleListProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <SourceChip name={article.sourceName} />
                 {article.isExcerptOnly ? (
-                  <span className="inline-flex items-center rounded-[6px] border border-line-strong px-1.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+                  <span className="inline-flex items-center rounded-source border border-line-strong px-1.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
                     Cuplikan
                   </span>
                 ) : null}
