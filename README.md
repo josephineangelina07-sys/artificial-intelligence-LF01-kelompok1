@@ -60,7 +60,7 @@ npm run typecheck
 
 ## Production (`deploy/`)
 
-Production runs on a single VPS with Docker Compose: Caddy (HTTPS, the only public port) → Next.js frontend → Express backend, with Supabase as the database. See [ADR-0011](docs/adr/0011-self-hosted-vps-with-docker-compose.md) for why. Spec and tickets: [.scratch/vps-deployment/](.scratch/vps-deployment).
+Production runs on a single VPS with Docker Compose: Caddy (HTTPS, the only public port) → Next.js frontend → Express backend, with Supabase as the database. See [ADR-0011](docs/adr/0011-self-hosted-vps-with-docker-compose.md) for why. Spec and tickets: [.scratch/vps-deployment/](.scratch/vps-deployment). To set up a server from scratch (Docker, deploy user, firewall, env files, GitHub secrets, DNS, first smoke run), follow [docs/deployment.md](docs/deployment.md).
 
 Run the production stack locally:
 
