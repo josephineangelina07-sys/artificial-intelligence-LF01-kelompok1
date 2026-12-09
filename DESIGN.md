@@ -23,7 +23,7 @@ Dipakai sebagai acuan Google Stitch dan tim frontend (Next.js App Router + React
 | `card`         | `#FBF8F1`            | Kartu berita, bottom sheet, bottom nav                      |
 | `ink`          | `#2A2420`            | Judul, isi, chip aktif, bubble user                         |
 | `ink-soft`     | `#6B6055`            | Timestamp, keterangan, tab tidak aktif                      |
-| `accent`       | `#A8452B`            | Tombol utama, tab aktif, ikon pin, tag kategori, titik poin |
+| `accent`       | `#A8452B`            | Tombol utama, tab aktif, ikon bookmark, tag kategori, titik poin |
 | `source-text`  | `#3F5B3B`            | Teks chip sumber                                            |
 | `source-bg`    | `#EAEEDF`            | Latar chip sumber                                           |
 | `line`         | `#E3DAC8`            | Border kartu 1 px, divider, garis nav                       |
@@ -141,9 +141,11 @@ Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint le
 | **Beranda** | `/` | Header (tanggal WIB, judul NewsBit, tombol cari ke `/search`), badge pembaruan + arsip tanggal, chip topik (`Untuk Kamu`, `Semua`, 8 `Topic`), `StoryCard` utama (`featured`) dan lanjutan (`default`), tombol `Muat lebih banyak`, nav 3 tab (`Beranda` aktif). |
 | **Pencarian** | `/search` | Input pencarian lintas `Digest` (`?q=&topic=`), filter chip 8 `Topic`, hasil `StoryCard`, tombol `Muat lebih banyak`. (Memerlukan endpoint usulan `GET /api/v1/stories?q=...`). |
 | **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), tag, headline, meta, `Apa yang Baru` (`whatsNew`), `summary` & `keyPoints`, `Perbandingan sumber` & daftar `SourceArticle`, `Linimasa Cerita` (`Storyline`), serta `ChatThread` (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop). |
-| **Tersimpan** | `/saved` | Sub-tab `Disimpan` (`Bookmark` + filter `Topic`) dan `Riwayat Baca` (`ReadingHistory` + filter tanggal WIB), kartu `compact` (1 kolom mobile, 2 kolom desktop), nav 3 tab (`Tersimpan` aktif). |
-| **Akun** | `/account` | Layar Masuk Google OAuth (jika tamu) atau profil `User`, meteran `DailyQuota` (reset `00:00 WIB`), preferensi 8 `Topic`, dan tombol keluar, nav 3 tab (`Akun` aktif). |
-| **Auth Callback** | `/auth/callback` | Menangani redirect Google OAuth Supabase dan mengarahkan kembali ke halaman asal (`?next=`). |
+| **Tersimpan** | `/saved` | Sub-tab `Disimpan` (`Bookmark` + filter `Topic`) dan **Riwayat Baca** (`ReadingHistory` + filter tanggal WIB), kartu `compact` (1 kolom mobile, 2 kolom desktop), nav 3 tab (`Tersimpan` aktif). |
+| **Akun** | `/account` | Ajakan Masuk (jika tamu) atau profil `User`, meteran `DailyQuota` (reset `00:00 WIB`), preferensi 8 `Topic`, dan tombol keluar, nav 3 tab (`Akun` aktif). |
+| **Masuk / Daftar** | `/login` | Halaman auth standalone (layout *Asymmetric Broadsheet*) dengan Google OAuth, Email + Kata Sandi (`Masuk` / `Daftar` / `Lupa kata sandi`), dan Magic Link, mendukung `?next=` & `?mode=`. |
+| **Atur Ulang Kata Sandi** | `/auth/reset-password` | Penetapan kata sandi baru setelah tautan pemulihan Supabase terverifikasi. |
+| **Auth Callback** | `/auth/callback` | Menangani redirect Google OAuth, konfirmasi email, Magic Link, dan pemulihan kata sandi Supabase, lalu mengarahkan kembali ke `?next=`. |
 
 ## 7. Do's and Don'ts
 
@@ -152,7 +154,7 @@ Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint le
 - Pakai satu aksen terakota untuk semua aksi dan penanda.
 - Tulis judul pendek, poin inti singkat, dan selalu tampilkan sumber serta jam.
 - Pakai ikon garis tipis yang konsisten.
-- Beri label teks pada ikon penting (pin, bagikan, kirim).
+- Beri label teks pada ikon penting (simpan, bagikan, kirim).
 
 **Don't**
 

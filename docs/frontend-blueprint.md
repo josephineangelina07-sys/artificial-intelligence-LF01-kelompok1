@@ -29,8 +29,10 @@
 | `/search` | Pencarian | Publik (`optionalAuth`) | Header kembali ke `/` / `TopNav` | Pencarian `Story` lintas `Digest` (`?q=&topic=`). |
 | `/stories/[id]` | Detail `Story` | Publik (`optionalAuth`) | Top bar lokal (tanpa `BottomNav` di mobile) / `TopNav` | `summary`, `keyPoints`, `perspectiveComparison`, `sourceArticles`, `Storyline`, dan `ChatThread`. |
 | `/saved` | Tersimpan | Login (guest lihat ajakan masuk) | `BottomNav` (`Tersimpan` aktif) / `TopNav` | Sub-tab `Disimpan` (`Bookmark`) & `Riwayat Baca` (`ReadingHistory`) lewat `?tab=bookmarks\|history`. |
-| `/account` | Akun | Publik (guest lihat layar Masuk) | `BottomNav` (`Akun` aktif) / `TopNav` | Profil `User`, meteran `DailyQuota`, preferensi 8 `Topic`, masuk/keluar Google OAuth. |
-| `/auth/callback` | Auth Callback | Publik | Tanpa nav (loading state) | Menangani redirect Supabase Google OAuth dan mengarahkan ke `?next=` yang valid (same-origin relative path, default `/`). |
+| `/account` | Akun | Publik (guest lihat ajakan masuk) | `BottomNav` (`Akun` aktif) / `TopNav` | Profil `User`, meteran `DailyQuota`, preferensi 8 `Topic`, masuk/keluar akun. |
+| `/login` | Masuk / Daftar | Publik (redirect ke `?next=` jika sudah masuk) | Header standalone (`NewsBit` + kembali ke Beranda) | Autentikasi Google OAuth, Email + Kata Sandi (`Masuk`/`Daftar`/`Lupa kata sandi`), dan Magic Link. |
+| `/auth/reset-password` | Atur Ulang Kata Sandi | Sesi pemulihan Supabase | Header standalone | Form penetapan kata sandi baru setelah tautan pemulihan diverifikasi. |
+| `/auth/callback` | Auth Callback | Publik | Header standalone (loading/error state) | Menangani redirect Google OAuth, konfirmasi email, Magic Link, dan pemulihan kata sandi Supabase ke `?next=` yang valid (same-origin relative path, default `/`). |
 
 **Aturan validasi `next` di `/auth/callback`**: Hanya terima path relatif internal yang diawali `/` dan bukan `//` (mencegah *open redirect*); selain itu fallback ke `/`.
 
