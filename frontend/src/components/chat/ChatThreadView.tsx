@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { ErrorBanner } from "@/components/feedback/SystemStates";
 import { buildLoginUrl } from "@/lib/authRedirect";
+import { buildStoryChatUrl } from "@/lib/storyCard";
 import { formatWibTime } from "@/lib/wib";
 import { ChatMessageBubble } from "./ChatMessageBubble";
 import type { useStoryChat } from "./useStoryChat";
@@ -41,10 +42,12 @@ export function ChatThreadView({ storyId, chat }: ChatThreadViewProps) {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [state.messages.length, lastMessageContent]);
 
+  const chatReturnPath = buildStoryChatUrl(storyId);
+
   async function handleGuestSignIn() {
     setSigningIn(true);
     setAuthError(null);
-    const res = await signInWithGoogle(`/stories/${storyId}`);
+    const res = await signInWithGoogle(chatReturnPath);
     if (res.error) {
       setAuthError(res.error);
       setSigningIn(false);
@@ -88,7 +91,7 @@ export function ChatThreadView({ storyId, chat }: ChatThreadViewProps) {
             onClick={() => void handleGuestSignIn()}
           />
           <Link
-            href={buildLoginUrl(`/stories/${storyId}`)}
+            href={buildLoginUrl(chatReturnPath)}
             className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
           >
             <Mail size={18} strokeWidth={1.7} aria-hidden="true" />
@@ -185,7 +188,7 @@ export function ChatThreadView({ storyId, chat }: ChatThreadViewProps) {
             disabled={state.isStreaming || isQuotaExhausted || status !== "authenticated"}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Tanya soal berita ini"
-            className="h-12 min-w-0 flex-1 rounded-full border border-line-strong bg-paper px-4 text-[15px] text-ink placeholder:text-ink-soft focus:border-ink focus:outline-none disabled:opacity-55"
+            className="h-12 min-w-0 flex-1 rounded-full border border-line-strong bg-paper px-4 text-[15px] text-ink placeholder:text-ink-soft focus:border-accent focus:ring-2 focus:ring-accent/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-55"
           />
 
           {state.isStreaming ? (

@@ -116,13 +116,13 @@ export function DigestDatePicker({
           size={15}
           strokeWidth={1.7}
           aria-hidden="true"
-          className={`transition-transform ${open ? "rotate-180" : ""}`}
+          className={`motion-safe:transition-transform ${open ? "rotate-180" : ""}`}
         />
       </button>
 
       {open ? (
         <div
-          className={`absolute top-full z-40 mt-2 w-[268px] max-w-[calc(100vw-2.5rem)] rounded-[14px] border border-line-strong bg-card shadow-[0_8px_24px_rgba(42,36,32,0.12)] ${
+          className={`absolute top-full z-40 mt-2 w-[268px] max-w-[calc(100vw-2.5rem)] rounded-card border border-line-strong bg-card shadow-[var(--shadow-popover)] ${
             align === "left" ? "left-0" : "right-0"
           }`}
         >

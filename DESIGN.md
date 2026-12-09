@@ -72,7 +72,7 @@ Aturan:
 - **Jarak antar kartu**: 14 px. Jarak dalam kartu: 12 px. Padding kartu: 18 px (featured), 14 px (grid).
 - **Radius**: kartu 14 px, bubble chat 16 px, bottom sheet 22 px (atas), chip dan input pill penuh.
 - **Border**: 1 px `line`. Tidak ada border tebal.
-- **Elevation**: bayangan sangat tipis `0 1px 2px rgba(60,45,25,.07)` untuk kartu. Tombol utama boleh bayangan lembut `0 6px 16px rgba(120,50,25,.25)`. Tidak ada bayangan keras.
+- **Elevation**: bayangan tipis `--shadow-card` (`0 1px 2px rgba(60,45,25,.07)`) diterapkan konsisten pada semua kartu (`StoryCard` dan `MobileStoryDeck`), dengan peningkatan halus `--shadow-card-hover` dan border `line-strong` saat hover. Tombol utama boleh bayangan lembut `0 6px 16px rgba(120,50,25,.25)`. Tidak ada bayangan keras.
 - **Ikon**: garis tipis, stroke 1,7 px, ukuran 20 px, ujung bulat.
 - **Touch target**: minimal 44 × 44 px (chip 40 px masih boleh karena berjarak 8 px).
 - **Gambar**: Foto berita asli dari sumber penerbit (`imageUrl` dari RSS/`og:image`) ditampilkan di kartu dengan rasio aspek tetap (`16:9` / `16:10` / thumbnail kompak) dan `referrerPolicy="no-referrer"`. Bila gambar tidak tersedia atau gagal dimuat, tampilkan pelat topik editorial (`StoryThumbnail`) tanpa ikon broken-image.
@@ -81,18 +81,18 @@ Aturan:
 
 ### Kartu berita (`StoryCard`) & Dek Geser Mobile (`MobileStoryDeck`)
 
-Latar `card`, border `line`, radius 14 px. Tersedia dalam varian:
-- `lead` (kartu utama Bento desktop 7 kolom, foto `16:9` + badge jumlah sumber & sintesis AI, judul 24/31, ringkasan 2 baris, chip sumber, dan tautan `Baca & Tanya AI`).
-- `brief` (kartu padat horizontal di Bento kanan 5 kolom desktop & daftar lanjutan mobile: thumbnail kiri, tag topik, judul 2 baris, sumber & jam).
-- `grid` (kartu foto 3 kolom desktop di bawah Bento: foto `16:10`, tag topik, judul 2 baris, ringkasan 2 baris, chip sumber & jam).
+Latar `card`, border `line`, radius 14 px, elevasi `--shadow-card` (hover: `--shadow-card-hover`, border `line-strong`, transisi *motion-safe*, serta `focus-within:ring-2 focus-within:ring-accent`). Tersedia dalam varian:
+- `lead` (kartu utama Bento desktop `lg:col-span-6 xl:col-span-7`, foto `16:9` + tombol bookmark `44×44px`, meta atas satu baris `Topic` + jumlah sumber bila >= 2, judul 24/31, ringkasan 2 baris `text-ink/85`, strip inline `Lanjutan` (`whatsNew`) bila ada, chip sumber, jam, dan tautan sekunder `Tanya AI` ke `/stories/[id]?chat=1`).
+- `brief` (3 kartu padat horizontal di Bento kanan desktop `lg:col-span-6 xl:col-span-5` & daftar lanjutan mobile: thumbnail kiri, tag topik, bookmark `44×44px`, judul hingga 3 baris, ringkasan 1 baris di desktop atau strip `Lanjutan` bila ada, sumber & jam).
+- `grid` (kartu foto 3 kolom desktop di bawah Bento: foto `16:10`, meta atas `Topic` + jumlah sumber, judul hingga 3 baris, ringkasan hingga 3 baris `text-ink/85`, strip inline `Lanjutan` (`whatsNew`) bila ada, chip sumber, jam, dan tautan sekunder `Tanya AI` ke `/stories/[id]?chat=1`).
 - `featured`, `default`, `compact` (dengan thumbnail opsional di kanan untuk Pencarian dan Tersimpan).
 
-Di layar mobile (`< 1024px`), 6 berita teratas di Beranda tampil sebagai `MobileStoryDeck`: dek kartu horizontal *snap-scroll* yang memperlihatkan tepi kartu berikutnya, lengkap dengan indikator titik, penghitung `1 / N`, dan tombol `<` `>`.
+Di layar mobile (`< 1024px`), 6 berita teratas di Beranda tampil sebagai `MobileStoryDeck`: dek kartu horizontal *snap-scroll* yang memperlihatkan tepi kartu berikutnya, lengkap dengan foto `16:10`, bookmark `44×44px`, ringkasan 3 baris, strip inline `Lanjutan` (`whatsNew`), chip sumber, jam, serta tautan sekunder `Tanya AI` (`?chat=1`). Bilah kontrol bawah menampilkan indikator progres visual non-interaktif (pill), satu penghitung `1 / N` (`aria-live="polite"` untuk pembaca layar), dan tombol `<` `>` berukuran `44×44px` dengan pelacakan slide aktif berbasis `IntersectionObserver`.
 
 ### Chip topik (`TopicChipBar`)
 
 Pill, tinggi 40 px, border `line-strong`, teks IBM Plex Sans 600 14 px.
-Aktif: latar `ink`, teks `card`. Di Beranda urutannya: `Untuk Kamu`, `Semua`, lalu 8 `Topic` kanonis (`nasional`, `ekonomi`, `teknologi`, `internasional`, `olahraga`, `hiburan`, `gaya-hidup`, `otomotif`). Baris chip bisa digeser horizontal.
+Aktif: latar `ink`, teks `card`. Di Beranda urutannya: `Untuk Kamu`, `Semua`, lalu 8 `Topic` kanonis (`nasional`, `ekonomi`, `teknologi`, `internasional`, `olahraga`, `hiburan`, `gaya-hidup`, `otomotif`). Baris chip bisa digeser horizontal; di desktop (`singleRowDesktop`), saat chip melampaui lebar kontainer, tampil isyarat gulir horizontal (*edge fade* `from-paper` + tombol `<` / `>`).
 
 ### Chip sumber
 
@@ -143,9 +143,9 @@ Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint le
 
 | Layar | Rute | Isi utama |
 | --- | --- | --- |
-| **Beranda** | `/` | Baris kontrol tunggal (`TopicChipBar`: `Untuk Kamu`, `Semua`, 8 `Topic` + `DigestDatePicker` di kanan desktop / baris atas mobile), strip konteks `Arsip` kondisional saat tanggal lampau dipilih, desktop Front-Page Bento (1 `lead` + 4 `brief`) + grid foto 3 kolom, mobile `MobileStoryDeck` geser horizontal + daftar `brief`, tombol `Muat lebih banyak`, kolofon pembaruan, nav 3 tab (`Beranda` aktif). |
+| **Beranda** | `/` | Baris kontrol tunggal (`TopicChipBar`: `Untuk Kamu`, `Semua`, 8 `Topic` + isyarat gulir horizontal desktop + `DigestDatePicker` di kanan desktop / baris atas mobile), strip konteks `Arsip` kondisional saat tanggal lampau dipilih, desktop Front-Page Bento (1 `lead` + 3 `brief`) + grid foto 3 kolom, mobile `MobileStoryDeck` geser horizontal + daftar `brief`, tautan sekunder `Tanya AI` (`?chat=1`) pada `lead`, `grid`, dan `MobileStoryDeck`, tombol `Muat lebih banyak`, kolofon pembaruan, nav 3 tab (`Beranda` aktif). |
 | **Pencarian** | `/search` | Input pencarian lintas `Digest` (`?q=&topic=`), filter chip 8 `Topic`, hasil `StoryCard`, tombol `Muat lebih banyak`. (Memerlukan endpoint usulan `GET /api/v1/stories?q=...`). |
-| **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), tag, headline, meta, `Apa yang Baru` (`whatsNew`), `summary` & `keyPoints`, `Perbandingan sumber` & daftar `SourceArticle`, `Linimasa Cerita` (`Storyline`), serta `ChatThread` (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop). |
+| **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), tag, headline, meta, `Apa yang Baru` (`whatsNew`), `summary` & `keyPoints`, `Perbandingan sumber` & daftar `SourceArticle`, `Linimasa Cerita` (`Storyline`), serta `ChatThread` (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop; mendukung deep-link `?chat=1` untuk membuka sheet mobile atau memfokuskan panel desktop otomatis). |
 | **Tersimpan** | `/saved` | Sub-tab `Disimpan` (`Bookmark` + filter `Topic`) dan **Riwayat Baca** (`ReadingHistory` + filter tanggal WIB), kartu `compact` (1 kolom mobile, 2 kolom desktop), nav 3 tab (`Tersimpan` aktif). |
 | **Akun** | `/account` | Ajakan Masuk (jika tamu) atau profil `User`, meteran `DailyQuota` (reset `00:00 WIB`), preferensi 8 `Topic`, dan tombol keluar, nav 3 tab (`Akun` aktif). |
 | **Masuk / Daftar** | `/login` | Halaman auth standalone (layout *Asymmetric Broadsheet*) dengan Google OAuth, Email + Kata Sandi (`Masuk` / `Daftar` / `Lupa kata sandi`), dan Magic Link, mendukung `?next=` & `?mode=`. |

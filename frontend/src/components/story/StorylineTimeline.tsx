@@ -101,11 +101,11 @@ export function StorylineTimeline({
                   {formatWibShortDate(entry.digestDate, { includeYear: false })}
                 </span>
                 {entry.isCurrent ? (
-                  <span className="rounded-[6px] bg-accent/12 px-1.5 py-0.5 font-medium text-accent">
+                  <span className="rounded-source bg-accent/12 px-1.5 py-0.5 font-medium text-accent">
                     Aktif
                   </span>
                 ) : entry.isRead ? (
-                  <span className="rounded-[6px] bg-bubble-agent px-1.5 py-0.5 text-ink-soft">
+                  <span className="rounded-source bg-bubble-agent px-1.5 py-0.5 text-ink-soft">
                     Sudah dibaca
                   </span>
                 ) : null}

@@ -68,6 +68,7 @@ export function StoryTopBar({
         <div className="flex items-center gap-2">
           <BookmarkButton
             isBookmarked={isBookmarked}
+            storyTitle={storyTitle}
             pending={bookmarkPending}
             showLabel
             onClick={onToggleBookmark}

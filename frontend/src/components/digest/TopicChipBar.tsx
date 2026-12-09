@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Topic, TopicSlug } from "@/lib/api";
 
 export type TopicFilterValue = "for-you" | "all" | TopicSlug;
@@ -19,6 +21,65 @@ export function TopicChipBar({
   singleRowDesktop = false,
   onSelect,
 }: TopicChipBarProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollCue, setScrollCue] = useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
+  useEffect(() => {
+    if (!singleRowDesktop) {
+      return;
+    }
+
+    const container = scrollRef.current;
+    if (!container) {
+      return;
+    }
+
+    const updateScrollCue = () => {
+      const canScrollLeft = container.scrollLeft > 4;
+      const canScrollRight =
+        container.scrollLeft + container.clientWidth <
+        container.scrollWidth - 4;
+      setScrollCue((prev) =>
+        prev.canScrollLeft === canScrollLeft &&
+        prev.canScrollRight === canScrollRight
+          ? prev
+          : { canScrollLeft, canScrollRight },
+      );
+    };
+
+    const rafId = window.requestAnimationFrame(updateScrollCue);
+    container.addEventListener("scroll", updateScrollCue, { passive: true });
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(updateScrollCue);
+      observer.observe(container);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      container.removeEventListener("scroll", updateScrollCue);
+      observer?.disconnect();
+    };
+  }, [singleRowDesktop, topics.length, showForYou]);
+
+  const handleScrollBy = (direction: -1 | 1) => {
+    const container = scrollRef.current;
+    if (!container) {
+      return;
+    }
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    container.scrollBy({
+      left: direction * 220,
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+    });
+  };
+
   const chips: Array<{ value: TopicFilterValue; label: string }> = [
     ...(showForYou ? [{ value: "for-you" as const, label: "Untuk Kamu" }] : []),
     { value: "all" as const, label: "Semua" },
@@ -34,29 +95,58 @@ export function TopicChipBar({
     : "px-4 text-[14px]";
 
   return (
-    <div
-      role="group"
-      aria-label="Filter topik berita"
-      className={containerClass}
-    >
-      {chips.map((chip) => {
-        const isSelected = selected === chip.value;
-        return (
+    <div className="relative">
+      <div
+        ref={scrollRef}
+        role="group"
+        aria-label="Filter topik berita"
+        className={containerClass}
+      >
+        {chips.map((chip) => {
+          const isSelected = selected === chip.value;
+          return (
+            <button
+              key={chip.value}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onSelect(chip.value)}
+              className={`inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border font-semibold transition-colors ${chipSizeClass} ${
+                isSelected
+                  ? "border-ink bg-ink text-card"
+                  : "border-line-strong bg-card text-ink hover:border-ink"
+              }`}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {singleRowDesktop && scrollCue.canScrollLeft ? (
+        <div className="pointer-events-none absolute inset-y-0 left-0 hidden items-center bg-gradient-to-r from-paper via-paper/90 to-transparent pr-5 lg:flex">
           <button
-            key={chip.value}
             type="button"
-            aria-pressed={isSelected}
-            onClick={() => onSelect(chip.value)}
-            className={`inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-full border font-semibold transition-colors ${chipSizeClass} ${
-              isSelected
-                ? "border-ink bg-ink text-card"
-                : "border-line-strong bg-card text-ink hover:border-ink"
-            }`}
+            onClick={() => handleScrollBy(-1)}
+            aria-label="Geser daftar topik ke kiri"
+            className="pointer-events-auto inline-flex h-8 w-8 items-center justify-center rounded-full border border-line-strong bg-card text-ink shadow-[var(--shadow-card)] transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
-            {chip.label}
+            <ChevronLeft size={16} strokeWidth={1.8} aria-hidden="true" />
           </button>
-        );
-      })}
+        </div>
+      ) : null}
+
+      {singleRowDesktop && scrollCue.canScrollRight ? (
+        <div className="pointer-events-none absolute inset-y-0 right-0 hidden items-center bg-gradient-to-l from-paper via-paper/90 to-transparent pl-5 lg:flex">
+          <button
+            type="button"
+            onClick={() => handleScrollBy(1)}
+            aria-label="Geser daftar topik ke kanan"
+            className="pointer-events-auto inline-flex h-8 w-8 items-center justify-center rounded-full border border-line-strong bg-card text-ink shadow-[var(--shadow-card)] transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
