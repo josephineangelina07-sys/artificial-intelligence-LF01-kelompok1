@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
+import { formatErrorReason } from "../src/lib/errors.js";
 import { createLogger } from "../src/lib/logger.js";
 
 const logger = createLogger();
@@ -21,7 +22,7 @@ async function main(): Promise<void> {
 
 main().catch((err: unknown) => {
   logger.error("Database seed failed", {
-    error: err instanceof Error ? err.message : String(err),
+    error: formatErrorReason(err),
   });
   process.exit(1);
 });

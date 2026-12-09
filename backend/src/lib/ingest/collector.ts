@@ -1,6 +1,7 @@
 import type { CanonicalTopicSlug } from "../../db/seedTopics.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { Logger } from "../logger.js";
+import { formatErrorReason } from "../errors.js";
 import { getWibDateString } from "../wib.js";
 import {
   normalizeExtractedText,
@@ -104,10 +105,6 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-export function formatErrorReason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export function parsePubDate(raw: string | undefined): Date | null {

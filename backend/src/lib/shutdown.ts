@@ -1,4 +1,4 @@
-import { formatErrorReason } from "./ingest/collector.js";
+import { formatErrorReason } from "./errors.js";
 import type { Logger } from "./logger.js";
 
 export const SHUTDOWN_FORCE_EXIT_TIMEOUT_MS = 10_000;

@@ -4,11 +4,11 @@ import type {
   PrismaClient,
 } from "../../generated/prisma/client.js";
 import type { Logger } from "../logger.js";
+import { formatErrorReason } from "../errors.js";
 import { getWibDateString } from "../wib.js";
 import type { ArticleExtractor, RssFetcher } from "./adapters.js";
 import {
   collectDigestArticles,
-  formatErrorReason,
   isPrismaUniqueViolation,
   type FailedSourceSummary,
   type IngestConfig,

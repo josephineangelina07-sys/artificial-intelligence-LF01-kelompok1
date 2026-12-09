@@ -15,7 +15,7 @@ import {
   startInProcessIngestScheduler,
   type InProcessIngestScheduler,
 } from "./lib/ingest/cron.js";
-import { formatErrorReason } from "./lib/ingest/collector.js";
+import { formatErrorReason } from "./lib/errors.js";
 import { loadFeedRegistry } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
@@ -59,7 +59,7 @@ try {
   dailyQuotaLimit = parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
 } catch (err: unknown) {
   logger.error("Invalid DAILY_QUOTA_LIMIT environment variable", {
-    error: err instanceof Error ? err.message : String(err),
+    error: formatErrorReason(err),
   });
   process.exit(1);
 }
@@ -76,7 +76,7 @@ try {
   rateLimits = parseRateLimitConfig(process.env);
 } catch (err: unknown) {
   logger.error("Invalid rate limit environment variable", {
-    error: err instanceof Error ? err.message : String(err),
+    error: formatErrorReason(err),
   });
   process.exit(1);
 }
@@ -97,7 +97,7 @@ try {
   );
 } catch (err: unknown) {
   logger.error("Invalid ENABLE_IN_PROCESS_CRON environment variable", {
-    error: err instanceof Error ? err.message : String(err),
+    error: formatErrorReason(err),
   });
   process.exit(1);
 }

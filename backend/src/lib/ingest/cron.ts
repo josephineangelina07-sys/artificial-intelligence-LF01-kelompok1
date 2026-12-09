@@ -1,5 +1,5 @@
 import type { Logger } from "../logger.js";
-import { formatErrorReason } from "./collector.js";
+import { formatErrorReason } from "../errors.js";
 import { IngestAlreadyRunningError } from "./pipeline.js";
 
 // 07:00, 12:00, and 18:00 WIB (UTC+7, no DST)

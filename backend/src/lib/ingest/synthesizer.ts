@@ -5,8 +5,8 @@ import {
 } from "../../db/seedTopics.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { Logger } from "../logger.js";
+import { formatErrorReason } from "../errors.js";
 import {
-  formatErrorReason,
   isPrismaUniqueViolation,
   mapWithConcurrency,
   withTimeout,

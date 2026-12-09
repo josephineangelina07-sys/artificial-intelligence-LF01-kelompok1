@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { AppError, fail } from "../lib/envelope.js";
-import { formatErrorReason } from "../lib/ingest/collector.js";
+import { formatErrorReason } from "../lib/errors.js";
 import type { Logger } from "../lib/logger.js";
 
 function isJsonSyntaxError(err: unknown): boolean {

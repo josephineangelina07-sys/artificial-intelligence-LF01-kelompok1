@@ -40,6 +40,12 @@ export default defineConfig(
           message:
             "Use createLogger() from src/lib/logger.ts instead of direct process.stdout/stderr writes.",
         },
+        {
+          selector:
+            "ConditionalExpression[test.type='BinaryExpression'][test.operator='instanceof'][test.right.name='Error'][consequent.type='MemberExpression'][consequent.property.name='message'][alternate.type='CallExpression'][alternate.callee.name='String']",
+          message:
+            "Use formatErrorReason() from src/lib/errors.ts instead of inline `err instanceof Error ? err.message : String(err)`.",
+        },
       ],
       "@typescript-eslint/no-unnecessary-condition": "error",
       "@typescript-eslint/no-unused-vars": [
@@ -65,7 +71,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["src/lib/logger.ts"],
+    files: ["src/lib/logger.ts", "src/lib/errors.ts"],
     rules: {
       "no-restricted-syntax": "off",
     },

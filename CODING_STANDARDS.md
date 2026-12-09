@@ -11,7 +11,7 @@ Review guidelines for judgement calls in `backend/` not enforced by ESLint or Ty
 
 ## Shared Utilities
 
-- Centralize cross-module helpers — error formatting (`formatErrorReason`), WIB date math (`src/lib/wib.ts`), and default env constants (`DEFAULT_CORS_ORIGIN`, etc.) — in one authoritative module rather than re-implementing per file.
+- Centralize cross-module helpers — WIB date math (`src/lib/wib.ts`) and default env constants (`DEFAULT_CORS_ORIGIN`, etc.) — in one authoritative module rather than re-implementing per file.
 
 ## Privacy & Security Seam
 
