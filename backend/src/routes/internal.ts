@@ -1,15 +1,15 @@
 import crypto from "node:crypto";
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
-import type { PrismaClient } from "../generated/prisma/client.js";
+import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
 import type { ArticleExtractor, RssFetcher } from "../lib/ingest/adapters.js";
 import type { IngestConfig } from "../lib/ingest/collector.js";
 import type { FeedConfig } from "../lib/ingest/feeds.js";
-import type { StorySynthesizer } from "../lib/ingest/groq.js";
+import type { StorySynthesizer } from "../lib/ingest/openrouter.js";
 import {
   IngestAlreadyRunningError,
-  runIngestPipeline,
+  startIngestRun,
 } from "../lib/ingest/pipeline.js";
 import type { Logger } from "../lib/logger.js";
 
@@ -29,6 +29,21 @@ const ingestBodySchema = z.object({
   force: z.boolean().optional().default(false),
 });
 
+const INGEST_RUN_STATUS_SELECT = {
+  id: true,
+  status: true,
+  digestDate: true,
+  force: true,
+  startedAt: true,
+  finishedAt: true,
+  succeededSources: true,
+  failedSources: true,
+  articleCount: true,
+  storyCount: true,
+  durationMs: true,
+  errorMessage: true,
+} satisfies Prisma.IngestRunSelect;
+
 export function verifyIngestSecret(
   provided: string | undefined,
   expected: string | undefined,
@@ -47,14 +62,26 @@ export function verifyIngestSecret(
   return crypto.timingSafeEqual(providedHash, expectedHash);
 }
 
+function assertIngestSecret(req: Request, expected: string | undefined): void {
+  if (!verifyIngestSecret(req.header("x-ingest-secret"), expected)) {
+    throw new AppError(403, "FORBIDDEN", "Invalid or missing ingest secret");
+  }
+}
+
+function requireRunIdParam(raw: unknown): string {
+  if (typeof raw !== "string" || raw.trim() === "") {
+    throw new AppError(404, "NOT_FOUND", "Ingest run not found");
+  }
+  return raw;
+}
+
 export function createInternalRouter(deps: InternalRouterDeps): Router {
   const router = Router();
 
+  // Note: `{ "force": true }` deletes that day's Stories; downstream Storyline
+  // links (`previousStoryId`) are cleared via `SetNull` and relink only if re-synthesized.
   router.post("/ingest", async (req, res) => {
-    const providedSecret = req.header("x-ingest-secret");
-    if (!verifyIngestSecret(providedSecret, deps.ingestSecret)) {
-      throw new AppError(403, "FORBIDDEN", "Invalid or missing ingest secret");
-    }
+    assertIngestSecret(req, deps.ingestSecret);
 
     const parsedBody = ingestBodySchema.safeParse(req.body ?? {});
     if (!parsedBody.success) {
@@ -66,9 +93,9 @@ export function createInternalRouter(deps: InternalRouterDeps): Router {
       );
     }
 
-    let result: Awaited<ReturnType<typeof runIngestPipeline>>;
+    let started: Awaited<ReturnType<typeof startIngestRun>>;
     try {
-      result = await runIngestPipeline({
+      started = await startIngestRun({
         prisma: deps.prisma,
         logger: deps.logger,
         feedRegistry: deps.feedRegistry,
@@ -86,13 +113,43 @@ export function createInternalRouter(deps: InternalRouterDeps): Router {
       throw err;
     }
 
+    res.status(202).json(
+      ok({
+        runId: started.runId,
+        status: started.status,
+        digestDate: started.digestDate,
+        force: started.force,
+        startedAt: started.startedAt,
+      }),
+    );
+  });
+
+  router.get("/ingest/:runId", async (req, res) => {
+    assertIngestSecret(req, deps.ingestSecret);
+    const runId = requireRunIdParam(req.params["runId"]);
+
+    const run = await deps.prisma.ingestRun.findUnique({
+      where: { id: runId },
+      select: INGEST_RUN_STATUS_SELECT,
+    });
+    if (!run) {
+      throw new AppError(404, "NOT_FOUND", "Ingest run not found");
+    }
+
     res.status(200).json(
       ok({
-        succeededSources: result.succeededSources,
-        failedSources: result.failedSources,
-        articleCount: result.articleCount,
-        storyCount: result.storyCount,
-        durationMs: result.durationMs,
+        runId: run.id,
+        status: run.status,
+        digestDate: run.digestDate,
+        force: run.force,
+        startedAt: run.startedAt,
+        finishedAt: run.finishedAt,
+        succeededSources: run.succeededSources,
+        failedSources: run.failedSources,
+        articleCount: run.articleCount,
+        storyCount: run.storyCount,
+        durationMs: run.durationMs,
+        errorMessage: run.errorMessage,
       }),
     );
   });

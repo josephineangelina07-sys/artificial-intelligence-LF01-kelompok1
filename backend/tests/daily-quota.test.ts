@@ -1,22 +1,29 @@
-import dotenv from "dotenv";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createApp } from "../src/app.js";
 import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
 import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
-import type { StoryChatAgent } from "../src/lib/chat/groq.js";
+import type { StoryChatAgent } from "../src/lib/chat/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
+import {
+  ensureTestDatabaseReady,
+  getTestDatabaseUrl,
+  resetDatabase,
+} from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 const silentLogger: Logger = {
   info: () => {},
@@ -66,18 +73,6 @@ function parseSseEvents(rawText: string): ParsedSseEvent[] {
   });
 }
 
-async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.chatMessage.deleteMany();
-  await prisma.chatThread.deleteMany();
-  await prisma.sourceArticle.deleteMany();
-  await prisma.story.deleteMany();
-  await prisma.digest.deleteMany();
-  await prisma.dailyQuota.deleteMany();
-  await prisma.userTopic.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.topic.deleteMany();
-}
-
 describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
   let prisma: PrismaClient;
 
@@ -85,7 +80,8 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
   const userBId = "22222222-2222-4222-8222-222222222222";
   const fixedNow = new Date("2026-12-03T10:00:00.000Z");
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 
@@ -619,7 +615,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         now: () => fixedNow,
         storyChatAgent: {
           streamReply() {
-            throw new Error("Missing GROQ_API_KEY environment variable");
+            throw new Error("Missing OPENROUTER_API_KEY environment variable");
           },
         },
       });
@@ -908,6 +904,363 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         dateWib: "2026-12-04",
         usedCount: 1,
       });
+    });
+  });
+
+  describe("Slice 5: Fair DailyQuota Refund on Client Abort & Post-Commit Failure", () => {
+    function createDeferred<T = void>() {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    function waitForAbort(
+      signal: AbortSignal | undefined,
+      message: string,
+    ): Promise<never> {
+      return new Promise<never>((_resolve, reject) => {
+        const abort = () => {
+          const err = new Error(message);
+          err.name = "AbortError";
+          reject(err);
+        };
+        if (signal?.aborted) {
+          abort();
+        } else {
+          signal?.addEventListener("abort", abort, { once: true });
+        }
+      });
+    }
+
+    async function streamAndAbortOnEvent(options: {
+      app: ReturnType<typeof createApp>;
+      storyId: string;
+      token: string;
+      content: string;
+      abortOnEvent: string;
+    }): Promise<void> {
+      const server = await new Promise<http.Server>((resolve) => {
+        const srv = options.app.listen(0, "127.0.0.1", () => resolve(srv));
+      });
+
+      try {
+        const { port } = server.address() as AddressInfo;
+        const payload = JSON.stringify({ content: options.content });
+
+        await new Promise<void>((resolve, reject) => {
+          let settled = false;
+          const finish = (err?: Error) => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            if (err) {
+              reject(err);
+            } else {
+              resolve();
+            }
+          };
+
+          const clientReq = http.request(
+            {
+              host: "127.0.0.1",
+              port,
+              path: `/api/v1/stories/${options.storyId}/chat/messages`,
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${options.token}`,
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(payload),
+              },
+            },
+            (res) => {
+              let buffer = "";
+              res.setEncoding("utf8");
+              res.on("data", (chunk: string) => {
+                buffer += chunk;
+                if (buffer.includes(`event: ${options.abortOnEvent}`)) {
+                  clientReq.destroy();
+                  finish();
+                }
+              });
+              res.on("end", () => {
+                finish(
+                  new Error(
+                    `Stream ended before seeing event: ${options.abortOnEvent}`,
+                  ),
+                );
+              });
+              res.on("close", () => finish());
+              res.on("error", (err) => finish(err));
+            },
+          );
+
+          clientReq.on("error", (err) => {
+            if (!settled) {
+              finish(err);
+            }
+          });
+
+          clientReq.write(payload);
+          clientReq.end();
+        });
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+
+    it("does not refund DailyQuota and persists 0 ChatMessages when client aborts after receiving first delta", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const agentFinished = createDeferred();
+      const loggerErrorCalled = createDeferred();
+
+      const app = createApp({
+        prisma,
+        logger: {
+          ...silentLogger,
+          error: () => {
+            loggerErrorCalled.resolve();
+          },
+        },
+        authVerifier,
+        dailyQuotaLimit: 1,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply(input) {
+            try {
+              yield { type: "delta", text: "Token pertama..." };
+              await waitForAbort(input.signal, "Client aborted");
+            } finally {
+              agentFinished.resolve();
+            }
+          },
+        },
+      });
+
+      await streamAndAbortOnEvent({
+        app,
+        storyId,
+        token: "token-a",
+        content: "Pertanyaan abort setelah delta",
+        abortOnEvent: "delta",
+      });
+
+      await agentFinished.promise;
+      await Promise.race([
+        loggerErrorCalled.promise,
+        new Promise((resolve) => setTimeout(resolve, 150)),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      const [meRes, chatRes] = await Promise.all([
+        request(app)
+          .get("/api/v1/users/me")
+          .set("Authorization", "Bearer token-a"),
+        request(app)
+          .get(`/api/v1/stories/${storyId}/chat`)
+          .set("Authorization", "Bearer token-a"),
+      ]);
+
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.data.quota.used).toBe(1);
+      expect(meRes.body.data.quota.remaining).toBe(0);
+      expect(chatRes.status).toBe(200);
+      expect(chatRes.body.data.quota.used).toBe(1);
+      expect(chatRes.body.data.messages).toEqual([]);
+      expect(await prisma.chatMessage.count()).toBe(0);
+    });
+
+    it("refunds DailyQuota and persists 0 ChatMessages when client aborts before any delta is emitted", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const agentFinished = createDeferred();
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        dailyQuotaLimit: 1,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply(input) {
+            try {
+              await waitForAbort(input.signal, "Client aborted before delta");
+            } finally {
+              agentFinished.resolve();
+            }
+          },
+        },
+      });
+
+      await streamAndAbortOnEvent({
+        app,
+        storyId,
+        token: "token-a",
+        content: "Pertanyaan abort sebelum delta",
+        abortOnEvent: "message_start",
+      });
+
+      await agentFinished.promise;
+
+      const deadline = Date.now() + 2000;
+      let meRes = await request(app)
+        .get("/api/v1/users/me")
+        .set("Authorization", "Bearer token-a");
+      while (meRes.body.data.quota.used !== 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        meRes = await request(app)
+          .get("/api/v1/users/me")
+          .set("Authorization", "Bearer token-a");
+      }
+
+      const chatRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.data.quota.used).toBe(0);
+      expect(meRes.body.data.quota.remaining).toBe(1);
+      expect(chatRes.status).toBe(200);
+      expect(chatRes.body.data.quota.used).toBe(0);
+      expect(chatRes.body.data.messages).toEqual([]);
+      expect(await prisma.chatMessage.count()).toBe(0);
+    });
+
+    it("does not refund DailyQuota and preserves committed ChatMessages when a post-commit error occurs", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        dailyQuotaLimit: 1,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "delta", text: "Jawaban tersimpan." };
+            yield { type: "citations", citations: [] };
+          },
+        },
+      });
+
+      const findUniqueSpy = vi
+        .spyOn(prisma.dailyQuota, "findUnique")
+        .mockRejectedValueOnce(
+          new Error("Simulated post-commit quota lookup failure"),
+        );
+
+      try {
+        const postRes = await request(app)
+          .post(`/api/v1/stories/${storyId}/chat/messages`)
+          .set("Authorization", "Bearer token-a")
+          .send({ content: "Pertanyaan gagal post-commit" })
+          .buffer(true);
+
+        expect(postRes.status).toBe(200);
+        const events = parseSseEvents(postRes.text);
+        expect(events.map((e) => e.event)).toEqual([
+          "message_start",
+          "delta",
+          "sources",
+          "error",
+        ]);
+      } finally {
+        findUniqueSpy.mockRestore();
+      }
+
+      const [meRes, chatRes] = await Promise.all([
+        request(app)
+          .get("/api/v1/users/me")
+          .set("Authorization", "Bearer token-a"),
+        request(app)
+          .get(`/api/v1/stories/${storyId}/chat`)
+          .set("Authorization", "Bearer token-a"),
+      ]);
+
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.data.quota.used).toBe(1);
+      expect(meRes.body.data.quota.remaining).toBe(0);
+      expect(chatRes.status).toBe(200);
+      expect(chatRes.body.data.quota.used).toBe(1);
+      expect(chatRes.body.data.messages).toHaveLength(2);
+    });
+
+    it("refunds DailyQuota and persists 0 ChatMessages on mid-stream provider error before commit", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        dailyQuotaLimit: 1,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "delta", text: "Sebagian jawaban..." };
+            throw new Error("Upstream provider timeout");
+          },
+        },
+      });
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Pertanyaan timeout mid-stream" })
+        .buffer(true);
+
+      expect(postRes.status).toBe(200);
+      const events = parseSseEvents(postRes.text);
+      expect(events.map((e) => e.event)).toEqual([
+        "message_start",
+        "delta",
+        "error",
+      ]);
+
+      const [meRes, chatRes] = await Promise.all([
+        request(app)
+          .get("/api/v1/users/me")
+          .set("Authorization", "Bearer token-a"),
+        request(app)
+          .get(`/api/v1/stories/${storyId}/chat`)
+          .set("Authorization", "Bearer token-a"),
+      ]);
+
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.data.quota.used).toBe(0);
+      expect(meRes.body.data.quota.remaining).toBe(1);
+      expect(chatRes.status).toBe(200);
+      expect(chatRes.body.data.quota.used).toBe(0);
+      expect(chatRes.body.data.messages).toEqual([]);
+      expect(await prisma.chatMessage.count()).toBe(0);
     });
   });
 });

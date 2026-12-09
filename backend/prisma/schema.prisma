@@ -70,10 +70,16 @@ model Story {
   keyPoints             Json
   perspectiveComparison Json
   sourceCount           Int              @default(1)
+  // Linear Storyline chain across Digests. A `{ "force": true }` rebuild deletes
+  // that day's Stories, and `SetNull` clears downstream `previousStoryId` links.
+  previousStoryId       String?          @unique
+  whatsNew              String?
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
   digest                Digest           @relation(fields: [digestId], references: [id], onDelete: Cascade)
   topic                 Topic            @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  previousStory         Story?           @relation("Storyline", fields: [previousStoryId], references: [id], onDelete: SetNull)
+  nextStory             Story?           @relation("Storyline")
   sourceArticles        SourceArticle[]
   chatThreads           ChatThread[]
   bookmarks             Bookmark[]
@@ -159,4 +165,33 @@ model ReadingHistory {
   @@id([userId, storyId])
   @@index([userId, lastReadAt(sort: Desc)])
   @@index([storyId])
+}
+
+enum IngestRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+// Tracks a single daily news ingestion execution. A PostgreSQL partial unique
+// index (`IngestRun_single_running_idx` on `("status") WHERE "status" = 'RUNNING'`)
+// enforces at most one RUNNING row cluster-wide (ADR-0008).
+model IngestRun {
+  id               String          @id @default(uuid())
+  digestDate       String
+  force            Boolean         @default(false)
+  status           IngestRunStatus @default(RUNNING)
+  startedAt        DateTime        @default(now())
+  leaseExpiresAt   DateTime
+  finishedAt       DateTime?
+  succeededSources Json?
+  failedSources    Json?
+  articleCount     Int?
+  storyCount       Int?
+  durationMs       Int?
+  errorMessage     String?         @db.Text
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([status, leaseExpiresAt])
 }

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm run build && npm test",
     "db:generate": "prisma generate",
@@ -27,9 +28,9 @@
     "dotenv": "^16.4.7",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
-    "groq-sdk": "^1.6.0",
     "helmet": "^8.3.0",
     "jsdom": "^31.0.1",
+    "openai": "^7.71.0",
     "pg": "^8.16.3",
     "rss-parser": "^3.13.0",
     "zod": "^4.6.7"

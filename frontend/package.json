@@ -7,12 +7,14 @@
     "build": "next build",
     "start": "next start -p 3005",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "check": "npm run lint && npm run typecheck && npm run build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "lucide-react": "^1.89.0",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

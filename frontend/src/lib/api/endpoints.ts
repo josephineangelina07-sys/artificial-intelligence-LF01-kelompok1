@@ -3,11 +3,14 @@ import type {
   BookmarkItem,
   BookmarkResult,
   ChatThread,
+  DigestDatesResponse,
   DigestResponse,
   HistoryItem,
   Me,
   Paginated,
+  StoryCard,
   StoryDetail,
+  StorylineEntry,
   Topic,
   TopicSlug,
 } from "./types";
@@ -44,11 +47,52 @@ export function getDigest(query: DigestQuery = {}, accessToken?: Token) {
   });
 }
 
+export interface SearchStoriesQuery {
+  /** Search keyword (2–100 chars after trim). */
+  q: string;
+  topic?: TopicSlug;
+  page?: number;
+  /** Max 30. */
+  limit?: number;
+}
+
+/** Searches Stories across all Digests (relevance-first); does not record ReadingHistory. */
+export function searchStories(
+  query: SearchStoriesQuery,
+  accessToken?: Token,
+): Promise<Paginated<StoryCard>> {
+  return apiRequest<Paginated<StoryCard>>("/stories", {
+    query: { ...query },
+    accessToken,
+  });
+}
+
+export interface DigestDatesQuery {
+  /** Default 90, max 365. */
+  limit?: number;
+}
+
+export function getDigestDates(
+  query: DigestDatesQuery = {},
+): Promise<DigestDatesResponse> {
+  return apiRequest<DigestDatesResponse>("/digest/dates", {
+    query: { ...query },
+  });
+}
+
 /** With a token this also records ReadingHistory and fills isBookmarked. */
 export function getStory(storyId: string, accessToken?: Token) {
   return apiRequest<StoryDetail>(`/stories/${encodeURIComponent(storyId)}`, {
     accessToken,
   });
+}
+
+/** Returns the Storyline containing `storyId` (oldest first, capped at 14). */
+export function getStoryTimeline(storyId: string, accessToken?: Token) {
+  return apiRequest<StorylineEntry[]>(
+    `/stories/${encodeURIComponent(storyId)}/timeline`,
+    { accessToken },
+  );
 }
 
 // ---- Login required ----

@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -7,15 +6,13 @@ import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
 import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
 import type { Logger } from "../src/lib/logger.js";
+import {
+  ensureTestDatabaseReady,
+  getTestDatabaseUrl,
+  resetDatabase,
+} from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 const silentLogger: Logger = {
   info: () => {},
@@ -33,20 +30,11 @@ function createFakeAuthVerifier(
   };
 }
 
-async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.sourceArticle.deleteMany();
-  await prisma.story.deleteMany();
-  await prisma.digest.deleteMany();
-  await prisma.dailyQuota.deleteMany();
-  await prisma.userTopic.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.topic.deleteMany();
-}
-
 describe("Daily Digest and Story Read HTTP seam", () => {
   let prisma: PrismaClient;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 
@@ -201,7 +189,9 @@ describe("Daily Digest and Story Read HTTP seam", () => {
         totalPages: 1,
       });
 
-      expect(res.body.data.items.map((item: { id: string }) => item.id)).toEqual([
+      expect(
+        res.body.data.items.map((item: { id: string }) => item.id),
+      ).toEqual([
         multiTwoNewer.id,
         multiThreeOlder.id,
         singleNewest.id,
@@ -213,6 +203,8 @@ describe("Daily Digest and Story Read HTTP seam", () => {
         digestDate: "2026-12-03",
         title: "Multi-2 Newer",
         summary: "Summary multi-2 newer",
+        whatsNew: null,
+        continuesFrom: null,
         topic: {
           id: ekonomiId,
           slug: "ekonomi",
@@ -441,7 +433,11 @@ describe("Daily Digest and Story Read HTTP seam", () => {
       const authVerifier = createFakeAuthVerifier({
         "token-with-topics": {
           ok: true,
-          user: { id: userWithTopicsId, email: "prefs@example.com", displayName: null },
+          user: {
+            id: userWithTopicsId,
+            email: "prefs@example.com",
+            displayName: null,
+          },
         },
       });
 
@@ -454,17 +450,17 @@ describe("Daily Digest and Story Read HTTP seam", () => {
 
       const topicRes = await request(app).get("/api/v1/digest?topic=ekonomi");
       expect(topicRes.status).toBe(200);
-      expect(topicRes.body.data.items.map((i: { title: string }) => i.title)).toEqual([
-        "Ekonomi Story",
-      ]);
+      expect(
+        topicRes.body.data.items.map((i: { title: string }) => i.title),
+      ).toEqual(["Ekonomi Story"]);
 
       const overrideRes = await request(app)
         .get("/api/v1/digest?topic=olahraga&personalized=true")
         .set("Authorization", "Bearer token-with-topics");
       expect(overrideRes.status).toBe(200);
-      expect(overrideRes.body.data.items.map((i: { title: string }) => i.title)).toEqual([
-        "Olahraga Story",
-      ]);
+      expect(
+        overrideRes.body.data.items.map((i: { title: string }) => i.title),
+      ).toEqual(["Olahraga Story"]);
     });
 
     it("filters to user's saved topics when personalized=true, and falls back to all topics for guests, unset preferences, or personalized=false", async () => {
@@ -485,11 +481,19 @@ describe("Daily Digest and Story Read HTTP seam", () => {
       const authVerifier = createFakeAuthVerifier({
         "token-with-topics": {
           ok: true,
-          user: { id: userWithTopicsId, email: "prefs@example.com", displayName: null },
+          user: {
+            id: userWithTopicsId,
+            email: "prefs@example.com",
+            displayName: null,
+          },
         },
         "token-no-topics": {
           ok: true,
-          user: { id: userNoTopicsId, email: "noprefs@example.com", displayName: null },
+          user: {
+            id: userNoTopicsId,
+            email: "noprefs@example.com",
+            displayName: null,
+          },
         },
         "expired-token": { ok: false, reason: "expired" },
         "invalid-token": { ok: false, reason: "invalid" },
@@ -519,7 +523,9 @@ describe("Daily Digest and Story Read HTTP seam", () => {
       expect(emptyPrefsRes.body.data.items).toHaveLength(3);
 
       // Guest + personalized=true -> 200 all topics (never 401)
-      const guestRes = await request(app).get("/api/v1/digest?personalized=true");
+      const guestRes = await request(app).get(
+        "/api/v1/digest?personalized=true",
+      );
       expect(guestRes.status).toBe(200);
       expect(guestRes.body.data.items).toHaveLength(3);
 
@@ -699,7 +705,11 @@ describe("Daily Digest and Story Read HTTP seam", () => {
       const authVerifier = createFakeAuthVerifier({
         "token-reader": {
           ok: true,
-          user: { id: userId, email: "reader@example.com", displayName: "Reader" },
+          user: {
+            id: userId,
+            email: "reader@example.com",
+            displayName: "Reader",
+          },
         },
       });
 
@@ -723,6 +733,9 @@ describe("Daily Digest and Story Read HTTP seam", () => {
           { sourceName: "ANTARA", angle: "Fokus pada data BI" },
           { sourceName: "Detik", angle: "Fokus pada sentimen pasar" },
         ],
+        whatsNew: null,
+        previousStory: null,
+        nextStory: null,
         topic: {
           id: ekonomiId,
           slug: "ekonomi",

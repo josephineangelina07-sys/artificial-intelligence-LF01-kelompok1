@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -10,21 +9,21 @@ import {
   type RawRssItem,
 } from "../src/lib/ingest/adapters.js";
 import type { FeedConfig } from "../src/lib/ingest/feeds.js";
-import type { StorySynthesizer } from "../src/lib/ingest/groq.js";
+import type { StorySynthesizer } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
+import { triggerAndWaitForIngest } from "./helpers/ingest.js";
+import {
+  ensureTestDatabaseReady,
+  getTestDatabaseUrl,
+  resetDatabase,
+} from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 // These tests cover collection only. Inject a synthesizer that always fails so
-// the app never falls back to the real Groq client (which would make network
-// calls whenever GROQ_API_KEY is set in .env.test) and storyCount stays 0.
+// the app never falls back to the real OpenRouter client (which would make
+// network calls whenever OPENROUTER_API_KEY is set in .env.test) and
+// storyCount stays 0.
 const unavailableSynthesizer: StorySynthesizer = {
   async classifyTopics() {
     throw new Error("Synthesis disabled in collection tests");
@@ -40,20 +39,11 @@ const silentLogger: Logger = {
   error: () => {},
 };
 
-async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.sourceArticle.deleteMany();
-  await prisma.story.deleteMany();
-  await prisma.digest.deleteMany();
-  await prisma.dailyQuota.deleteMany();
-  await prisma.userTopic.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.topic.deleteMany();
-}
-
 describe("POST /api/v1/internal/ingest HTTP seam", () => {
   let prisma: PrismaClient;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 
@@ -136,13 +126,14 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       expect(unsetRes.status).toBe(403);
       expect(unsetRes.body.error.code).toBe("FORBIDDEN");
 
-      const validRes = await request(appWithSecret)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "super-secret-ingest-key");
+      const { pollRes: validRes } = await triggerAndWaitForIngest(
+        appWithSecret,
+        "super-secret-ingest-key",
+      );
       expect(validRes.status).toBe(200);
       expect(validRes.body.success).toBe(true);
       expect(validRes.body.error).toBeNull();
-      expect(validRes.body.data).toEqual({
+      expect(validRes.body.data).toMatchObject({
         succeededSources: [],
         failedSources: [],
         articleCount: 0,
@@ -178,9 +169,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(requestedUrls).toHaveLength(24);
@@ -337,13 +326,11 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.data).toEqual({
+      expect(res.body.data).toMatchObject({
         succeededSources: ["ANTARA", "CNN Indonesia"],
         failedSources: [
           {
@@ -410,9 +397,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(fetchCount).toBe(0);
@@ -488,9 +473,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(res.body.data.succeededSources).toEqual(["Detik"]);
@@ -536,9 +519,10 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const outageRes = await request(totalOutageApp)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: outageRes } = await triggerAndWaitForIngest(
+        totalOutageApp,
+        "secret-123",
+      );
 
       expect(outageRes.status).toBe(200);
       expect(outageRes.body.data.articleCount).toBe(0);
@@ -605,9 +589,10 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         },
       });
 
-      const firstRes = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: firstRes } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
 
       expect(firstRes.status).toBe(200);
       expect(firstRes.body.data.articleCount).toBe(1);
@@ -621,9 +606,10 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       );
 
       // Re-run with same URL -> skipped before extraction
-      const secondRes = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: secondRes } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
 
       expect(secondRes.status).toBe(200);
       expect(secondRes.body.data.articleCount).toBe(0);
@@ -699,9 +685,7 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
         articleExtractor: readabilityExtractor,
       });
 
-      const res = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123");
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
 
       expect(res.status).toBe(200);
       expect(res.body.data.articleCount).toBe(3);

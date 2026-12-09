@@ -1,5 +1,7 @@
 # NewsBit — Dokumen Project Kelompok
 
+> **Arsip proposal pra-implementasi.** Untuk arsitektur, alur sistem, skema database, dan daftar API yang sesuai kode saat ini (*as-built*), lihat [docs/architecture.md](architecture.md).
+
 ## Ringkasan Proyek
 
 NewsBit adalah aplikasi web yang merangkum berita hari ini dari beberapa sumber tepercaya dalam waktu kurang dari 15 detik, lalu menyediakan AI agent untuk menjawab pertanyaan lanjutan. Tujuannya mengganti doomscrolling dengan informasi yang benar-benar berguna.
@@ -362,10 +364,11 @@ Kolom Fase mengikuti MVP Scope dokumen ini; kontrak sendiri tidak membedakan fas
 | 6   | GET    | `/topics`                    | Publik                  | 8 topik kanonik                                                                                                                  | MVP             |
 | 7   | PATCH  | `/users/me/topics`           | Bearer                  | Simpan topik minat (`topicSlugs`)                                                                                                | MVP             |
 | 8   | GET    | `/digest`                    | Publik, Bearer opsional | Story harian; query `date`, `topic`, `personalized`, `page`, `limit` (maks 30). Story dengan 2 sumber atau lebih ditaruh di atas | MVP             |
-| 9   | GET    | `/stories/:id`               | Publik, Bearer opsional | Detail Story + SourceArticle; mencatat ReadingHistory bila login                                                                 | MVP             |
+| 9   | GET    | `/stories/:id`               | Publik, Bearer opsional | Detail Story + SourceArticle + tautan Storyline (`whatsNew`, `previousStory`, `nextStory`); mencatat ReadingHistory bila login | MVP             |
+| 9b  | GET    | `/stories/:id/timeline`      | Publik, Bearer opsional | Rangkaian Storyline (terlama dulu, maks 14 entri terpusat di Story ini), `isCurrent`, dan `isRead` bila login                    | Tambahan        |
 | 10  | GET    | `/stories/:id/chat`          | Bearer                  | ChatThread user untuk Story itu, beserta pin                                                                                     | MVP             |
 | 11  | POST   | `/stories/:id/chat/messages` | Bearer                  | Tanya AI agent; respons SSE; `content` 1 sampai 2.000 karakter                                                                   | MVP             |
-| 12  | POST   | `/internal/ingest`           | `X-Ingest-Secret`       | Picu batch RSS dan sintesis Digest; hasil per sumber (partial success)                                                           | MVP             |
+| 12  | POST   | `/internal/ingest`           | `X-Ingest-Secret`       | Picu batch RSS dan sintesis Digest; hasil per sumber (partial success). Catatan: `force: true` menghapus Story hari itu sehingga tautan Storyline (`previousStoryId`) dari hari berikutnya disetel `null` (`SetNull`) dan hanya tertaut ulang jika disintesis ulang | MVP             |
 | 13  | PATCH  | `/chat/messages/:id/pin`     | Bearer                  | Sematkan atau lepas pesan                                                                                                        | Tambahan        |
 | 14  | POST   | `/stories/:id/share`         | Bearer                  | Buat atau ambil ShareLink                                                                                                        | Tambahan        |
 | 15  | GET    | `/share/stories/:slug`       | Publik                  | Baca Story lewat ShareLink, tanpa chat                                                                                           | Tambahan        |

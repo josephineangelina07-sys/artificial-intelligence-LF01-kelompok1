@@ -84,7 +84,7 @@ Catatan kontrak API:
 - Parameter `date` memakai format `YYYY-MM-DD` dalam WIB.
 - `limit` paginasi maksimal 30.
 
-Daftar lengkap endpoint ada di `docs/newsbit-project-doc.md` bagian "Daftar API Backend dan Frontend".
+Daftar lengkap endpoint *as-built* ada di [docs/architecture.md](../docs/architecture.md#api-surface-14-endpoints) (dengan tipe lengkap di `src/lib/api/`).
 
 ## Desain
 

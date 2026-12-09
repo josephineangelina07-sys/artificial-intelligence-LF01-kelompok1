@@ -9,7 +9,7 @@ The collection of curated **Story** items published for a single calendar date i
 _Avoid_: Feed, daily list, batch
 
 **Story**:
-A single news event synthesized from one or more **SourceArticle** records, containing a summary, key points, and cross-source perspective comparison under one **Topic**.
+A single news event under one **Topic** synthesized from one or more **SourceArticle** records, containing a summary, key points, and cross-source perspective comparison. Multi-source coverage is measured by distinct publishers, and an existing **Story** in the same **Digest** is updated in place when later articles cover the same event.
 _Avoid_: Article, news item, post
 
 **SourceArticle**:
@@ -43,3 +43,11 @@ _Avoid_: Favorite, saved item, pin
 **ReadingHistory**:
 The record of which **Story** items a **User** opened while signed in, keeping one entry per **Story** with its first and most recent read times.
 _Avoid_: Log, recently viewed, activity
+
+**Storyline**:
+A chain of **Story** items from successive **Digest**s that cover one ongoing event, each linked to its predecessor with a short note of what changed.
+_Avoid_: Thread (clashes with **ChatThread**), saga, follow-up
+
+**IngestRun**:
+A tracked execution of the daily news ingestion pipeline for a **Digest** date, used to enforce single-flight execution and report run status and outcomes.
+_Avoid_: Job, worker, task, batch

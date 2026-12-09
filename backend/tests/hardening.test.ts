@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -9,20 +8,19 @@ import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
 import type {
   StoryChatAgent,
   StoryChatStreamInput,
-} from "../src/lib/chat/groq.js";
+} from "../src/lib/chat/openrouter.js";
 import type { RawRssItem } from "../src/lib/ingest/adapters.js";
 import type { FeedConfig } from "../src/lib/ingest/feeds.js";
-import type { StorySynthesizer } from "../src/lib/ingest/groq.js";
+import type { StorySynthesizer } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
+import { pollIngestRun, triggerAndWaitForIngest } from "./helpers/ingest.js";
+import {
+  ensureTestDatabaseReady,
+  getTestDatabaseUrl,
+  resetDatabase,
+} from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 const silentLogger: Logger = {
   info: () => {},
@@ -67,22 +65,11 @@ function parseSseData(rawText: string, eventName: string): unknown {
   return dataLine ? JSON.parse(dataLine.slice("data:".length).trim()) : null;
 }
 
-async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.chatMessage.deleteMany();
-  await prisma.chatThread.deleteMany();
-  await prisma.sourceArticle.deleteMany();
-  await prisma.story.deleteMany();
-  await prisma.digest.deleteMany();
-  await prisma.dailyQuota.deleteMany();
-  await prisma.userTopic.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.topic.deleteMany();
-}
-
 describe("Ticket 08 hardening HTTP seam", () => {
   let prisma: PrismaClient;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 
@@ -211,11 +198,12 @@ describe("Ticket 08 hardening HTTP seam", () => {
 
       const app = createIngestApp(slowSynthesizer);
 
-      const firstRun = request(app)
+      const firstTrigger = await request(app)
         .post("/api/v1/internal/ingest")
         .set("X-Ingest-Secret", "secret-123")
-        .send({})
-        .then((res) => res);
+        .send({});
+      expect(firstTrigger.status).toBe(202);
+      const firstRunId = firstTrigger.body.data.runId as string;
 
       await synthesisStarted;
 
@@ -231,16 +219,18 @@ describe("Ticket 08 hardening HTTP seam", () => {
       });
 
       releaseSynthesis();
-      const first = await firstRun;
+      const first = await pollIngestRun(app, firstRunId, "secret-123");
       expect(first.status).toBe(200);
+      expect(first.body.data.status).toBe("COMPLETED");
       expect(first.body.data.storyCount).toBe(1);
       expect(synthesizeCalls).toBe(1);
 
-      const later = await request(app)
-        .post("/api/v1/internal/ingest")
-        .set("X-Ingest-Secret", "secret-123")
-        .send({});
+      const { pollRes: later } = await triggerAndWaitForIngest(
+        app,
+        "secret-123",
+      );
       expect(later.status).toBe(200);
+      expect(later.body.data.status).toBe("COMPLETED");
       expect(await prisma.story.count()).toBe(1);
     });
 
@@ -375,6 +365,45 @@ describe("Ticket 08 hardening HTTP seam", () => {
       }
     });
 
+    it("rate limits /api/v1/users per IP with RATE_LIMITED and leaves /health unaffected", async () => {
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier: createFakeAuthVerifier(),
+        rateLimits: { publicPerMinute: 2, ingestPerMinute: 2 },
+      });
+
+      expect(
+        (
+          await request(app)
+            .get("/api/v1/users/me")
+            .set("Authorization", "Bearer token-a")
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await request(app)
+            .get("/api/v1/users/me")
+            .set("Authorization", "Bearer token-a")
+        ).status,
+      ).toBe(200);
+
+      const limited = await request(app)
+        .get("/api/v1/users/me")
+        .set("Authorization", "Bearer token-a");
+      expect(limited.status).toBe(429);
+      expect(limited.body).toEqual({
+        success: false,
+        data: null,
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many requests, please slow down",
+        },
+      });
+
+      expect((await request(app).get("/api/v1/health")).status).toBe(200);
+    });
+
     it("rate limits the ingest endpoint with its own budget", async () => {
       const app = createApp({
         prisma,
@@ -402,6 +431,70 @@ describe("Ticket 08 hardening HTTP seam", () => {
       const res = await request(app).get("/api/v1/health");
       expect(res.headers["x-content-type-options"]).toBe("nosniff");
       expect(res.headers["x-powered-by"]).toBeUndefined();
+    });
+
+    it("logs errorName, errorMessage, and stack on unexpected 500 without leaking auth headers, body, or PII", async () => {
+      const errorLogs: Array<{
+        message: string;
+        context?: Record<string, unknown>;
+      }> = [];
+      const capturingLogger: Logger = {
+        info: () => {},
+        warn: () => {},
+        error: (message, context) => {
+          errorLogs.push({ message, context });
+        },
+      };
+
+      const failingAuthVerifier: AuthVerifier = {
+        async verifyToken() {
+          throw new Error("Upstream auth service crashed");
+        },
+      };
+
+      const app = createApp({
+        prisma,
+        logger: capturingLogger,
+        authVerifier: failingAuthVerifier,
+      });
+
+      const res = await request(app)
+        .patch("/api/v1/users/me/topics")
+        .set("Authorization", "Bearer super-secret-jwt-token")
+        .send({
+          topicSlugs: ["teknologi"],
+          secretNote: "user-pii@private.example",
+        });
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({
+        success: false,
+        data: null,
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "Internal server error",
+        },
+      });
+
+      expect(errorLogs).toHaveLength(1);
+      expect(errorLogs[0]?.message).toBe("Unhandled request error");
+      expect(errorLogs[0]?.context).toMatchObject({
+        method: "PATCH",
+        path: "/api/v1/users/me/topics",
+        errorName: "Error",
+        errorMessage: "Upstream auth service crashed",
+      });
+      expect(typeof errorLogs[0]?.context?.["stack"]).toBe("string");
+      expect(errorLogs[0]?.context?.["stack"]).toContain(
+        "Upstream auth service crashed",
+      );
+
+      const serialized = JSON.stringify(errorLogs[0]);
+      expect(serialized).not.toContain("super-secret-jwt-token");
+      expect(serialized).not.toContain("Bearer");
+      expect(serialized).not.toContain("user-pii@private.example");
+      expect(serialized).not.toContain("secretNote");
+      expect(serialized).not.toContain("topicSlugs");
     });
   });
 });

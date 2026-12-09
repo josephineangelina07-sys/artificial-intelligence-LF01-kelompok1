@@ -1,6 +1,7 @@
 import type { CanonicalTopicSlug } from "../../db/seedTopics.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { Logger } from "../logger.js";
+import { formatErrorReason } from "../errors.js";
 import { getWibDateString } from "../wib.js";
 import {
   normalizeExtractedText,
@@ -35,8 +36,13 @@ export interface IngestConfig {
   extractionConcurrency?: number;
   llmTimeoutMs?: number;
   maxArticlesPerTopic?: number;
+  maxGeneralArticles?: number;
   maxArticlePromptChars?: number;
   synthesisConcurrency?: number;
+  storylineLookbackDays?: number;
+  maxStorylineCandidates?: number;
+  maxCandidateSummaryChars?: number;
+  maxRunDurationMs?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -99,10 +105,6 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-export function formatErrorReason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export function parsePubDate(raw: string | undefined): Date | null {
@@ -225,7 +227,7 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-function isPrismaUniqueViolation(err: unknown): boolean {
+export function isPrismaUniqueViolation(err: unknown): boolean {
   return (
     typeof err === "object" &&
     err !== null &&

@@ -3,9 +3,9 @@ import { createApp, DEFAULT_CORS_ORIGIN } from "./app.js";
 import { createPrismaClient } from "./db/prisma.js";
 import { createSupabaseAuthVerifier } from "./lib/auth.js";
 import {
-  createGroqStoryChatAgent,
+  createOpenRouterStoryChatAgent,
   type StoryChatAgent,
-} from "./lib/chat/groq.js";
+} from "./lib/chat/openrouter.js";
 import {
   createDefaultRssFetcher,
   createReadabilityArticleExtractor,
@@ -15,15 +15,21 @@ import {
   startInProcessIngestScheduler,
   type InProcessIngestScheduler,
 } from "./lib/ingest/cron.js";
+import { formatErrorReason } from "./lib/errors.js";
 import { loadFeedRegistry } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
-  createGroqStorySynthesizer,
-  DEFAULT_GROQ_MODEL,
+  createOpenRouterStorySynthesizer,
   type StorySynthesizer,
-} from "./lib/ingest/groq.js";
+} from "./lib/ingest/openrouter.js";
+import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
+import {
+  parseMaxArticlesPerTopic,
+  parseMaxGeneralArticles,
+} from "./lib/ingest/synthesizer.js";
 import { createLogger } from "./lib/logger.js";
+import { createGracefulShutdown } from "./lib/shutdown.js";
 import {
   parseRateLimitConfig,
   parseTrustProxy,
@@ -53,7 +59,7 @@ try {
   dailyQuotaLimit = parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
 } catch (err: unknown) {
   logger.error("Invalid DAILY_QUOTA_LIMIT environment variable", {
-    error: err instanceof Error ? err.message : String(err),
+    error: formatErrorReason(err),
   });
   process.exit(1);
 }
@@ -70,7 +76,7 @@ try {
   rateLimits = parseRateLimitConfig(process.env);
 } catch (err: unknown) {
   logger.error("Invalid rate limit environment variable", {
-    error: err instanceof Error ? err.message : String(err),
+    error: formatErrorReason(err),
   });
   process.exit(1);
 }
@@ -91,22 +97,53 @@ try {
   );
 } catch (err: unknown) {
   logger.error("Invalid ENABLE_IN_PROCESS_CRON environment variable", {
-    error: err instanceof Error ? err.message : String(err),
+    error: formatErrorReason(err),
   });
   process.exit(1);
 }
 
-const groqApiKey = process.env["GROQ_API_KEY"]?.trim();
-const groqModel = process.env["GROQ_MODEL"]?.trim() || DEFAULT_GROQ_MODEL;
+function parseEnvOrExit<T>(
+  envName: string,
+  parser: (raw: string | undefined) => T,
+): T {
+  try {
+    return parser(process.env[envName]);
+  } catch (err: unknown) {
+    logger.error(`Invalid ${envName} environment variable`, {
+      error: formatErrorReason(err),
+    });
+    process.exit(1);
+  }
+}
+
+const maxArticlesPerTopic = parseEnvOrExit(
+  "INGEST_MAX_ARTICLES_PER_TOPIC",
+  parseMaxArticlesPerTopic,
+);
+const maxGeneralArticles = parseEnvOrExit(
+  "INGEST_MAX_GENERAL_ARTICLES",
+  parseMaxGeneralArticles,
+);
+const ingestConfig = { maxArticlesPerTopic, maxGeneralArticles };
+
+const openRouterConfig = readOptionalOpenRouterConfigFromEnv();
 let storySynthesizer: StorySynthesizer | undefined;
 let storyChatAgent: StoryChatAgent | undefined;
-if (!groqApiKey) {
+if (!openRouterConfig) {
   logger.warn(
-    "GROQ_API_KEY is not set; Story synthesis and chat will fail until configured",
+    "OPENROUTER_API_KEY is not set; Story synthesis and chat will fail until configured",
   );
 } else {
-  storySynthesizer = createGroqStorySynthesizer(groqApiKey, groqModel);
-  storyChatAgent = createGroqStoryChatAgent(groqApiKey, groqModel);
+  storySynthesizer = createOpenRouterStorySynthesizer(
+    openRouterConfig.apiKey,
+    openRouterConfig.model,
+    logger,
+  );
+  storyChatAgent = createOpenRouterStoryChatAgent(
+    openRouterConfig.apiKey,
+    openRouterConfig.model,
+    logger,
+  );
 }
 
 const feedRegistry = loadFeedRegistry();
@@ -127,6 +164,7 @@ const app = createApp({
   articleExtractor,
   storySynthesizer,
   storyChatAgent,
+  ingestConfig,
   rateLimits,
   trustProxy,
 });
@@ -135,11 +173,11 @@ let ingestScheduler: InProcessIngestScheduler | null = null;
 if (enableInProcessCron) {
   if (!storySynthesizer) {
     logger.warn(
-      "ENABLE_IN_PROCESS_CRON is true without GROQ_API_KEY; scheduled runs will collect articles without Stories",
+      "ENABLE_IN_PROCESS_CRON is true without OPENROUTER_API_KEY; scheduled runs will collect articles without Stories",
     );
   }
   const resolvedSynthesizer: StorySynthesizer =
-    storySynthesizer ?? createDefaultStorySynthesizer();
+    storySynthesizer ?? createDefaultStorySynthesizer(logger);
   ingestScheduler = startInProcessIngestScheduler({
     logger,
     runIngest: () =>
@@ -151,6 +189,7 @@ if (enableInProcessCron) {
         articleExtractor,
         storySynthesizer: resolvedSynthesizer,
         now: () => new Date(),
+        config: ingestConfig,
       }),
   });
 }
@@ -159,28 +198,17 @@ const server = app.listen(port, () => {
   logger.info("NewsBit backend listening", { port, corsOrigin });
 });
 
-function shutdown(signal: string): void {
-  logger.info("Shutting down server", { signal });
-  ingestScheduler?.stop();
-  server.close(() => {
-    void prisma
-      .$disconnect()
-      .then(() => {
-        process.exit(0);
-      })
-      .catch((err: unknown) => {
-        logger.error("Failed to disconnect Prisma cleanly", {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        process.exit(1);
-      });
-  });
-}
+const shutdown = createGracefulShutdown({
+  server,
+  disconnect: () => prisma.$disconnect(),
+  stopScheduler: () => ingestScheduler?.stop(),
+  logger,
+});
 
 process.on("SIGINT", () => {
-  void shutdown("SIGINT");
+  shutdown("SIGINT");
 });
 
 process.on("SIGTERM", () => {
-  void shutdown("SIGTERM");
+  shutdown("SIGTERM");
 });

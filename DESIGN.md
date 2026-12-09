@@ -1,37 +1,38 @@
-# DESIGN.md — NewsBit (Mobile)
+# DESIGN.md — NewsBit
 
 Design system untuk NewsBit, aplikasi rangkuman berita harian dengan AI agent.
-Dipakai sebagai acuan Google Stitch dan tim frontend (React).
+Dipakai sebagai acuan Google Stitch dan tim frontend (Next.js App Router + React).
 
 ## 1. Overview
 
 - **Produk**: NewsBit, rangkuman berita hari ini dari beberapa sumber, ditambah AI agent untuk tanya jawab.
-- **Platform**: Mobile, kanvas 390 × 844 px. Semua teks UI dalam Bahasa Indonesia.
+- **Platform**: Mobile-first responsif. Kanvas dasar mobile 390 × 844 px (`BottomNav` + bottom sheet), beradaptasi di desktop (`>= 1024px`) ke `TopNav`, lebar baca editorial terpusat, dan layout 2 kolom di Detail `Story`. Semua teks UI dalam Bahasa Indonesia.
 - **Karakter**: Clean, tenang, editorial. Seperti membaca koran berkualitas dengan nuansa vintage yang hangat, tetapi tetap modern dan minimal.
 - **Bukan**: retro, neo-brutalist, atau dekoratif. Tidak ada border tebal, bayangan keras, gradien, foto, atau emoji.
 - **Prinsip**:
-  1. Satu kartu berisi satu cerita: tag, judul, 2–3 poin inti, sumber, jam. Tanpa paragraf panjang.
+  1. Satu kartu (`StoryCard`) berisi satu `Story`: tag `Topic`, judul, `summary` ringkas (maks. 3–4 baris), strip `Lanjutan` (`whatsNew`) bila bagian dari `Storyline`, sumber, dan jam. `keyPoints` tampil di Detail `Story`. Tanpa paragraf panjang.
   2. Warna tidak jadi satu-satunya penanda. Status dan sumber selalu disertai teks atau ikon.
   3. Satu aksen warna saja (terakota) agar tampilan tetap tenang.
   4. Teks rata kiri.
 
 ## 2. Colors
 
-| Token | Hex | Dipakai untuk |
-|---|---|---|
-| `paper` | `#F5F0E6` | Latar halaman (warna kertas koran) |
-| `card` | `#FBF8F1` | Kartu berita, bottom sheet, bottom nav |
-| `ink` | `#2A2420` | Judul, isi, chip aktif, bubble user |
-| `ink-soft` | `#6B6055` | Timestamp, keterangan, tab tidak aktif |
-| `accent` | `#A8452B` | Tombol utama, tab aktif, ikon pin, tag kategori, titik poin |
-| `source-text` | `#3F5B3B` | Teks chip sumber |
-| `source-bg` | `#EAEEDF` | Latar chip sumber |
-| `line` | `#E3DAC8` | Border kartu 1 px, divider, garis nav |
-| `line-strong` | `#D9CEB8` | Border chip dan input |
-| `bubble-agent` | `#F0E9DA` | Bubble jawaban AI agent |
-| `scrim` | `rgba(42,36,32,.45)` | Overlay di belakang bottom sheet |
+| Token          | Hex                  | Dipakai untuk                                               |
+| -------------- | -------------------- | ----------------------------------------------------------- |
+| `paper`        | `#F5F0E6`            | Latar halaman (warna kertas koran)                          |
+| `card`         | `#FBF8F1`            | Kartu berita, bottom sheet, bottom nav                      |
+| `ink`          | `#2A2420`            | Judul, isi, chip aktif, bubble user                         |
+| `ink-soft`     | `#6B6055`            | Timestamp, keterangan, tab tidak aktif                      |
+| `accent`       | `#A8452B`            | Tombol utama, tab aktif, ikon bookmark, tag kategori, titik poin |
+| `source-text`  | `#3F5B3B`            | Teks chip sumber                                            |
+| `source-bg`    | `#EAEEDF`            | Latar chip sumber                                           |
+| `line`         | `#E3DAC8`            | Border kartu 1 px, divider, garis nav                       |
+| `line-strong`  | `#D9CEB8`            | Border chip dan input                                       |
+| `bubble-agent` | `#F0E9DA`            | Bubble jawaban AI agent                                     |
+| `scrim`        | `rgba(42,36,32,.45)` | Overlay di belakang bottom sheet                            |
 
 Aturan pakai:
+
 - Teks di atas `accent` selalu putih (`#FFFFFF`).
 - Target kontras semua teks: WCAG AA (minimal 4,5:1). Cek ulang bila warna diubah.
 - Jangan menambah warna aksen kedua. Hijau hanya untuk chip sumber.
@@ -40,26 +41,27 @@ Aturan pakai:
 
 Semua font gratis dari Google Fonts (lisensi OFL).
 
-| Peran | Font | Berat | Fallback |
-|---|---|---|---|
-| Judul | Fraunces | 600, 700 | Georgia, serif |
-| Isi, tombol, chat | IBM Plex Sans | 400, 600 | system-ui, sans-serif |
+| Peran              | Font          | Berat    | Fallback                |
+| ------------------ | ------------- | -------- | ----------------------- |
+| Judul              | Fraunces      | 600, 700 | Georgia, serif          |
+| Isi, tombol, chat  | IBM Plex Sans | 400, 600 | system-ui, sans-serif   |
 | Metadata, tag, jam | IBM Plex Mono | 400, 500 | ui-monospace, monospace |
 
-| Gaya | Font | Ukuran / tinggi baris | Dipakai untuk |
-|---|---|---|---|
-| Display | Fraunces 700 | 32 / 40 | Judul layar (NewsBit, Tersimpan) |
-| Headline besar | Fraunces 700 | 28 / 36 | Judul di Detail Berita |
-| Headline kartu utama | Fraunces 700 | 24 / 32 | Kartu berita utama |
-| Headline kartu | Fraunces 700 | 19 / 26 | Kartu berita biasa |
-| Heading | Fraunces 600 | 20 / 28 | Judul bagian (Poin inti, Perbandingan sumber, Tanya AI agent) |
-| Judul kartu grid | Fraunces 600 | 16 / 22 | Kartu di Tersimpan |
-| Body | IBM Plex Sans 400 | 15–16 / 23–26 | Poin inti, chat |
-| Body kecil | IBM Plex Sans 400 | 14 / 22 | Gist sumber |
-| Tombol, chip | IBM Plex Sans 600 | 14–15 | Tombol dan chip |
-| Meta | IBM Plex Mono 400/500 | 11–12, huruf kapital, letter-spacing 0,06em | Tag kategori, jam, nama sumber, tanggal |
+| Gaya                 | Font                  | Ukuran / tinggi baris                       | Dipakai untuk                                                 |
+| -------------------- | --------------------- | ------------------------------------------- | ------------------------------------------------------------- |
+| Display              | Fraunces 700          | 32 / 40                                     | Judul layar (NewsBit, Tersimpan)                              |
+| Headline besar       | Fraunces 700          | 28 / 36                                     | Judul di Detail Berita                                        |
+| Headline kartu utama | Fraunces 700          | 24 / 32                                     | Kartu berita utama                                            |
+| Headline kartu       | Fraunces 700          | 19 / 26                                     | Kartu berita biasa                                            |
+| Heading              | Fraunces 600          | 20 / 28                                     | Judul bagian (Poin inti, Perbandingan sumber, Tanya AI agent) |
+| Judul kartu grid     | Fraunces 600          | 16 / 22                                     | Kartu di Tersimpan                                            |
+| Body                 | IBM Plex Sans 400     | 15–16 / 23–26                               | Poin inti, chat                                               |
+| Body kecil           | IBM Plex Sans 400     | 14 / 22                                     | Gist sumber                                                   |
+| Tombol, chip         | IBM Plex Sans 600     | 14–15                                       | Tombol dan chip                                               |
+| Meta                 | IBM Plex Mono 400/500 | 11–12, huruf kapital, letter-spacing 0,06em | Tag kategori, jam, nama sumber, tanggal                       |
 
 Aturan:
+
 - Huruf kapital dan letter-spacing hanya untuk gaya Meta.
 - Satu headline per kartu.
 - Ukuran isi tidak di bawah 14 px.
@@ -77,64 +79,85 @@ Aturan:
 
 ## 5. Components
 
-### Kartu berita
-Latar `card`, border `line`, radius 14 px.
-Isi berurutan: tag kategori (Meta, `accent`) dengan ikon pin di kanan atas, judul (Fraunces), 2–3 poin inti (titik terakota 6 px + teks 15 px), baris chip sumber, dan jam di kanan (Meta, `ink-soft`).
+### Kartu berita (`StoryCard`)
 
-### Chip topik
+Latar `card`, border `line`, radius 14 px. Tersedia dalam varian `featured` (kartu pertama Beranda, headline 24/32), `default` (headline 19/26), dan `compact` (untuk halaman Tersimpan).
+Isi berurutan: tag `Topic` (Meta, `accent`) dengan tombol `Bookmark` di kanan atas, judul (Fraunces), `summary` ringkas (IBM Plex Sans 15 px, maks. 3–4 baris), strip opsional `Lanjutan` + 1 baris `whatsNew` bila `continuesFrom !== null`, baris chip sumber, dan jam WIB di kanan (Meta, `ink-soft`).
+
+### Chip topik (`TopicChipBar`)
+
 Pill, tinggi 40 px, border `line-strong`, teks IBM Plex Sans 600 14 px.
-Aktif: latar `ink`, teks `card`. Chip terakhir "+ Topik" membuka input topik kustom. Baris chip bisa digeser horizontal.
+Aktif: latar `ink`, teks `card`. Di Beranda urutannya: `Untuk Kamu`, `Semua`, lalu 8 `Topic` kanonis (`nasional`, `ekonomi`, `teknologi`, `internasional`, `olahraga`, `hiburan`, `gaya-hidup`, `otomotif`). Baris chip bisa digeser horizontal.
 
 ### Chip sumber
+
 IBM Plex Mono 11 px, teks `source-text`, latar `source-bg`, radius 6 px, padding 4 × 8 px.
 
-### Badge pembaruan
-Badge "HARI INI" (latar `ink`, teks `card`, Meta 11 px) diikuti teks "Diperbarui 12:00 WIB" (Meta, `ink-soft`).
+### Badge pembaruan & arsip tanggal
+
+Badge `HARI INI` (latar `ink`, teks `card`, Meta 11 px) atau `ARSIP` saat melihat tanggal sebelumnya, diikuti teks `Diperbarui HH:mm WIB` (Meta, `ink-soft`) dan pemilih tanggal `< Tanggal >` untuk arsip `Digest`.
 
 ### Kartu perbandingan sumber
-Kartu kecil per sumber: chip sumber di kiri, jam terbit di kanan (Meta), satu baris gist di bawahnya (14/22).
+
+Kartu kecil per sumber: chip sumber di kiri, jam terbit di kanan (Meta), satu baris gist di bawahnya (14/22). Pada daftar `SourceArticle`, tampilkan label kecil `Cuplikan` jika `isExcerptOnly: true`.
+
+### Linimasa `Storyline`
+
+Tampil kondisional di Detail `Story` jika `previousStory` atau `nextStory` ada: tombol cepat `Sebelumnya` / `Berikutnya` dan daftar kronologis lintas hari yang menandai posisi saat ini (`isCurrent`) serta status `Sudah dibaca` (`isRead`).
 
 ### Tombol utama
+
 Lebar penuh, tinggi 52 px, radius 14 px, latar `accent`, teks putih IBM Plex Sans 600 15 px, ikon di kiri.
 
-### Bottom navigation
-Latar `card`, garis atas `line`. Empat tab: Beranda, Topik, Tersimpan, Akun. Ikon garis 20 px + label 11 px.
-Aktif: `accent`. Tidak aktif: `ink-soft`.
+### Navigasi utama (`BottomNav` & `TopNav`)
 
-### Bottom sheet AI agent
-Latar `card`, radius atas 22 px, tinggi sekitar 75% layar, drag handle 40 × 4 px.
-Header: judul "Tanya AI agent", tombol tutup, dan sisa kuota (Meta, `ink-soft`).
-Isi: bubble user (kanan, latar `ink`, teks `card`) dan bubble agent (kiri, latar `bubble-agent`, border `line`, chip sumber sebagai kutipan di bawah jawaban).
-Bawah: input pill 48 px (placeholder "Tanya soal berita ini") + tombol kirim bulat 48 px `accent`.
+- **Mobile (`< 1024px`)**: `BottomNav` dengan latar `card`, garis atas `line`, dan tiga tab: **Beranda** (`/`), **Tersimpan** (`/saved`), **Akun** (`/account`). Ikon garis 20 px + label 11 px (`accent` saat aktif, `ink-soft` saat tidak aktif).
+- **Desktop (`>= 1024px`)**: `TopNav` di bagian atas layar dengan tiga tab yang sama ditambah pintasan ke Pencarian (`/search`).
 
-### Kartu grid (Tersimpan)
-Grid 2 kolom, jarak 12 px. Tag (ARTIKEL atau CHAT) di kiri atas, ikon pin terisi terakota di kanan atas, judul maksimal 3 baris, tanggal Meta di bawah.
+### Panel & bottom sheet AI agent (`ChatThread`)
+
+- **Mobile**: Bottom sheet dengan latar `card`, radius atas 22 px, tinggi sekitar 75% layar, drag handle 40 × 4 px.
+- **Desktop (`>= 1024px`)**: Panel sticky di kolom kanan Detail `Story`.
+Header: judul `Tanya AI agent`, tombol tutup (mobile), dan sisa `DailyQuota` (Meta, `ink-soft`).
+Isi: bubble user (kanan, latar `ink`, teks `card`) dan bubble agent (kiri, latar `bubble-agent`, border `line`, chip sumber sebagai kutipan `citations` di bawah jawaban).
+Bawah: input pill 48 px (placeholder `Tanya soal berita ini`) + tombol kirim bulat 48 px `accent` (berubah menjadi `Hentikan` saat streaming SSE).
+
+### Kartu Tersimpan (`compact`)
+
+Sub-tab **Disimpan** (`Bookmark`, filter 8 `Topic`) dan **Riwayat Baca** (`ReadingHistory`, filter tanggal WIB). Mobile: daftar 1 kolom; Desktop: grid 2 kolom jarak 12 px. Tag `Topic` + tanggal `Digest` di kiri atas, ikon `Bookmark` terakota di kanan atas, judul maksimal 3 baris, chip sumber dan waktu (`Disimpan` / `Dibaca HH:mm WIB`) di bawah.
 
 ### State sistem
+
 - Memuat: skeleton kartu dengan warna `line`.
 - Kosong: pesan singkat + ajakan aksi.
 - Galat: pesan singkat + tombol "Coba lagi".
 
-## 6. Screens (MVP mobile)
+## 6. Screens (MVP)
 
-| Layar | Isi utama |
-|---|---|
-| **Beranda** | Header (tanggal Meta, judul NewsBit, tombol cari), badge pembaruan, chip topik, kartu berita utama, kartu berita lain, bottom nav (Beranda aktif) |
-| **Detail Berita** | Top bar (kembali, pin, bagikan), tag, headline, meta, Poin inti, Perbandingan sumber, tombol "Tanya AI agent" melayang. Tanpa bottom nav |
-| **AI Agent** | Bottom sheet di atas Detail Berita: chat, kutipan sumber, sisa kuota, input |
-| **Tersimpan** | Header, chip filter (Semua, Artikel, Chat), grid 2 kolom, bottom nav (Tersimpan aktif) |
+Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint lengkap terdokumentasi di [docs/frontend-blueprint.md](docs/frontend-blueprint.md).
 
-Halaman lanjutan (belum didesain): Halaman Topik, Preferensi, Masuk (Supabase Auth). Gunakan komponen yang sama.
+| Layar | Rute | Isi utama |
+| --- | --- | --- |
+| **Beranda** | `/` | Header (tanggal WIB, judul NewsBit, tombol cari ke `/search`), badge pembaruan + arsip tanggal, chip topik (`Untuk Kamu`, `Semua`, 8 `Topic`), `StoryCard` utama (`featured`) dan lanjutan (`default`), tombol `Muat lebih banyak`, nav 3 tab (`Beranda` aktif). |
+| **Pencarian** | `/search` | Input pencarian lintas `Digest` (`?q=&topic=`), filter chip 8 `Topic`, hasil `StoryCard`, tombol `Muat lebih banyak`. (Memerlukan endpoint usulan `GET /api/v1/stories?q=...`). |
+| **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), tag, headline, meta, `Apa yang Baru` (`whatsNew`), `summary` & `keyPoints`, `Perbandingan sumber` & daftar `SourceArticle`, `Linimasa Cerita` (`Storyline`), serta `ChatThread` (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop). |
+| **Tersimpan** | `/saved` | Sub-tab `Disimpan` (`Bookmark` + filter `Topic`) dan **Riwayat Baca** (`ReadingHistory` + filter tanggal WIB), kartu `compact` (1 kolom mobile, 2 kolom desktop), nav 3 tab (`Tersimpan` aktif). |
+| **Akun** | `/account` | Ajakan Masuk (jika tamu) atau profil `User`, meteran `DailyQuota` (reset `00:00 WIB`), preferensi 8 `Topic`, dan tombol keluar, nav 3 tab (`Akun` aktif). |
+| **Masuk / Daftar** | `/login` | Halaman auth standalone (layout *Asymmetric Broadsheet*) dengan Google OAuth, Email + Kata Sandi (`Masuk` / `Daftar` / `Lupa kata sandi`), dan Magic Link, mendukung `?next=` & `?mode=`. |
+| **Atur Ulang Kata Sandi** | `/auth/reset-password` | Penetapan kata sandi baru setelah tautan pemulihan Supabase terverifikasi. |
+| **Auth Callback** | `/auth/callback` | Menangani redirect Google OAuth, konfirmasi email, Magic Link, dan pemulihan kata sandi Supabase, lalu mengarahkan kembali ke `?next=`. |
 
 ## 7. Do's and Don'ts
 
 **Do**
+
 - Pakai satu aksen terakota untuk semua aksi dan penanda.
 - Tulis judul pendek, poin inti singkat, dan selalu tampilkan sumber serta jam.
 - Pakai ikon garis tipis yang konsisten.
-- Beri label teks pada ikon penting (pin, bagikan, kirim).
+- Beri label teks pada ikon penting (simpan, bagikan, kirim).
 
 **Don't**
+
 - Jangan pakai gradien, bayangan keras, border tebal, atau warna retro mencolok (mustard, vermilion, teal terang).
 - Jangan pakai foto atau emoji.
 - Jangan tumpuk dua gaya serif berbeda ukuran dalam satu kartu.
@@ -146,22 +169,22 @@ Halaman lanjutan (belum didesain): Halaman Topik, Preferensi, Masuk (Supabase Au
 ```css
 :root {
   /* Color */
-  --paper: #F5F0E6;
-  --card: #FBF8F1;
-  --ink: #2A2420;
-  --ink-soft: #6B6055;
-  --accent: #A8452B;
-  --source-text: #3F5B3B;
-  --source-bg: #EAEEDF;
-  --line: #E3DAC8;
-  --line-strong: #D9CEB8;
-  --bubble-agent: #F0E9DA;
+  --paper: #f5f0e6;
+  --card: #fbf8f1;
+  --ink: #2a2420;
+  --ink-soft: #6b6055;
+  --accent: #a8452b;
+  --source-text: #3f5b3b;
+  --source-bg: #eaeedf;
+  --line: #e3dac8;
+  --line-strong: #d9ceb8;
+  --bubble-agent: #f0e9da;
   --scrim: rgba(42, 36, 32, 0.45);
 
   /* Type */
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
-  --font-meta: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-meta: "IBM Plex Mono", ui-monospace, monospace;
 
   /* Shape */
   --radius-card: 14px;
@@ -180,12 +203,14 @@ Halaman lanjutan (belum didesain): Halaman Topik, Preferensi, Masuk (Supabase Au
 ```
 
 Google Fonts:
+
 ```
 https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap
 ```
 
 ## 9. Catatan
 
-- Judul berita, isi chat, dan nama sumber di desain adalah contoh. Data asli datang dari API (`/summaries/today`, `/summaries/{id}`, `/chat`).
+- Data asli berasal dari API backend v1 (`/api/v1/digest`, `/api/v1/stories/:id`, `/api/v1/stories/:id/timeline`, `/api/v1/stories/:id/chat`, `/api/v1/bookmarks`, `/api/v1/history`, `/api/v1/users/me`). Daftar endpoint *as-built* ada di [docs/architecture.md](docs/architecture.md) dan kosakata kanonis di [GLOSSARY.md](GLOSSARY.md).
+- Blueprint low-fidelity & peta komponen: [docs/frontend-blueprint.md](docs/frontend-blueprint.md).
 - Sumber berita di UI mengikuti daftar sumber awal: CNN Indonesia, Detik, ANTARA.
-- Desain mockup: https://claude.ai/artifact/Y2rTNVXiHk8TsqGhYwXV9C
+- Desain mockup awal: https://claude.ai/artifact/Y2rTNVXiHk8TsqGhYwXV9C

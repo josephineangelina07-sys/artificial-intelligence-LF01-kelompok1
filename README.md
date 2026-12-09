@@ -3,8 +3,9 @@
 NewsBit summarizes multi-source Indonesian news into a daily **Digest** that can be read in under 15 seconds. Signed-in users can ask an AI agent follow-up questions about each **Story**, grounded in the original publisher articles.
 
 - Domain vocabulary: [GLOSSARY.md](GLOSSARY.md)
+- Architecture & flows (as-built, Indonesian): [docs/architecture.md](docs/architecture.md)
 - Architecture decisions: [docs/adr/](docs/adr)
-- Project overview (Indonesian): [docs/newsbit-project-doc.md](docs/newsbit-project-doc.md)
+- Project proposal archive (pre-implementation, Indonesian): [docs/newsbit-project-doc.md](docs/newsbit-project-doc.md)
 - Backend MVP spec and tickets: [.scratch/newsbit-backend-mvp/](.scratch/newsbit-backend-mvp)
 
 ## Frontend (`frontend/`)
@@ -18,16 +19,22 @@ cp .env.example .env.local   # Supabase URL + anon key for login
 npm run dev
 ```
 
+To configure Google OAuth (Google Cloud Console + Supabase Dashboard) and populate `frontend/.env.local` interactively in Git Bash:
+
+```bash
+bash scripts/setup-google-oauth.sh
+```
+
 ## Backend (`backend/`)
 
-Express 5 + TypeScript + Prisma on PostgreSQL (Supabase in production), Supabase Auth for identity, and Groq `openai/gpt-oss-120b` for synthesis and chat.
+Express 5 + TypeScript + Prisma on PostgreSQL (Supabase in production), Supabase Auth for identity, and OpenRouter `openai/gpt-oss-120b` for synthesis and chat.
 
 ### Setup
 
 ```bash
 cd backend
 npm install
-cp .env.example .env   # then fill in DATABASE_URL, SUPABASE_*, GROQ_API_KEY, INGEST_SECRET
+cp .env.example .env   # then fill in DATABASE_URL, SUPABASE_*, OPENROUTER_API_KEY, INGEST_SECRET
 npm run db:migrate
 npm run db:seed
 npm run dev            # http://localhost:3006/api/v1/health

@@ -6,7 +6,7 @@ import { createDefaultAuthVerifier, type AuthVerifier } from "./lib/auth.js";
 import {
   createDefaultStoryChatAgent,
   type StoryChatAgent,
-} from "./lib/chat/groq.js";
+} from "./lib/chat/openrouter.js";
 import { ok } from "./lib/envelope.js";
 import {
   createPerMinuteRateLimiter,
@@ -25,7 +25,11 @@ import { loadFeedRegistry, type FeedConfig } from "./lib/ingest/feeds.js";
 import {
   createDefaultStorySynthesizer,
   type StorySynthesizer,
-} from "./lib/ingest/groq.js";
+} from "./lib/ingest/openrouter.js";
+import {
+  parseMaxArticlesPerTopic,
+  parseMaxGeneralArticles,
+} from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
 import { parseDailyQuotaLimit } from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
@@ -70,6 +74,15 @@ export function createApp(deps: AppDeps): Express {
   const dailyQuotaLimit =
     deps.dailyQuotaLimit ??
     parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
+  const resolvedIngestConfig: IngestConfig = {
+    ...deps.ingestConfig,
+    maxArticlesPerTopic:
+      deps.ingestConfig?.maxArticlesPerTopic ??
+      parseMaxArticlesPerTopic(process.env["INGEST_MAX_ARTICLES_PER_TOPIC"]),
+    maxGeneralArticles:
+      deps.ingestConfig?.maxGeneralArticles ??
+      parseMaxGeneralArticles(process.env["INGEST_MAX_GENERAL_ARTICLES"]),
+  };
   const now = deps.now ?? (() => new Date());
   const { requireAuth, optionalAuth } = createAuthMiddleware({
     prisma: deps.prisma,
@@ -105,7 +118,9 @@ export function createApp(deps: AppDeps): Express {
   app.use("/api/v1/stories", publicRateLimiter);
   app.use("/api/v1/bookmarks", publicRateLimiter);
   app.use("/api/v1/history", publicRateLimiter);
-  app.use("/api/v1/internal", ingestRateLimiter);
+  app.use("/api/v1/users", publicRateLimiter);
+  app.post("/api/v1/internal/ingest", ingestRateLimiter);
+  app.get("/api/v1/internal/ingest/:runId", publicRateLimiter);
 
   app.get("/api/v1/topics", async (_req, res) => {
     const topics = await deps.prisma.topic.findMany({
@@ -148,7 +163,8 @@ export function createApp(deps: AppDeps): Express {
       requireAuth,
       dailyQuotaLimit,
       now,
-      storyChatAgent: deps.storyChatAgent ?? createDefaultStoryChatAgent(),
+      storyChatAgent:
+        deps.storyChatAgent ?? createDefaultStoryChatAgent(logger),
       logger,
     }),
   );
@@ -186,9 +202,9 @@ export function createApp(deps: AppDeps): Express {
       articleExtractor:
         deps.articleExtractor ?? createReadabilityArticleExtractor(),
       storySynthesizer:
-        deps.storySynthesizer ?? createDefaultStorySynthesizer(),
+        deps.storySynthesizer ?? createDefaultStorySynthesizer(logger),
       now,
-      ingestConfig: deps.ingestConfig,
+      ingestConfig: resolvedIngestConfig,
     }),
   );
 

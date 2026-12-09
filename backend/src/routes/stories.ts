@@ -1,7 +1,17 @@
 import { Router, type RequestHandler } from "express";
-import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { z } from "zod";
+import { CANONICAL_TOPIC_SLUGS } from "../db/seedTopics.js";
+import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
 import type { Logger } from "../lib/logger.js";
+import {
+  buildPagination,
+  findBookmarkedStoryIds,
+  positiveIntStringSchema,
+  resolvePaging,
+  STORY_CARD_SELECT,
+  toStoryCard,
+} from "../lib/storyCard.js";
 
 export interface StoriesRouterDeps {
   prisma: PrismaClient;
@@ -10,6 +20,54 @@ export interface StoriesRouterDeps {
   logger: Logger;
 }
 
+const MAX_TIMELINE_ENTRIES = 14;
+const MAX_WALK_STEPS = 13;
+const MIN_SEARCH_QUERY_LENGTH = 2;
+const MAX_SEARCH_QUERY_LENGTH = 100;
+const MAX_SEARCH_TOKENS = 10;
+
+const searchStoriesQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .min(MIN_SEARCH_QUERY_LENGTH)
+    .max(MAX_SEARCH_QUERY_LENGTH),
+  topic: z.enum(CANONICAL_TOPIC_SLUGS).optional(),
+  page: positiveIntStringSchema.optional(),
+  limit: positiveIntStringSchema.optional(),
+});
+
+function escapeLikePattern(token: string): string {
+  return token.replace(/[\\%_]/g, "\\$&");
+}
+
+function buildSearchLikePatterns(query: string): string[] {
+  const seen = new Set<string>();
+  const patterns: string[] = [];
+  for (const rawToken of query.trim().split(/\s+/)) {
+    const normalized = rawToken.toLowerCase();
+    if (!normalized || seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    patterns.push(`%${escapeLikePattern(normalized)}%`);
+    if (patterns.length >= MAX_SEARCH_TOKENS) {
+      break;
+    }
+  }
+  return patterns;
+}
+
+const STORY_LINK_SELECT = {
+  id: true,
+  title: true,
+  digest: { select: { digestDate: true } },
+} satisfies Prisma.StorySelect;
+
+type StoryLinkRecord = Prisma.StoryGetPayload<{
+  select: typeof STORY_LINK_SELECT;
+}>;
+
 const STORY_DETAIL_SELECT = {
   id: true,
   title: true,
@@ -17,9 +75,12 @@ const STORY_DETAIL_SELECT = {
   keyPoints: true,
   perspectiveComparison: true,
   sourceCount: true,
+  whatsNew: true,
   updatedAt: true,
   digest: { select: { digestDate: true } },
   topic: { select: { id: true, slug: true, name: true } },
+  previousStory: { select: STORY_LINK_SELECT },
+  nextStory: { select: STORY_LINK_SELECT },
   sourceArticles: {
     select: {
       id: true,
@@ -32,6 +93,61 @@ const STORY_DETAIL_SELECT = {
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   },
 } satisfies Prisma.StorySelect;
+
+interface TimelineCteRow {
+  id: string;
+  digestDate: string;
+  title: string;
+  whatsNew: string | null;
+  sourceCount: number;
+  offset: number;
+}
+
+function requireStoryIdParam(raw: unknown): string {
+  if (typeof raw !== "string" || raw.trim() === "") {
+    throw new AppError(404, "NOT_FOUND", "Story not found");
+  }
+  return raw;
+}
+
+function toStoryLink(link: StoryLinkRecord | null) {
+  if (!link) {
+    return null;
+  }
+  return {
+    id: link.id,
+    digestDate: link.digest.digestDate,
+    title: link.title,
+  };
+}
+
+function sliceCentredTimeline(
+  rows: readonly TimelineCteRow[],
+  currentId: string,
+): TimelineCteRow[] {
+  const seen = new Set<string>();
+  const uniqueRows: TimelineCteRow[] = [];
+  for (const row of rows) {
+    if (!seen.has(row.id)) {
+      seen.add(row.id);
+      uniqueRows.push(row);
+    }
+  }
+
+  if (uniqueRows.length <= MAX_TIMELINE_ENTRIES) {
+    return uniqueRows;
+  }
+
+  const currentIdx = uniqueRows.findIndex((row) => row.id === currentId);
+  if (currentIdx === -1) {
+    return uniqueRows.slice(0, MAX_TIMELINE_ENTRIES);
+  }
+
+  const halfBefore = Math.floor((MAX_TIMELINE_ENTRIES - 1) / 2);
+  const maxStart = uniqueRows.length - MAX_TIMELINE_ENTRIES;
+  const start = Math.max(0, Math.min(currentIdx - halfBefore, maxStart));
+  return uniqueRows.slice(start, start + MAX_TIMELINE_ENTRIES);
+}
 
 /**
  * Upserts the User's ReadingHistory row for a Story. Never throws: a failure
@@ -60,11 +176,219 @@ async function recordReadingHistory(
 export function createStoriesRouter(deps: StoriesRouterDeps): Router {
   const router = Router();
 
-  router.get("/:id", deps.optionalAuth, async (req, res) => {
-    const id = req.params["id"];
-    if (typeof id !== "string" || id.trim() === "") {
+  router.get("/", deps.optionalAuth, async (req, res) => {
+    const parsed = searchStoriesQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid story search query parameters",
+        z.flattenError(parsed.error),
+      );
+    }
+
+    const { q, topic } = parsed.data;
+    const { page, limit, skip } = resolvePaging(parsed.data);
+    const likePatterns = buildSearchLikePatterns(q);
+
+    const tsvExpr = Prisma.sql`(setweight(to_tsvector('indonesian', coalesce(s."title", '')), 'A') || setweight(to_tsvector('indonesian', coalesce(s."summary", '')), 'B'))`;
+    const ilikeMatchAll = Prisma.join(
+      likePatterns.map(
+        (pattern) =>
+          Prisma.sql`(s."title" ILIKE ${pattern} ESCAPE '\\' OR s."summary" ILIKE ${pattern} ESCAPE '\\')`,
+      ),
+      " AND ",
+    );
+    const titleIlikeAll = Prisma.join(
+      likePatterns.map(
+        (pattern) => Prisma.sql`s."title" ILIKE ${pattern} ESCAPE '\\'`,
+      ),
+      " AND ",
+    );
+
+    const topicJoin =
+      topic !== undefined
+        ? Prisma.sql`JOIN "Topic" t ON t."id" = s."topicId"`
+        : Prisma.empty;
+    const topicCondition =
+      topic !== undefined ? Prisma.sql`AND t."slug" = ${topic}` : Prisma.empty;
+
+    const fromAndWhere = Prisma.sql`
+      FROM "Story" s
+      JOIN "Digest" d ON d."id" = s."digestId"
+      ${topicJoin}
+      CROSS JOIN (SELECT websearch_to_tsquery('indonesian', ${q}) AS query) tsq
+      WHERE (
+        (numnode(tsq.query) > 0 AND ${tsvExpr} @@ tsq.query)
+        OR (${ilikeMatchAll})
+      )
+      ${topicCondition}
+    `;
+
+    const [countRows, idRows] = await Promise.all([
+      deps.prisma.$queryRaw<Array<{ total: number }>>(Prisma.sql`
+        SELECT COUNT(*)::int AS total
+        ${fromAndWhere}
+      `),
+      deps.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT s."id"
+        ${fromAndWhere}
+        ORDER BY
+          CASE
+            WHEN (numnode(tsq.query) > 0 AND to_tsvector('indonesian', coalesce(s."title", '')) @@ tsq.query)
+              OR (${titleIlikeAll})
+            THEN 1
+            ELSE 0
+          END DESC,
+          CASE
+            WHEN numnode(tsq.query) > 0 AND ${tsvExpr} @@ tsq.query
+            THEN ts_rank_cd(${tsvExpr}, tsq.query)
+            ELSE 0
+          END DESC,
+          d."digestDate" DESC,
+          s."updatedAt" DESC,
+          s."id" ASC
+        LIMIT ${limit}
+        OFFSET ${skip}
+      `),
+    ]);
+
+    const total = Number(countRows[0]?.total ?? 0);
+    const ids = idRows.map((row) => row.id);
+
+    let items: ReturnType<typeof toStoryCard>[] = [];
+    if (ids.length > 0) {
+      const [stories, bookmarkedIds] = await Promise.all([
+        deps.prisma.story.findMany({
+          where: { id: { in: ids } },
+          select: STORY_CARD_SELECT,
+        }),
+        findBookmarkedStoryIds(deps.prisma, req.authUser?.id, ids),
+      ]);
+      const storyById = new Map(stories.map((story) => [story.id, story]));
+      items = ids.flatMap((id) => {
+        const story = storyById.get(id);
+        return story ? [toStoryCard(story, bookmarkedIds.has(story.id))] : [];
+      });
+    }
+
+    res.status(200).json(
+      ok({
+        items,
+        pagination: buildPagination(page, limit, total),
+      }),
+    );
+  });
+
+  router.get("/:id/timeline", deps.optionalAuth, async (req, res) => {
+    const id = requireStoryIdParam(req.params["id"]);
+
+    const rows = await deps.prisma.$queryRaw<TimelineCteRow[]>`
+      WITH RECURSIVE
+        ancestors AS (
+          SELECT
+            s."id",
+            d."digestDate",
+            s."title",
+            s."whatsNew",
+            s."sourceCount",
+            s."previousStoryId",
+            0 AS depth,
+            ARRAY[s."id"] AS visited
+          FROM "Story" s
+          JOIN "Digest" d ON d."id" = s."digestId"
+          WHERE s."id" = ${id}
+          UNION ALL
+          SELECT
+            p."id",
+            d."digestDate",
+            p."title",
+            p."whatsNew",
+            p."sourceCount",
+            p."previousStoryId",
+            a.depth + 1,
+            a.visited || p."id"
+          FROM "Story" p
+          JOIN "Digest" d ON d."id" = p."digestId"
+          JOIN ancestors a ON p."id" = a."previousStoryId"
+          WHERE a.depth < ${MAX_WALK_STEPS}
+            AND NOT (p."id" = ANY(a.visited))
+        ),
+        descendants AS (
+          SELECT
+            s."id",
+            d."digestDate",
+            s."title",
+            s."whatsNew",
+            s."sourceCount",
+            0 AS depth,
+            ARRAY[s."id"] AS visited
+          FROM "Story" s
+          JOIN "Digest" d ON d."id" = s."digestId"
+          WHERE s."id" = ${id}
+          UNION ALL
+          SELECT
+            c."id",
+            d."digestDate",
+            c."title",
+            c."whatsNew",
+            c."sourceCount",
+            descendants.depth + 1,
+            descendants.visited || c."id"
+          FROM "Story" c
+          JOIN "Digest" d ON d."id" = c."digestId"
+          JOIN descendants ON c."previousStoryId" = descendants."id"
+          WHERE descendants.depth < ${MAX_WALK_STEPS}
+            AND NOT (c."id" = ANY(descendants.visited))
+        ),
+        combined AS (
+          SELECT "id", "digestDate", "title", "whatsNew", "sourceCount", -depth AS "offset"
+          FROM ancestors
+          UNION ALL
+          SELECT "id", "digestDate", "title", "whatsNew", "sourceCount", depth AS "offset"
+          FROM descendants
+          WHERE depth > 0
+        )
+      SELECT "id", "digestDate", "title", "whatsNew", "sourceCount", "offset"
+      FROM combined
+      ORDER BY "offset" ASC
+    `;
+
+    if (rows.length === 0) {
       throw new AppError(404, "NOT_FOUND", "Story not found");
     }
+
+    const windowed = sliceCentredTimeline(rows, id);
+    let readIds = new Set<string>();
+    const userId = req.authUser?.id;
+    if (userId) {
+      const readRows = await deps.prisma.readingHistory.findMany({
+        where: {
+          userId,
+          storyId: { in: windowed.map((entry) => entry.id) },
+        },
+        select: { storyId: true },
+      });
+      readIds = new Set(readRows.map((row) => row.storyId));
+    }
+
+    res.status(200).json(
+      ok(
+        windowed.map((entry) => ({
+          id: entry.id,
+          digestDate: entry.digestDate,
+          title: entry.title,
+          whatsNew: entry.whatsNew,
+          sourceCount: Number(entry.sourceCount),
+          isCurrent: entry.id === id,
+          isRead: readIds.has(entry.id),
+        })),
+      ),
+    );
+  });
+
+  router.get("/:id", deps.optionalAuth, async (req, res) => {
+    const id = requireStoryIdParam(req.params["id"]);
 
     const story = await deps.prisma.story.findUnique({
       where: { id },
@@ -96,6 +420,9 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
         summary: story.summary,
         keyPoints: story.keyPoints,
         perspectiveComparison: story.perspectiveComparison,
+        whatsNew: story.whatsNew,
+        previousStory: toStoryLink(story.previousStory),
+        nextStory: toStoryLink(story.nextStory),
         topic: story.topic,
         sourceCount: story.sourceCount,
         sourceArticles: story.sourceArticles.map((article) => ({

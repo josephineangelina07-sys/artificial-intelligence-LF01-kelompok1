@@ -17,6 +17,12 @@ import { getWibDateString, isValidCalendarDate } from "../lib/wib.js";
 export const DEFAULT_DIGEST_PAGE = DEFAULT_PAGE;
 export const DEFAULT_DIGEST_LIMIT = DEFAULT_PAGE_LIMIT;
 export const MAX_DIGEST_LIMIT = MAX_PAGE_LIMIT;
+export const DEFAULT_ARCHIVE_DATES_LIMIT = 90;
+export const MAX_ARCHIVE_DATES_LIMIT = 365;
+
+const DIGEST_DATE_SELECT = {
+  digestDate: true,
+} satisfies Prisma.DigestSelect;
 
 export interface DigestRouterDeps {
   prisma: PrismaClient;
@@ -33,6 +39,10 @@ const digestQuerySchema = z.object({
   topic: z.enum(CANONICAL_TOPIC_SLUGS).optional(),
   personalized: z.enum(["true", "false"]).optional(),
   page: positiveIntStringSchema.optional(),
+  limit: positiveIntStringSchema.optional(),
+});
+
+const digestDatesQuerySchema = z.object({
   limit: positiveIntStringSchema.optional(),
 });
 
@@ -202,6 +212,32 @@ export function createDigestRouter(deps: DigestRouterDeps): Router {
         },
       }),
     );
+  });
+
+  router.get("/dates", async (req, res) => {
+    const parsed = digestDatesQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        "Invalid digest dates query parameters",
+        z.flattenError(parsed.error),
+      );
+    }
+
+    const limit = Math.min(
+      parsed.data.limit ?? DEFAULT_ARCHIVE_DATES_LIMIT,
+      MAX_ARCHIVE_DATES_LIMIT,
+    );
+
+    const digests = await deps.prisma.digest.findMany({
+      where: { stories: { some: {} } },
+      orderBy: { digestDate: "desc" },
+      take: limit,
+      select: DIGEST_DATE_SELECT,
+    });
+
+    res.status(200).json(ok({ dates: digests.map((d) => d.digestDate) }));
   });
 
   return router;

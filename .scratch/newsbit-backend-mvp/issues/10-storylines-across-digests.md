@@ -6,7 +6,7 @@
 
 **Blocked by:** None (builds on 05 and 09, both done)
 
-**Status:** needs-triage
+**Status:** resolved
 
 ## How synthesis works today (context)
 
@@ -51,32 +51,32 @@ A bad link must **never** fail the batch. Drop the link, keep the Story, and log
 
 ### Ingest
 
-- [ ] Migration adds `previousStoryId` (unique, nullable, `SetNull`) and `whatsNew` (nullable) to `Story`. Existing rows get `null`.
-- [ ] Synthesis passes same-Topic candidates from the previous `storylineLookbackDays` WIB Digests, capped and truncated as described above, and never candidates from the current Digest or other Topics.
-- [ ] A valid link from the LLM is stored with its `whatsNew`. Every invalid case under **Validation** drops only the link, keeps the Story, and logs a warning.
-- [ ] With no candidates (first day, empty lookback), the synthesis prompt and result match today's behavior.
+- [x] Migration adds `previousStoryId` (unique, nullable, `SetNull`) and `whatsNew` (nullable) to `Story`. Existing rows get `null`.
+- [x] Synthesis passes same-Topic candidates from the previous `storylineLookbackDays` WIB Digests, capped and truncated as described above, and never candidates from the current Digest or other Topics.
+- [x] A valid link from the LLM is stored with its `whatsNew`. Every invalid case under **Validation** drops only the link, keeps the Story, and logs a warning.
+- [x] With no candidates (first day, empty lookback), the synthesis prompt and result match today's behavior.
 
 ### API
 
-- [ ] `GET /api/v1/stories/:id` adds `whatsNew: string | null`, `previousStory: { id, digestDate, title } | null` and `nextStory: { id, digestDate, title } | null`.
-- [ ] Story cards (`toStoryCard` in `backend/src/lib/storyCard.ts`, used by `/digest`, `/bookmarks`, `/history`) add `whatsNew` and `continuesFrom: { id, digestDate } | null`, so the frontend can show a "Lanjutan" badge. Extend `STORY_CARD_SELECT` and don't add a second card shape.
-- [ ] New `GET /api/v1/stories/:id/timeline` (`optionalAuth`) returns the Storyline containing the Story, oldest first, capped at 14 entries, centred on the requested Story when the chain is longer. Each entry has `id`, `digestDate`, `title`, `whatsNew`, `sourceCount`, `isCurrent`, and, for authenticated callers, `isRead` from **ReadingHistory** (always `false` for guests). Returns `404 NOT_FOUND` for an unknown Story. A Story with no links returns a one-entry timeline.
-- [ ] The chain walk is bounded (a loop with the cap, or a recursive CTE with a depth limit), so bad data can never cause an endless loop.
-- [ ] Add the new fields and endpoint to the frontend's typed API client (`frontend/src/lib/api/types.ts`, `endpoints.ts`) and keep `npm run check` green in both packages.
+- [x] `GET /api/v1/stories/:id` adds `whatsNew: string | null`, `previousStory: { id, digestDate, title } | null` and `nextStory: { id, digestDate, title } | null`.
+- [x] Story cards (`toStoryCard` in `backend/src/lib/storyCard.ts`, used by `/digest`, `/bookmarks`, `/history`) add `whatsNew` and `continuesFrom: { id, digestDate } | null`, so the frontend can show a "Lanjutan" badge. Extend `STORY_CARD_SELECT` and don't add a second card shape.
+- [x] New `GET /api/v1/stories/:id/timeline` (`optionalAuth`) returns the Storyline containing the Story, oldest first, capped at 14 entries, centred on the requested Story when the chain is longer. Each entry has `id`, `digestDate`, `title`, `whatsNew`, `sourceCount`, `isCurrent`, and, for authenticated callers, `isRead` from **ReadingHistory** (always `false` for guests). Returns `404 NOT_FOUND` for an unknown Story. A Story with no links returns a one-entry timeline.
+- [x] The chain walk is bounded (a loop with the cap, or a recursive CTE with a depth limit), so bad data can never cause an endless loop.
+- [x] Add the new fields and endpoint to the frontend's typed API client (`frontend/src/lib/api/types.ts`, `endpoints.ts`) and keep `npm run check` green in both packages.
 
 ### Docs
 
-- [ ] Add **Storyline** to `GLOSSARY.md`: "A chain of **Story** items from successive **Digest**s that cover one ongoing event, each linked to its predecessor with a short note of what changed." _Avoid_: Thread (clashes with **ChatThread**), saga, follow-up.
-- [ ] Note the force-rebuild link-loss behavior in the endpoint docs.
+- [x] Add **Storyline** to `GLOSSARY.md`: "A chain of **Story** items from successive **Digest**s that cover one ongoing event, each linked to its predecessor with a short note of what changed." _Avoid_: Thread (clashes with **ChatThread**), saga, follow-up.
+- [x] Note the force-rebuild link-loss behavior in the endpoint docs.
 
 ### Tests (fake `StorySynthesizer`, HTTP seam via `createApp(deps)`)
 
-- [ ] Day 1 ingest creates Story A. Day 2 ingest with the fake LLM linking to A creates Story B with `previousStoryId = A` and `whatsNew` set.
-- [ ] The candidates passed to the fake include only same-Topic Stories inside the lookback window, respect the cap, have truncated summaries, and exclude Stories that already have a successor.
-- [ ] Hallucinated id, duplicate claim inside one batch, and `whatsNew` without a link each produce an unlinked Story (not a failed batch).
-- [ ] Deleting Story A (simulated force rebuild) leaves B with `previousStoryId = null`.
-- [ ] `GET /stories/:id` and `/digest` show the new fields. `/timeline` returns A then B from either id, marks `isCurrent`, and gives `isRead` only to authenticated users who opened that Story. An unknown id returns 404.
-- [ ] A WIB boundary test: a Story from 2 Digest dates ago is a candidate, and one from 3 dates ago is not (with the default lookback of 2).
+- [x] Day 1 ingest creates Story A. Day 2 ingest with the fake LLM linking to A creates Story B with `previousStoryId = A` and `whatsNew` set.
+- [x] The candidates passed to the fake include only same-Topic Stories inside the lookback window, respect the cap, have truncated summaries, and exclude Stories that already have a successor.
+- [x] Hallucinated id, duplicate claim inside one batch, and `whatsNew` without a link each produce an unlinked Story (not a failed batch).
+- [x] Deleting Story A (simulated force rebuild) leaves B with `previousStoryId = null`.
+- [x] `GET /stories/:id` and `/digest` show the new fields. `/timeline` returns A then B from either id, marks `isCurrent`, and gives `isRead` only to authenticated users who opened that Story. An unknown id returns 404.
+- [x] A WIB boundary test: a Story from 2 Digest dates ago is a candidate, and one from 3 dates ago is not (with the default lookback of 2).
 
 ## Out of scope
 
@@ -93,3 +93,6 @@ A bad link must **never** fail the batch. Drop the link, keep the Story, and log
 - Should a split event (two successors) be supported later via a separate `Storyline` table instead of a self-FK chain?
 
 ## Comments
+
+- Implemented in `cddc8d2` (`feat(backend): add Storylines across Digests and timeline API (ticket 10)`).
+- Code review fixes in `83af041` (`fix(backend): address code review findings for ticket 10`).
