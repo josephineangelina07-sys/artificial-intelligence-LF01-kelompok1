@@ -77,11 +77,10 @@ function FrontPageSkeleton() {
 
       {/* Desktop bento skeleton */}
       <div className="hidden lg:grid lg:grid-cols-12 lg:gap-4">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-6 xl:col-span-7">
           <SkeletonCard variant="lead" />
         </div>
-        <div className="flex flex-col gap-3 lg:col-span-5">
-          <SkeletonCard variant="brief" />
+        <div className="flex flex-col gap-3 lg:col-span-6 xl:col-span-5">
           <SkeletonCard variant="brief" />
           <SkeletonCard variant="brief" />
           <SkeletonCard variant="brief" />
@@ -274,8 +273,8 @@ export function HomeFeedClient() {
   const mobileRestStories = feed.items.slice(6);
 
   const desktopLeadStory = feed.items[0] ?? null;
-  const desktopSideStories = feed.items.slice(1, 5);
-  const desktopGridStories = feed.items.slice(5);
+  const desktopSideStories = feed.items.slice(1, 4);
+  const desktopGridStories = feed.items.slice(4);
 
   return (
     <div className="overflow-x-clip px-5 pt-3.5 lg:px-6 lg:pt-4">
@@ -433,6 +432,7 @@ export function HomeFeedClient() {
                         key={story.id}
                         story={story}
                         variant="brief"
+                        headingAs="h3"
                         bookmarkPending={pendingIds.has(story.id)}
                         onToggleBookmark={handleToggleBookmark}
                       />
@@ -457,7 +457,7 @@ export function HomeFeedClient() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-12 items-stretch gap-4">
-                    <div className="col-span-7">
+                    <div className="col-span-6 xl:col-span-7">
                       <StoryCard
                         story={desktopLeadStory}
                         variant="lead"
@@ -466,7 +466,7 @@ export function HomeFeedClient() {
                         onToggleBookmark={handleToggleBookmark}
                       />
                     </div>
-                    <div className="col-span-5 flex flex-col justify-between gap-3">
+                    <div className="col-span-6 flex flex-col justify-between gap-3 xl:col-span-5">
                       {desktopSideStories.map((story) => (
                         <StoryCard
                           key={story.id}
@@ -499,6 +499,7 @@ export function HomeFeedClient() {
                         key={story.id}
                         story={story}
                         variant="grid"
+                        headingAs="h3"
                         bookmarkPending={pendingIds.has(story.id)}
                         onToggleBookmark={handleToggleBookmark}
                       />

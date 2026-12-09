@@ -15,6 +15,7 @@ import { StoryThumbnail } from "./StoryThumbnail";
 interface StoryCardProps {
   story: StoryCardType;
   variant?: "featured" | "default" | "compact" | "lead" | "brief" | "grid";
+  headingAs?: "h2" | "h3";
   showDate?: boolean;
   timestampLabel?: string;
   bookmarkPending?: boolean;
@@ -22,15 +23,20 @@ interface StoryCardProps {
   onToggleBookmark: (story: StoryCardType) => void;
 }
 
+const CARD_SURFACE_CLASS =
+  "group relative rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-[border-color,box-shadow,transform] duration-150 hover:border-line-strong hover:shadow-[var(--shadow-card-hover)] motion-safe:hover:-translate-y-0.5 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper";
+
 export function StoryCard({
   story,
   variant = "default",
+  headingAs = "h2",
   showDate = false,
   timestampLabel,
   bookmarkPending = false,
   priority = false,
   onToggleBookmark,
 }: StoryCardProps) {
+  const HeadingTag = headingAs;
   const maxVisiblePublishers =
     variant === "brief" ? 1 : variant === "grid" ? 2 : 3;
   const publishers = formatPublisherSummary(
@@ -39,10 +45,14 @@ export function StoryCard({
     maxVisiblePublishers,
   );
   const timeText = timestampLabel ?? formatWibTime(story.updatedAt);
+  const storylineUpdateText =
+    variant !== "compact"
+      ? resolveStorylineUpdateText(story.whatsNew, story.continuesFrom)
+      : null;
 
   if (variant === "lead") {
     return (
-      <article className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
+      <article className={`${CARD_SURFACE_CLASS} flex h-full flex-col overflow-hidden`}>
         <div className="relative">
           <StoryThumbnail
             imageUrl={story.imageUrl}
@@ -51,11 +61,6 @@ export function StoryCard({
             aspectClass="aspect-[16/9]"
             priority={priority}
           />
-          <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-1.5">
-            <span className="rounded-source bg-ink/85 px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-card">
-              {story.sourceCount} Sumber · Sintesis AI
-            </span>
-          </div>
           <div className="absolute top-2.5 right-2.5 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-card/90 shadow-[var(--shadow-card)]">
             <BookmarkButton
               isBookmarked={story.isBookmarked}
@@ -67,27 +72,43 @@ export function StoryCard({
         </div>
 
         <div className="flex flex-1 flex-col p-5">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.06em]">
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em]">
             <span className="text-accent">{story.topic.name}</span>
-            {story.continuesFrom !== null ? (
-              <span className="rounded-[4px] bg-bubble-agent px-1.5 py-0.5 text-ink-soft">
-                Lanjutan
-              </span>
+            {publishers.totalCount >= 2 ? (
+              <>
+                <span aria-hidden="true" className="text-ink-soft">
+                  ·
+                </span>
+                <span className="text-ink-soft">
+                  {publishers.totalCount} sumber
+                </span>
+              </>
             ) : null}
           </div>
 
-          <h2 className="mt-2 text-left font-display text-[24px] font-bold leading-[31px] tracking-[-0.02em] text-ink">
+          <HeadingTag className="mt-2 text-left font-display text-[24px] font-bold leading-[31px] tracking-[-0.02em] text-ink">
             <Link
               href={`/stories/${story.id}`}
               className="rounded-[4px] transition-colors after:absolute after:inset-0 group-hover:text-accent"
             >
               {story.title}
             </Link>
-          </h2>
+          </HeadingTag>
 
           <p className="mt-2.5 line-clamp-2 text-left text-[15px] leading-[22px] text-ink/85">
             {story.summary}
           </p>
+
+          {storylineUpdateText !== null ? (
+            <div className="mt-3 flex items-baseline gap-2 border-l-2 border-accent pl-2.5">
+              <span className="shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
+                Lanjutan
+              </span>
+              <p className="min-w-0 line-clamp-2 text-left text-[14px] leading-[20px] text-ink/85">
+                {storylineUpdateText}
+              </p>
+            </div>
+          ) : null}
 
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -118,14 +139,14 @@ export function StoryCard({
 
   if (variant === "brief") {
     return (
-      <article className="group relative flex items-stretch gap-3 rounded-card border border-line bg-card p-3 shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
+      <article className={`${CARD_SURFACE_CLASS} flex items-stretch gap-3 p-3.5`}>
         <StoryThumbnail
           imageUrl={story.imageUrl}
           topicSlug={story.topic.slug}
           topicName={story.topic.name}
-          aspectClass="w-[88px] h-[78px] lg:w-[104px] lg:h-[84px]"
+          aspectClass="w-[84px] h-[76px] lg:w-[96px] lg:h-[82px]"
           compact
-          className="shrink-0 self-center rounded-[8px]"
+          className="mt-0.5 shrink-0 self-start rounded-[8px]"
         />
 
         <div className="flex min-w-0 flex-1 flex-col justify-between">
@@ -133,9 +154,6 @@ export function StoryCard({
             <div className="flex items-center justify-between gap-1">
               <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
                 <span className="truncate">{story.topic.name}</span>
-                {story.continuesFrom !== null ? (
-                  <span className="shrink-0 text-ink-soft">· Lanjutan</span>
-                ) : null}
               </div>
               <BookmarkButton
                 isBookmarked={story.isBookmarked}
@@ -146,17 +164,30 @@ export function StoryCard({
               />
             </div>
 
-            <h2 className="mt-1 line-clamp-2 text-left font-display text-[15.5px] font-semibold leading-[20.5px] tracking-[-0.015em] text-ink">
+            <HeadingTag className="mt-1 line-clamp-3 text-left font-display text-[15.5px] font-semibold leading-[20.5px] tracking-[-0.015em] text-ink">
               <Link
                 href={`/stories/${story.id}`}
                 className="rounded-[4px] transition-colors after:absolute after:inset-0 group-hover:text-accent"
               >
                 {story.title}
               </Link>
-            </h2>
+            </HeadingTag>
+
+            {storylineUpdateText !== null ? (
+              <p className="mt-1.5 truncate border-l-2 border-accent pl-2 text-left text-[13.5px] leading-[18.5px] text-ink/85">
+                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
+                  Lanjutan:{" "}
+                </span>
+                {storylineUpdateText}
+              </p>
+            ) : (
+              <p className="mt-1.5 hidden truncate text-left text-[14px] leading-[19px] text-ink/80 lg:block">
+                {story.summary}
+              </p>
+            )}
           </div>
 
-          <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
+          <div className="mt-2 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
             <span className="truncate">{publishers.summaryText}</span>
             {timeText ? <span className="shrink-0">{timeText}</span> : null}
           </div>
@@ -167,7 +198,7 @@ export function StoryCard({
 
   if (variant === "grid") {
     return (
-      <article className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
+      <article className={`${CARD_SURFACE_CLASS} flex h-full flex-col overflow-hidden`}>
         <div className="relative">
           <StoryThumbnail
             imageUrl={story.imageUrl}
@@ -185,28 +216,46 @@ export function StoryCard({
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col p-3.5">
+        <div className="flex flex-1 flex-col p-4">
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em]">
             <span className="text-accent">{story.topic.name}</span>
-            {story.continuesFrom !== null ? (
-              <span className="text-ink-soft">· Lanjutan</span>
+            {publishers.totalCount >= 2 ? (
+              <>
+                <span aria-hidden="true" className="text-ink-soft">
+                  ·
+                </span>
+                <span className="text-ink-soft">
+                  {publishers.totalCount} sumber
+                </span>
+              </>
             ) : null}
           </div>
 
-          <h2 className="mt-1.5 line-clamp-2 text-left font-display text-[17px] font-bold leading-[22.5px] tracking-[-0.015em] text-ink">
+          <HeadingTag className="mt-1.5 line-clamp-3 text-left font-display text-[17px] font-bold leading-[22.5px] tracking-[-0.015em] text-ink">
             <Link
               href={`/stories/${story.id}`}
               className="rounded-[4px] transition-colors after:absolute after:inset-0 group-hover:text-accent"
             >
               {story.title}
             </Link>
-          </h2>
+          </HeadingTag>
 
-          <p className="mt-1.5 line-clamp-2 text-left text-[14px] leading-[20px] text-ink-soft">
+          <p className="mt-1.5 line-clamp-3 text-left text-[14.5px] leading-[21.5px] text-ink/85">
             {story.summary}
           </p>
 
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
+          {storylineUpdateText !== null ? (
+            <div className="mt-2.5 flex items-baseline gap-2 border-l-2 border-accent pl-2.5">
+              <span className="shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
+                Lanjutan
+              </span>
+              <p className="min-w-0 line-clamp-2 text-left text-[13.5px] leading-[19px] text-ink/85">
+                {storylineUpdateText}
+              </p>
+            </div>
+          ) : null}
+
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center gap-1">
               {publishers.visibleNames.map((name) => (
                 <SourceChip key={name} name={name} />
@@ -228,11 +277,6 @@ export function StoryCard({
     );
   }
 
-  const storylineUpdateText =
-    variant !== "compact"
-      ? resolveStorylineUpdateText(story.whatsNew, story.continuesFrom)
-      : null;
-
   const paddingClass =
     variant === "featured"
       ? "p-[18px]"
@@ -248,9 +292,7 @@ export function StoryCard({
         : "text-[19px] font-bold leading-[26px]";
 
   return (
-    <article
-      className={`group relative rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-colors hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper ${paddingClass}`}
-    >
+    <article className={`${CARD_SURFACE_CLASS} ${paddingClass}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
@@ -277,7 +319,7 @@ export function StoryCard({
             />
           </div>
 
-          <h2
+          <HeadingTag
             className={`mt-1.5 text-left font-display text-ink tracking-[-0.015em] ${headlineClass}`}
           >
             <Link
@@ -286,7 +328,7 @@ export function StoryCard({
             >
               {story.title}
             </Link>
-          </h2>
+          </HeadingTag>
 
           {variant !== "compact" ? (
             <p
