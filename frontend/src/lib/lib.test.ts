@@ -12,6 +12,12 @@ import {
   validatePassword,
 } from "./authErrors.ts";
 import {
+  attachSingleFlightCallback,
+  resolveAuthCallback,
+  type AuthCallbackOutcome,
+  type AuthCallbackSupabaseClient,
+} from "./authCallback.ts";
+import {
   formatWibFullDate,
   formatWibShortDate,
   formatWibTime,
@@ -162,5 +168,186 @@ describe("wib helpers", () => {
       formatWibShortDate("2026-12-09", { includeYear: false }),
       "9 Des",
     );
+  });
+});
+
+function createMockSupabase(
+  overrides: Partial<AuthCallbackSupabaseClient["auth"]> = {},
+): AuthCallbackSupabaseClient {
+  return {
+    auth: {
+      exchangeCodeForSession: async () => ({ error: null }),
+      verifyOtp: async () => ({ error: null }),
+      getSession: async () => ({ data: { session: null } }),
+      onAuthStateChange: () => ({
+        data: { subscription: { unsubscribe: () => {} } },
+      }),
+      ...overrides,
+    },
+  };
+}
+
+describe("authCallback", () => {
+  it("delivers outcome to Strict Mode remount without re-running async work", async () => {
+    const promiseRef: { current: Promise<AuthCallbackOutcome> | null } = {
+      current: null,
+    };
+    let resolveRun!: (value: AuthCallbackOutcome) => void;
+    let runCalls = 0;
+    const run = () => {
+      runCalls += 1;
+      return new Promise<AuthCallbackOutcome>((resolve) => {
+        resolveRun = resolve;
+      });
+    };
+
+    const mount1Outcomes: AuthCallbackOutcome[] = [];
+    const mount2Outcomes: AuthCallbackOutcome[] = [];
+
+    const cleanup1 = attachSingleFlightCallback(promiseRef, run, (outcome) => {
+      mount1Outcomes.push(outcome);
+    });
+    // Simulate React 19 Strict Mode cleanup before async work resolves
+    cleanup1();
+
+    const cleanup2 = attachSingleFlightCallback(promiseRef, run, (outcome) => {
+      mount2Outcomes.push(outcome);
+    });
+
+    resolveRun({ ok: true, next: "/stories/123" });
+    await promiseRef.current;
+    await Promise.resolve();
+
+    assert.equal(runCalls, 1);
+    assert.deepEqual(mount1Outcomes, []);
+    assert.deepEqual(mount2Outcomes, [{ ok: true, next: "/stories/123" }]);
+    cleanup2();
+  });
+
+  it("does not deliver outcome after a true unmount cancels all listeners", async () => {
+    const promiseRef: { current: Promise<AuthCallbackOutcome> | null } = {
+      current: null,
+    };
+    let resolveRun!: (value: AuthCallbackOutcome) => void;
+    const outcomes: AuthCallbackOutcome[] = [];
+
+    const cleanup1 = attachSingleFlightCallback(
+      promiseRef,
+      () =>
+        new Promise<AuthCallbackOutcome>((resolve) => {
+          resolveRun = resolve;
+        }),
+      (outcome) => {
+        outcomes.push(outcome);
+      },
+    );
+    cleanup1();
+
+    const cleanup2 = attachSingleFlightCallback(
+      promiseRef,
+      () => Promise.resolve({ ok: true, next: "/" }),
+      (outcome) => {
+        outcomes.push(outcome);
+      },
+    );
+    cleanup2();
+
+    resolveRun({ ok: false, errorMessage: "should be ignored" });
+    await promiseRef.current;
+    await Promise.resolve();
+
+    assert.deepEqual(outcomes, []);
+  });
+
+  it("returns localized error when no session arrives before timeout", async () => {
+    let unsubscribed = false;
+    const supabase = createMockSupabase({
+      onAuthStateChange: () => ({
+        data: {
+          subscription: {
+            unsubscribe: () => {
+              unsubscribed = true;
+            },
+          },
+        },
+      }),
+    });
+
+    const outcome = await resolveAuthCallback({
+      code: null,
+      tokenHash: null,
+      otpType: null,
+      rawNext: null,
+      safeNext: "/",
+      getSupabase: () => supabase,
+      refreshMe: async () => null,
+      timeoutMs: 20,
+    });
+
+    assert.equal(unsubscribed, true);
+    assert.deepEqual(outcome, {
+      ok: false,
+      errorMessage: "Sesi masuk tidak ditemukan. Silakan coba lagi.",
+    });
+  });
+
+  it("handles synchronous onAuthStateChange emission without TDZ errors", async () => {
+    let unsubscribed = false;
+    let refreshed = false;
+    const supabase = createMockSupabase({
+      onAuthStateChange: (cb) => {
+        cb("SIGNED_IN", { access_token: "tok" });
+        return {
+          data: {
+            subscription: {
+              unsubscribe: () => {
+                unsubscribed = true;
+              },
+            },
+          },
+        };
+      },
+    });
+
+    const outcome = await resolveAuthCallback({
+      code: null,
+      tokenHash: null,
+      otpType: null,
+      rawNext: "/saved",
+      safeNext: "/saved",
+      getSupabase: () => supabase,
+      refreshMe: async () => {
+        refreshed = true;
+        return null;
+      },
+      timeoutMs: 20,
+    });
+
+    assert.equal(unsubscribed, true);
+    assert.equal(refreshed, true);
+    assert.deepEqual(outcome, { ok: true, next: "/saved" });
+  });
+
+  it("catches unexpected async rejections instead of hanging", async () => {
+    const supabase = createMockSupabase({
+      getSession: async () => ({ data: { session: { access_token: "tok" } } }),
+    });
+
+    const outcome = await resolveAuthCallback({
+      code: null,
+      tokenHash: null,
+      otpType: null,
+      rawNext: null,
+      safeNext: "/",
+      getSupabase: () => supabase,
+      refreshMe: async () => {
+        throw new Error("Network failure");
+      },
+    });
+
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok) {
+      assert.ok(outcome.errorMessage.length > 0);
+    }
   });
 });
