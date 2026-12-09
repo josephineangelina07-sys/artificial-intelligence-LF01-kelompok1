@@ -1,0 +1,233 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { MessageSquare } from "lucide-react";
+import {
+  ApiError,
+  getStory,
+  getStoryTimeline,
+  type StoryDetail,
+  type StorylineEntry,
+} from "@/lib/api";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
+import { formatWibShortDate, formatWibTime } from "@/lib/wib";
+import { ChatPanel } from "@/components/chat/ChatPanel";
+import { ChatSheet } from "@/components/chat/ChatSheet";
+import { EmptyState, ErrorBanner } from "@/components/feedback/SystemStates";
+import { KeyPointsList } from "./KeyPointsList";
+import { PerspectiveSection } from "./PerspectiveSection";
+import { SourceArticleList } from "./SourceArticleList";
+import { StorylineTimeline } from "./StorylineTimeline";
+import { StoryTopBar } from "./StoryTopBar";
+import { WhatsNewBox } from "./WhatsNewBox";
+
+interface StoryState {
+  loadedKey: string | null;
+  story: StoryDetail | null;
+  timeline: StorylineEntry[];
+  notFound: boolean;
+  error: string | null;
+}
+
+const INITIAL_STORY_STATE: StoryState = {
+  loadedKey: null,
+  story: null,
+  timeline: [],
+  notFound: false,
+  error: null,
+};
+
+interface StoryDetailClientProps {
+  storyId: string;
+}
+
+export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
+  const { status, accessToken } = useAuth();
+  const { pendingIds, bookmarkError, clearBookmarkError, toggleBookmark } =
+    useBookmarkToggle();
+
+  const [retryCount, setRetryCount] = useState(0);
+  const [chatSheetOpen, setChatSheetOpen] = useState(false);
+  const [state, setState] = useState<StoryState>(INITIAL_STORY_STATE);
+
+  const fetchKey = `${storyId}|${status === "authenticated" ? "auth" : "guest"}|${retryCount}`;
+
+  useEffect(() => {
+    if (status === "loading") {
+      return;
+    }
+
+    let cancelled = false;
+
+    getStory(storyId, accessToken)
+      .then(async (story) => {
+        if (cancelled) return;
+        let timeline: StorylineEntry[] = [];
+        if (story.previousStory || story.nextStory) {
+          try {
+            timeline = await getStoryTimeline(storyId, accessToken);
+          } catch {
+            timeline = [];
+          }
+        }
+        if (cancelled) return;
+        setState({
+          loadedKey: fetchKey,
+          story,
+          timeline,
+          notFound: false,
+          error: null,
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const isNotFound = err instanceof ApiError && err.status === 404;
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : "Gagal memuat detail berita.";
+        setState({
+          loadedKey: fetchKey,
+          story: null,
+          timeline: [],
+          notFound: isNotFound,
+          error: isNotFound ? null : msg,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, fetchKey, status, storyId]);
+
+  const handleToggleBookmark = useCallback(() => {
+    if (!state.story) return;
+    const current = state.story;
+    void toggleBookmark({
+      storyId: current.id,
+      isBookmarked: current.isBookmarked,
+      onOptimistic: (nextValue) => {
+        setState((prev) =>
+          prev.story ? { ...prev, story: { ...prev.story, isBookmarked: nextValue } } : prev,
+        );
+      },
+    });
+  }, [state.story, toggleBookmark]);
+
+  const isLoading = status === "loading" || state.loadedKey !== fetchKey;
+  const story = state.story;
+  const hasStoryline =
+    story !== null && (story.previousStory !== null || story.nextStory !== null);
+
+  return (
+    <>
+      <StoryTopBar
+        storyTitle={story?.title ?? "Detail Berita"}
+        isBookmarked={story?.isBookmarked ?? false}
+        bookmarkPending={story ? pendingIds.has(story.id) : false}
+        onToggleBookmark={handleToggleBookmark}
+      />
+
+      <div className="mx-auto max-w-5xl px-[22px] pt-6 lg:px-6 lg:pt-8">
+        {bookmarkError ? (
+          <div className="mb-5">
+            <ErrorBanner message={bookmarkError} onRetry={clearBookmarkError} />
+          </div>
+        ) : null}
+
+        {isLoading ? (
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
+            <div aria-hidden="true" className="animate-pulse space-y-4">
+              <div className="h-3.5 w-48 rounded bg-line/80" />
+              <div className="h-8 w-full rounded bg-line/90" />
+              <div className="h-8 w-4/5 rounded bg-line/90" />
+              <div className="mt-6 space-y-2.5">
+                <div className="h-4 w-full rounded bg-line/75" />
+                <div className="h-4 w-11/12 rounded bg-line/75" />
+                <div className="h-4 w-3/4 rounded bg-line/75" />
+              </div>
+            </div>
+            <div className="hidden lg:block h-80 animate-pulse rounded-card border border-line bg-card" />
+          </div>
+        ) : state.notFound ? (
+          <EmptyState
+            title="Berita tidak ditemukan"
+            description="Cerita yang kamu cari mungkin sudah dihapus atau tautannya tidak valid."
+            actionLabel="Kembali ke Beranda"
+            actionHref="/"
+          />
+        ) : state.error || !story ? (
+          <ErrorBanner
+            message={state.error ?? "Gagal memuat detail berita."}
+            onRetry={() => setRetryCount((c) => c + 1)}
+          />
+        ) : (
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-8">
+            <article className="min-w-0 pb-24 lg:pb-8">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+                <span className="text-accent">{story.topic.name}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatWibShortDate(story.digestDate)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatWibTime(story.updatedAt)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{story.sourceCount} sumber</span>
+              </div>
+
+              <h1 className="mt-2.5 text-left font-display text-[28px] font-bold leading-[36px] tracking-[-0.02em] text-ink">
+                {story.title}
+              </h1>
+
+              {story.whatsNew && hasStoryline ? (
+                <div className="mt-5">
+                  <WhatsNewBox whatsNew={story.whatsNew} />
+                </div>
+              ) : null}
+
+              <p className="mt-5 text-left text-[16px] leading-[26px] text-ink">
+                {story.summary}
+              </p>
+
+              <KeyPointsList keyPoints={story.keyPoints} />
+
+              <PerspectiveSection items={story.perspectiveComparison} />
+
+              <SourceArticleList articles={story.sourceArticles} />
+
+              {hasStoryline ? (
+                <StorylineTimeline
+                  previousStory={story.previousStory}
+                  nextStory={story.nextStory}
+                  entries={state.timeline}
+                />
+              ) : null}
+            </article>
+
+            <ChatPanel storyId={story.id} />
+          </div>
+        )}
+      </div>
+
+      {story ? (
+        <>
+          <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 px-5 pb-4 pt-2.5 backdrop-blur-xs">
+            <button
+              type="button"
+              onClick={() => setChatSheetOpen(true)}
+              className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
+            >
+              <MessageSquare size={20} strokeWidth={1.7} aria-hidden="true" />
+              <span>Tanya AI agent</span>
+            </button>
+          </div>
+          <ChatSheet
+            storyId={story.id}
+            open={chatSheetOpen}
+            onClose={() => setChatSheetOpen(false)}
+          />
+        </>
+      ) : null}
+    </>
+  );
+}

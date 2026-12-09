@@ -1,1 +1,128 @@
 @import "tailwindcss";
+
+:root {
+  /* Color */
+  --paper: #f5f0e6;
+  --card: #fbf8f1;
+  --ink: #2a2420;
+  --ink-soft: #6b6055;
+  --accent: #a8452b;
+  --source-text: #3f5b3b;
+  --source-bg: #eaeedf;
+  --line: #e3dac8;
+  --line-strong: #d9ceb8;
+  --bubble-agent: #f0e9da;
+  --scrim: rgba(42, 36, 32, 0.45);
+
+  /* Shape */
+  --radius-card: 14px;
+  --radius-bubble: 16px;
+  --radius-sheet: 22px;
+  --radius-source: 6px;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.07);
+  --shadow-cta: 0 6px 16px rgba(120, 50, 25, 0.25);
+
+  /* Spacing */
+  --space-screen: 20px;
+  --space-card-gap: 14px;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-accent: var(--accent);
+  --color-source-text: var(--source-text);
+  --color-source-bg: var(--source-bg);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-bubble-agent: var(--bubble-agent);
+
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-sans: var(--font-ibm-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, monospace;
+
+  --radius-card: var(--radius-card);
+  --radius-bubble: var(--radius-bubble);
+  --radius-sheet: var(--radius-sheet);
+  --radius-source: var(--radius-source);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-cta: var(--shadow-cta);
+}
+
+@layer base {
+  html {
+    background-color: var(--paper);
+    color: var(--ink);
+  }
+
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: rgba(168, 69, 43, 0.16);
+    color: var(--ink);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--accent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Subtle warm scrollbar matching paper/line tokens */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) var(--paper);
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--paper);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--line-strong);
+    border-radius: 9999px;
+    border: 2px solid var(--paper);
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
