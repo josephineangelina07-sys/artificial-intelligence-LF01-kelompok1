@@ -31,24 +31,12 @@ export function StoryCard({
   priority = false,
   onToggleBookmark,
 }: StoryCardProps) {
-  const defaultPublishers = formatPublisherSummary(
+  const maxVisiblePublishers =
+    variant === "brief" ? 1 : variant === "grid" ? 2 : 3;
+  const publishers = formatPublisherSummary(
     story.sourceNames,
     story.sourceCount,
-    3,
-  );
-  const briefPublishers = formatPublisherSummary(
-    story.sourceNames,
-    story.sourceCount,
-    1,
-  );
-  const gridPublishers = formatPublisherSummary(
-    story.sourceNames,
-    story.sourceCount,
-    2,
-  );
-  const storylineUpdateText = resolveStorylineUpdateText(
-    story.whatsNew,
-    story.continuesFrom,
+    maxVisiblePublishers,
   );
   const timeText = timestampLabel ?? formatWibTime(story.updatedAt);
 
@@ -103,12 +91,12 @@ export function StoryCard({
 
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              {defaultPublishers.visibleNames.map((name) => (
+              {publishers.visibleNames.map((name) => (
                 <SourceChip key={name} name={name} />
               ))}
-              {defaultPublishers.extraCount > 0 ? (
+              {publishers.extraCount > 0 ? (
                 <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                  +{defaultPublishers.extraCount}
+                  +{publishers.extraCount}
                 </span>
               ) : null}
             </div>
@@ -169,7 +157,7 @@ export function StoryCard({
           </div>
 
           <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
-            <span className="truncate">{briefPublishers.summaryText}</span>
+            <span className="truncate">{publishers.summaryText}</span>
             {timeText ? <span className="shrink-0">{timeText}</span> : null}
           </div>
         </div>
@@ -220,12 +208,12 @@ export function StoryCard({
 
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
             <div className="flex flex-wrap items-center gap-1">
-              {gridPublishers.visibleNames.map((name) => (
+              {publishers.visibleNames.map((name) => (
                 <SourceChip key={name} name={name} />
               ))}
-              {gridPublishers.extraCount > 0 ? (
+              {publishers.extraCount > 0 ? (
                 <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                  +{gridPublishers.extraCount}
+                  +{publishers.extraCount}
                 </span>
               ) : null}
             </div>
@@ -239,6 +227,11 @@ export function StoryCard({
       </article>
     );
   }
+
+  const storylineUpdateText =
+    variant !== "compact"
+      ? resolveStorylineUpdateText(story.whatsNew, story.continuesFrom)
+      : null;
 
   const paddingClass =
     variant === "featured"
@@ -331,12 +324,12 @@ export function StoryCard({
 
       <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          {defaultPublishers.visibleNames.map((name) => (
+          {publishers.visibleNames.map((name) => (
             <SourceChip key={name} name={name} />
           ))}
-          {defaultPublishers.extraCount > 0 ? (
+          {publishers.extraCount > 0 ? (
             <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-              +{defaultPublishers.extraCount}
+              +{publishers.extraCount}
             </span>
           ) : null}
         </div>
