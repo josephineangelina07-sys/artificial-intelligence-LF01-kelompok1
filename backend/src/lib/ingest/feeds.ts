@@ -12,6 +12,13 @@ export const ALLOWED_PUBLISHER_DOMAINS = [
   "antaranews.com",
 ] as const;
 
+export const ALLOWED_IMAGE_DOMAINS = [
+  "cnnindonesia.com",
+  "detik.com",
+  "detik.net.id",
+  "antaranews.com",
+] as const;
+
 export const PUBLISHER_NAMES = ["CNN Indonesia", "Detik", "ANTARA"] as const;
 export type PublisherName = (typeof PUBLISHER_NAMES)[number];
 
@@ -46,11 +53,68 @@ export interface FeedConfig {
   url: string;
 }
 
-function isAllowedPublisherHostname(hostname: string): boolean {
+function isAllowedDomainHostname(
+  hostname: string,
+  domains: readonly string[],
+): boolean {
   const normalized = hostname.toLowerCase();
-  return ALLOWED_PUBLISHER_DOMAINS.some(
+  return domains.some(
     (domain) => normalized === domain || normalized.endsWith(`.${domain}`),
   );
+}
+
+function isAllowedPublisherHostname(hostname: string): boolean {
+  return isAllowedDomainHostname(hostname, ALLOWED_PUBLISHER_DOMAINS);
+}
+
+const MAX_IMAGE_URL_LENGTH = 2048;
+
+export function normalizeAllowedImageUrl(
+  rawUrl: string | undefined | null,
+  baseUrl?: string,
+): string | null {
+  if (!rawUrl) {
+    return null;
+  }
+
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > MAX_IMAGE_URL_LENGTH) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol === "http:") {
+    parsed.protocol = "https:";
+  } else if (parsed.protocol !== "https:") {
+    return null;
+  }
+
+  if (parsed.username !== "" || parsed.password !== "" || parsed.port !== "") {
+    return null;
+  }
+
+  parsed.hostname = parsed.hostname.toLowerCase();
+  if (!isAllowedDomainHostname(parsed.hostname, ALLOWED_IMAGE_DOMAINS)) {
+    return null;
+  }
+
+  const lowerPath = parsed.pathname.toLowerCase();
+  if (
+    lowerPath.includes("/favicon") ||
+    lowerPath.endsWith(".ico") ||
+    lowerPath.includes("/logo-")
+  ) {
+    return null;
+  }
+
+  parsed.hash = "";
+  return parsed.toString();
 }
 
 export function assertAllowedHttpsUrl(rawUrl: string): URL {
@@ -154,19 +218,21 @@ const feedConfigItemSchema = z
     }
   });
 
-const feedRegistrySchema = z.array(feedConfigItemSchema).superRefine((items, ctx) => {
-  const seenIds = new Set<string>();
-  items.forEach((item, index) => {
-    if (seenIds.has(item.id)) {
-      ctx.addIssue({
-        code: "custom",
-        path: [index, "id"],
-        message: `Duplicate feed id: ${item.id}`,
-      });
-    }
-    seenIds.add(item.id);
+const feedRegistrySchema = z
+  .array(feedConfigItemSchema)
+  .superRefine((items, ctx) => {
+    const seenIds = new Set<string>();
+    items.forEach((item, index) => {
+      if (seenIds.has(item.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index, "id"],
+          message: `Duplicate feed id: ${item.id}`,
+        });
+      }
+      seenIds.add(item.id);
+    });
   });
-});
 
 export function getDefaultFeedRegistryPath(): string {
   return fileURLToPath(new URL("../../../config/feeds.json", import.meta.url));

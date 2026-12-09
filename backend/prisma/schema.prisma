@@ -96,6 +96,7 @@ model SourceArticle {
   sourceName    String
   canonicalUrl  String   @unique
   title         String
+  imageUrl      String?
   extractedText String?  @db.Text
   isExcerptOnly Boolean  @default(false)
   publishedAt   DateTime

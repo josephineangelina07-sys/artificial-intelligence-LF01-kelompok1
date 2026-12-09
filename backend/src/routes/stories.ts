@@ -87,6 +87,7 @@ const STORY_DETAIL_SELECT = {
       sourceName: true,
       title: true,
       canonicalUrl: true,
+      imageUrl: true,
       isExcerptOnly: true,
       publishedAt: true,
     },
@@ -425,11 +426,15 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
         nextStory: toStoryLink(story.nextStory),
         topic: story.topic,
         sourceCount: story.sourceCount,
+        imageUrl:
+          story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ??
+          null,
         sourceArticles: story.sourceArticles.map((article) => ({
           id: article.id,
           sourceName: article.sourceName,
           title: article.title,
           url: article.canonicalUrl,
+          imageUrl: article.imageUrl,
           isExcerptOnly: article.isExcerptOnly,
           publishedAt: article.publishedAt,
         })),

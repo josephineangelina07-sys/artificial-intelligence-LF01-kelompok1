@@ -1,13 +1,14 @@
 import { Readability } from "@mozilla/readability";
 import { JSDOM } from "jsdom";
 import RssParser from "rss-parser";
-import { assertAllowedHttpsUrl } from "./feeds.js";
+import { assertAllowedHttpsUrl, normalizeAllowedImageUrl } from "./feeds.js";
 
 export interface RawRssItem {
   title: string;
   link: string;
   description?: string;
   pubDate?: string;
+  imageUrl?: string | null;
 }
 
 export interface RssFetcher {
@@ -19,6 +20,7 @@ export interface RssFetcher {
 
 export interface ExtractedArticle {
   text: string;
+  imageUrl?: string | null;
 }
 
 export interface ArticleExtractor {
@@ -122,8 +124,87 @@ export async function fetchAllowedHttpsText(
   throw new Error(`Exceeded maximum redirects (${maxRedirects})`);
 }
 
+const IMAGE_META_SELECTORS = [
+  'meta[property="og:image"]',
+  'meta[name="og:image"]',
+  'meta[property="og:image:secure_url"]',
+  'meta[name="twitter:image"]',
+  'meta[name="twitter:image:src"]',
+] as const;
+
+export function extractImageUrlFromDocument(
+  doc: Document,
+  baseUrl: string,
+): string | null {
+  for (const selector of IMAGE_META_SELECTORS) {
+    const raw = doc.querySelector(selector)?.getAttribute("content");
+    const normalized = normalizeAllowedImageUrl(raw, baseUrl);
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return null;
+}
+
+export function extractImageUrlFromHtml(
+  html: string,
+  baseUrl: string,
+): string | null {
+  if (!html || html.trim() === "") {
+    return null;
+  }
+
+  const dom = new JSDOM(html, { url: baseUrl });
+  try {
+    return extractImageUrlFromDocument(dom.window.document, baseUrl);
+  } finally {
+    dom.window.close();
+  }
+}
+
+interface CustomRssItemFields {
+  mediaContent?: { $?: { url?: string } } | Array<{ $?: { url?: string } }>;
+  mediaThumbnail?: { $?: { url?: string } } | Array<{ $?: { url?: string } }>;
+}
+
+function readMediaUrl(
+  field: CustomRssItemFields["mediaContent"],
+): string | undefined {
+  if (Array.isArray(field)) {
+    return field[0]?.$?.url;
+  }
+  return field?.$?.url;
+}
+
+function extractFirstImgSrc(rawHtml: string | undefined): string | undefined {
+  if (!rawHtml) {
+    return undefined;
+  }
+  const match = rawHtml.match(/<img[^>]+src=["']([^"']+)["']/i);
+  return match?.[1];
+}
+
+function isImageEnclosure(
+  enclosure: { url?: string; type?: string } | undefined,
+): boolean {
+  if (!enclosure?.url) {
+    return false;
+  }
+  if (enclosure.type?.toLowerCase().startsWith("image/")) {
+    return true;
+  }
+  return /\.(jpe?g|png|webp|avif)(\?|$)/i.test(enclosure.url);
+}
+
 export function createDefaultRssFetcher(): RssFetcher {
-  const parser = new RssParser();
+  const parser = new RssParser<Record<string, unknown>, CustomRssItemFields>({
+    customFields: {
+      item: [
+        ["media:content", "mediaContent"],
+        ["media:thumbnail", "mediaThumbnail"],
+      ],
+    },
+  });
 
   return {
     async fetchFeed(
@@ -136,24 +217,45 @@ export function createDefaultRssFetcher(): RssFetcher {
           "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
       });
       const feed = await parser.parseString(xml);
-      return feed.items.map((item) => ({
-        title: typeof item.title === "string" ? item.title : "",
-        link: typeof item.link === "string" ? item.link : "",
-        description:
-          typeof item.contentSnippet === "string"
-            ? item.contentSnippet
-            : typeof item.content === "string"
+      return feed.items.map((item) => {
+        const link = typeof item.link === "string" ? item.link : "";
+        const rawImageCandidate =
+          readMediaUrl(item.mediaContent) ??
+          (isImageEnclosure(item.enclosure)
+            ? item.enclosure?.url
+            : undefined) ??
+          readMediaUrl(item.mediaThumbnail) ??
+          extractFirstImgSrc(
+            typeof item.content === "string"
               ? item.content
               : typeof item.summary === "string"
                 ? item.summary
                 : undefined,
-        pubDate:
-          typeof item.isoDate === "string"
-            ? item.isoDate
-            : typeof item.pubDate === "string"
-              ? item.pubDate
-              : undefined,
-      }));
+          );
+
+        return {
+          title: typeof item.title === "string" ? item.title : "",
+          link,
+          description:
+            typeof item.contentSnippet === "string"
+              ? item.contentSnippet
+              : typeof item.content === "string"
+                ? item.content
+                : typeof item.summary === "string"
+                  ? item.summary
+                  : undefined,
+          pubDate:
+            typeof item.isoDate === "string"
+              ? item.isoDate
+              : typeof item.pubDate === "string"
+                ? item.pubDate
+                : undefined,
+          imageUrl: normalizeAllowedImageUrl(
+            rawImageCandidate,
+            link || undefined,
+          ),
+        };
+      });
     },
   };
 }
@@ -190,6 +292,10 @@ export function createReadabilityArticleExtractor(options?: {
 
       const dom = new JSDOM(html, { url: validatedUrl });
       try {
+        const imageUrl = extractImageUrlFromDocument(
+          dom.window.document,
+          validatedUrl,
+        );
         const reader = new Readability(dom.window.document);
         const parsed = reader.parse();
         const textContent = parsed?.textContent
@@ -198,7 +304,7 @@ export function createReadabilityArticleExtractor(options?: {
         if (!textContent) {
           return null;
         }
-        return { text: textContent };
+        return { text: textContent, imageUrl };
       } finally {
         dom.window.close();
       }

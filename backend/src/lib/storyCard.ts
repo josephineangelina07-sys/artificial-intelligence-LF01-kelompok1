@@ -47,7 +47,7 @@ export const STORY_CARD_SELECT = {
     },
   },
   sourceArticles: {
-    select: { sourceName: true },
+    select: { sourceName: true, imageUrl: true },
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   },
 } satisfies Prisma.StorySelect;
@@ -74,6 +74,8 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
     sourceNames: Array.from(
       new Set(story.sourceArticles.map((a) => a.sourceName)),
     ).sort(),
+    imageUrl:
+      story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ?? null,
     isBookmarked,
     updatedAt: story.updatedAt,
   };

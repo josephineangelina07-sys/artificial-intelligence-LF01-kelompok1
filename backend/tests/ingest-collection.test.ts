@@ -6,9 +6,13 @@ import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
 import {
   createReadabilityArticleExtractor,
+  extractImageUrlFromHtml,
   type RawRssItem,
 } from "../src/lib/ingest/adapters.js";
-import type { FeedConfig } from "../src/lib/ingest/feeds.js";
+import {
+  normalizeAllowedImageUrl,
+  type FeedConfig,
+} from "../src/lib/ingest/feeds.js";
 import type { StorySynthesizer } from "../src/lib/ingest/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
 import { triggerAndWaitForIngest } from "./helpers/ingest.js";
@@ -716,6 +720,113 @@ describe("POST /api/v1/internal/ingest HTTP seam", () => {
       expect(shortRow.isExcerptOnly).toBe(true);
       expect(shortRow.extractedText).toBe(
         "Artikel Pendek\n\nCuplikan berita pendek dari feed.",
+      );
+    });
+  });
+
+  describe("Slice 6: Article imageUrl policy & extraction", () => {
+    it("normalizes allowed publisher image URLs and rejects disallowed domains or icons", () => {
+      expect(
+        normalizeAllowedImageUrl(
+          "http://akcdn.detik.net.id/visual/2026/12/09/foto.jpg?w=1200#top",
+        ),
+      ).toBe("https://akcdn.detik.net.id/visual/2026/12/09/foto.jpg?w=1200");
+
+      expect(
+        normalizeAllowedImageUrl(
+          "/cache/1200x800/foto.jpg",
+          "https://img.antaranews.com/berita/1",
+        ),
+      ).toBe("https://img.antaranews.com/cache/1200x800/foto.jpg");
+
+      expect(
+        normalizeAllowedImageUrl("https://evil.example.com/photo.jpg"),
+      ).toBeNull();
+      expect(normalizeAllowedImageUrl("data:image/png;base64,AAAA")).toBeNull();
+      expect(
+        normalizeAllowedImageUrl("https://www.cnnindonesia.com/favicon.ico"),
+      ).toBeNull();
+    });
+
+    it("prefers article og:image over RSS thumbnail and keeps RSS image on excerpt fallback", async () => {
+      const now = new Date("2026-12-03T10:00:00.000Z");
+      const freshPubDate = "Thu, 03 Dec 2026 16:00:00 +0700";
+
+      const htmlWithOg = `<!doctype html><html><head>
+        <meta property="og:image" content="https://akcdn.detik.net.id/visual/2026/12/03/hires.jpg?w=1200" />
+      </head><body><article><h1>Berita</h1><p>${"Isi berita lengkap yang sangat informatif. ".repeat(15)}</p></article></body></html>`;
+
+      expect(
+        extractImageUrlFromHtml(
+          htmlWithOg,
+          "https://www.cnnindonesia.com/nasional/1",
+        ),
+      ).toBe("https://akcdn.detik.net.id/visual/2026/12/03/hires.jpg?w=1200");
+
+      const readabilityExtractor = createReadabilityArticleExtractor({
+        async fetchHtml(url) {
+          if (url.endsWith("with-og")) {
+            return htmlWithOg;
+          }
+          throw new Error("HTTP 503");
+        },
+      });
+
+      const app = createApp({
+        storySynthesizer: unavailableSynthesizer,
+        prisma,
+        logger: silentLogger,
+        ingestSecret: "secret-123",
+        now: () => now,
+        feedRegistry: [
+          {
+            id: "cnn-nasional",
+            sourceName: "CNN Indonesia",
+            topicSlug: "nasional",
+            url: "https://www.cnnindonesia.com/nasional/rss",
+          },
+        ],
+        rssFetcher: {
+          async fetchFeed() {
+            return [
+              {
+                title: "Artikel Dengan OG Image",
+                link: "https://www.cnnindonesia.com/nasional/with-og",
+                description: "Ringkasan",
+                pubDate: freshPubDate,
+                imageUrl:
+                  "https://akcdn.detik.net.id/visual/2026/12/03/thumb.jpg?w=360",
+              },
+              {
+                title: "Artikel Fallback RSS Image",
+                link: "https://www.cnnindonesia.com/nasional/fallback-only",
+                description: "Ringkasan fallback",
+                pubDate: freshPubDate,
+                imageUrl:
+                  "https://akcdn.detik.net.id/visual/2026/12/03/rss-only.jpg?w=360",
+              },
+            ];
+          },
+        },
+        articleExtractor: readabilityExtractor,
+      });
+
+      const { pollRes: res } = await triggerAndWaitForIngest(app, "secret-123");
+      expect(res.status).toBe(200);
+
+      const stored = await prisma.sourceArticle.findMany({
+        orderBy: { canonicalUrl: "asc" },
+      });
+      const fallbackRow = stored.find((r) =>
+        r.canonicalUrl.endsWith("fallback-only"),
+      )!;
+      const ogRow = stored.find((r) => r.canonicalUrl.endsWith("with-og"))!;
+
+      expect(ogRow.imageUrl).toBe(
+        "https://akcdn.detik.net.id/visual/2026/12/03/hires.jpg?w=1200",
+      );
+      expect(fallbackRow.imageUrl).toBe(
+        "https://akcdn.detik.net.id/visual/2026/12/03/rss-only.jpg?w=360",
       );
     });
   });

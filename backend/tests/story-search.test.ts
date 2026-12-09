@@ -255,6 +255,7 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
         },
         sourceCount: 1,
         sourceNames: [],
+        imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-05T11:00:00.000Z",
       });
@@ -273,6 +274,7 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
         },
         sourceCount: 2,
         sourceNames: ["ANTARA", "Detik"],
+        imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-01T10:00:00.000Z",
       });

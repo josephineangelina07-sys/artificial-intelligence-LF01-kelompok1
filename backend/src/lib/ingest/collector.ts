@@ -11,6 +11,7 @@ import {
 } from "./adapters.js";
 import {
   assertAllowedHttpsUrl,
+  normalizeAllowedImageUrl,
   normalizeCanonicalUrl,
   PolicyUrlError,
   type FeedConfig,
@@ -64,6 +65,7 @@ export interface PersistedIngestArticle {
   topicSlug: CanonicalTopicSlug | null;
   canonicalUrl: string;
   title: string;
+  imageUrl?: string | null;
   extractedText: string | null;
   isExcerptOnly: boolean;
   publishedAt: Date;
@@ -91,6 +93,7 @@ interface CandidateArticle {
   canonicalUrl: string;
   title: string;
   description: string;
+  imageUrl: string | null;
   publishedAt: Date;
 }
 
@@ -356,6 +359,7 @@ async function collectSingleFeed(
       canonicalUrl,
       title,
       description: item.description ?? "",
+      imageUrl: normalizeAllowedImageUrl(item.imageUrl, canonicalUrl),
       publishedAt,
     });
   }
@@ -445,6 +449,7 @@ async function deduplicateCandidates(
 
 interface ExtractedCandidate {
   candidate: CandidateArticle;
+  imageUrl: string | null;
   extractedText: string;
   isExcerptOnly: boolean;
 }
@@ -466,6 +471,7 @@ async function extractArticleBodies(
     options.extractionConcurrency,
     async (candidate): Promise<ExtractedCandidate> => {
       let extractedText: string | null = null;
+      let extractedImageUrl: string | null = null;
       let isExcerptOnly = false;
 
       try {
@@ -474,6 +480,10 @@ async function extractArticleBodies(
             articleExtractor.extract(candidate.canonicalUrl, { signal }),
           options.articleTimeoutMs,
           `Article ${candidate.canonicalUrl}`,
+        );
+        extractedImageUrl = normalizeAllowedImageUrl(
+          extracted?.imageUrl,
+          candidate.canonicalUrl,
         );
         const cleaned = extracted?.text
           ? normalizeExtractedText(extracted.text)
@@ -500,6 +510,7 @@ async function extractArticleBodies(
 
       return {
         candidate,
+        imageUrl: extractedImageUrl ?? candidate.imageUrl,
         extractedText,
         isExcerptOnly,
       };
@@ -542,6 +553,7 @@ async function persistCollectedArticles(
         sourceName: item.candidate.sourceName,
         canonicalUrl: item.candidate.canonicalUrl,
         title: item.candidate.title,
+        imageUrl: item.imageUrl,
         extractedText: item.extractedText,
         isExcerptOnly: item.isExcerptOnly,
         publishedAt: item.candidate.publishedAt,
@@ -554,6 +566,7 @@ async function persistCollectedArticles(
         sourceName: true,
         canonicalUrl: true,
         title: true,
+        imageUrl: true,
         extractedText: true,
         isExcerptOnly: true,
         publishedAt: true,

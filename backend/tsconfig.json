@@ -10,5 +10,12 @@
     "noEmit": true,
     "isolatedModules": true
   },
-  "include": ["src", "prisma", "tests", "prisma.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "prisma",
+    "scripts",
+    "tests",
+    "prisma.config.ts",
+    "vitest.config.ts"
+  ]
 }

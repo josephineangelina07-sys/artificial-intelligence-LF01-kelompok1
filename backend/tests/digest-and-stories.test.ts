@@ -212,6 +212,7 @@ describe("Daily Digest and Story Read HTTP seam", () => {
         },
         sourceCount: 2,
         sourceNames: ["ANTARA", "Detik"],
+        imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-03T10:00:00.000Z",
       });
@@ -742,12 +743,14 @@ describe("Daily Digest and Story Read HTTP seam", () => {
           name: "Ekonomi",
         },
         sourceCount: 2,
+        imageUrl: null,
         sourceArticles: [
           {
             id: articleNewer.id,
             sourceName: "ANTARA",
             title: "ANTARA: Rupiah Menguat",
             url: "https://www.antaranews.com/rupiah-2",
+            imageUrl: null,
             isExcerptOnly: true,
             publishedAt: "2026-12-03T10:30:00.000Z",
           },
@@ -756,6 +759,7 @@ describe("Daily Digest and Story Read HTTP seam", () => {
             sourceName: "Detik",
             title: "Detik: Rupiah Menguat",
             url: "https://finance.detik.com/rupiah-1",
+            imageUrl: null,
             isExcerptOnly: false,
             publishedAt: "2026-12-03T09:00:00.000Z",
           },
@@ -797,6 +801,75 @@ describe("Daily Digest and Story Read HTTP seam", () => {
           message: "Story not found",
         },
       });
+    });
+
+    it("resolves story imageUrl from the first SourceArticle that has one across digest and detail", async () => {
+      const ekonomiId = await getTopicId("ekonomi");
+      const digest = await prisma.digest.create({
+        data: { digestDate: "2026-12-03" },
+      });
+
+      const story = await prisma.story.create({
+        data: {
+          digestId: digest.id,
+          topicId: ekonomiId,
+          title: "Cerita Bergambar",
+          summary: "Ringkasan berita bergambar",
+          keyPoints: ["Poin"],
+          perspectiveComparison: [],
+          sourceCount: 2,
+          sourceArticles: {
+            create: [
+              {
+                digestId: digest.id,
+                sourceName: "ANTARA",
+                canonicalUrl: "https://www.antaranews.com/no-img",
+                title: "Tanpa Gambar",
+                imageUrl: null,
+                isExcerptOnly: false,
+                publishedAt: new Date("2026-12-03T11:00:00.000Z"),
+              },
+              {
+                digestId: digest.id,
+                sourceName: "Detik",
+                canonicalUrl: "https://finance.detik.com/with-img",
+                title: "Dengan Gambar",
+                imageUrl:
+                  "https://akcdn.detik.net.id/visual/2026/12/03/story-photo.jpg",
+                isExcerptOnly: false,
+                publishedAt: new Date("2026-12-03T10:00:00.000Z"),
+              },
+            ],
+          },
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier: createFakeAuthVerifier({}),
+        now: () => new Date("2026-12-03T12:00:00.000Z"),
+      });
+
+      const digestRes = await request(app).get("/api/v1/digest");
+      expect(digestRes.status).toBe(200);
+      expect(digestRes.body.data.items[0].imageUrl).toBe(
+        "https://akcdn.detik.net.id/visual/2026/12/03/story-photo.jpg",
+      );
+
+      const detailRes = await request(app).get(`/api/v1/stories/${story.id}`);
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.data.imageUrl).toBe(
+        "https://akcdn.detik.net.id/visual/2026/12/03/story-photo.jpg",
+      );
+      expect(
+        detailRes.body.data.sourceArticles.map(
+          (a: { imageUrl: string | null }) => a.imageUrl,
+        ),
+      ).toEqual([
+        null,
+        "https://akcdn.detik.net.id/visual/2026/12/03/story-photo.jpg",
+      ]);
     });
   });
 });
