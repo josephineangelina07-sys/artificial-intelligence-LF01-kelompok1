@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import express from "express";
 import request from "supertest";
 import {
@@ -19,15 +18,9 @@ import { ok } from "../src/lib/envelope.js";
 import type { Logger } from "../src/lib/logger.js";
 import { createAuthMiddleware } from "../src/middleware/auth.js";
 import { createErrorHandler } from "../src/middleware/errorHandler.js";
+import { ensureTestDatabaseReady, getTestDatabaseUrl } from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 const silentLogger: Logger = {
   info: () => {},
@@ -48,7 +41,8 @@ function createFakeAuthVerifier(
 describe("Auth and Users HTTP seam", () => {
   let prisma: PrismaClient;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 

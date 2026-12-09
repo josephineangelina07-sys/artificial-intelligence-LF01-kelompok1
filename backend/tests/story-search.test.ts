@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -7,15 +6,13 @@ import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
 import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
 import type { Logger } from "../src/lib/logger.js";
+import {
+  ensureTestDatabaseReady,
+  getTestDatabaseUrl,
+  resetDatabase,
+} from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 const silentLogger: Logger = {
   info: () => {},
@@ -33,24 +30,11 @@ function createFakeAuthVerifier(
   };
 }
 
-async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.bookmark.deleteMany();
-  await prisma.readingHistory.deleteMany();
-  await prisma.chatMessage.deleteMany();
-  await prisma.chatThread.deleteMany();
-  await prisma.sourceArticle.deleteMany();
-  await prisma.story.deleteMany();
-  await prisma.digest.deleteMany();
-  await prisma.dailyQuota.deleteMany();
-  await prisma.userTopic.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.topic.deleteMany();
-}
-
 describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
   let prisma: PrismaClient;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 

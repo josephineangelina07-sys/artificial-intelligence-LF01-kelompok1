@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -6,15 +5,9 @@ import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { Logger } from "../src/lib/logger.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
+import { ensureTestDatabaseReady, getTestDatabaseUrl } from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 const silentLogger: Logger = {
   info: () => {},
@@ -25,7 +18,8 @@ const silentLogger: Logger = {
 describe("Health and Topics HTTP seam", () => {
   let prisma: PrismaClient;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 

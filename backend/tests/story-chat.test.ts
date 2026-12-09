@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -15,15 +14,13 @@ import {
   type StoryChatStreamInput,
 } from "../src/lib/chat/openrouter.js";
 import type { Logger } from "../src/lib/logger.js";
+import {
+  ensureTestDatabaseReady,
+  getTestDatabaseUrl,
+  resetDatabase,
+} from "./helpers/db.js";
 
-dotenv.config({ path: ".env.test" });
-
-const testDatabaseUrl = process.env["DATABASE_URL"];
-if (!testDatabaseUrl || !testDatabaseUrl.endsWith("_test")) {
-  throw new Error(
-    `Refusing to run integration tests without a *_test DATABASE_URL (got: ${testDatabaseUrl ?? "undefined"})`,
-  );
-}
+const testDatabaseUrl = getTestDatabaseUrl();
 
 const silentLogger: Logger = {
   info: () => {},
@@ -73,18 +70,6 @@ function parseSseEvents(rawText: string): ParsedSseEvent[] {
   });
 }
 
-async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.chatMessage.deleteMany();
-  await prisma.chatThread.deleteMany();
-  await prisma.sourceArticle.deleteMany();
-  await prisma.story.deleteMany();
-  await prisma.digest.deleteMany();
-  await prisma.dailyQuota.deleteMany();
-  await prisma.userTopic.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.topic.deleteMany();
-}
-
 describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
   let prisma: PrismaClient;
 
@@ -92,7 +77,8 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
   const userBId = "22222222-2222-4222-8222-222222222222";
   const fixedNow = new Date("2026-12-03T10:00:00.000Z");
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureTestDatabaseReady(testDatabaseUrl);
     prisma = createPrismaClient(testDatabaseUrl);
   });
 
