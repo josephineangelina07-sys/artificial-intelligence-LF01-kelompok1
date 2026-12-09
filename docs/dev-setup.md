@@ -1,5 +1,7 @@
 # Local Development Setup
 
+Setting up the production VPS instead? See [deployment.md](deployment.md).
+
 ## Postgres Container & Databases
 
 - Container: `backend-postgres` (`localhost:5432`, start Docker Desktop and run `docker start backend-postgres`)
