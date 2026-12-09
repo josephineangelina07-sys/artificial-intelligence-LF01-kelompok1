@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
 import type { StoryCard as StoryCardType } from "@/lib/api";
 import {
+  buildStoryChatUrl,
   formatPublisherSummary,
   resolveStorylineUpdateText,
 } from "@/lib/storyCard";
@@ -198,7 +199,7 @@ export function MobileStoryDeck({
                 ) : null}
 
                 <div className="mt-auto pt-3">
-                  <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-1">
                       {publishers.visibleNames.length > 0 ? (
                         <>
@@ -218,10 +219,20 @@ export function MobileStoryDeck({
                       )}
                     </div>
 
-                    <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
-                      <span>{timeText ? `${timeText} · ` : ""}Buka</span>
-                      <ArrowRight size={12} strokeWidth={2} aria-hidden="true" />
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {timeText ? (
+                        <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
+                          {timeText}
+                        </span>
+                      ) : null}
+                      <Link
+                        href={buildStoryChatUrl(story.id)}
+                        className="relative z-10 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-accent/30 bg-paper px-3 py-1 font-sans text-[12.5px] font-semibold text-accent transition-colors hover:border-accent hover:bg-accent hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      >
+                        <MessageSquare size={13} strokeWidth={1.8} aria-hidden="true" />
+                        <span>Tanya AI</span>
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>

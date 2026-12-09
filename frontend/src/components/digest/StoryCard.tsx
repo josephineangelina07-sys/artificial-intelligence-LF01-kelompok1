@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import type { StoryCard as StoryCardType } from "@/lib/api";
 import {
+  buildStoryChatUrl,
   formatPublisherSummary,
   resolveStorylineUpdateText,
 } from "@/lib/storyCard";
@@ -25,6 +26,9 @@ interface StoryCardProps {
 
 const CARD_SURFACE_CLASS =
   "group relative rounded-card border border-line bg-card shadow-[var(--shadow-card)] transition-[border-color,box-shadow,transform] duration-150 hover:border-line-strong hover:shadow-[var(--shadow-card-hover)] motion-safe:hover:-translate-y-0.5 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper";
+
+const TANYA_AI_LINK_CLASS =
+  "relative z-10 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-accent/30 bg-paper px-3 py-1 font-sans text-[12.5px] font-semibold normal-case tracking-normal text-accent transition-colors hover:border-accent hover:bg-accent hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 export function StoryCard({
   story,
@@ -126,10 +130,13 @@ export function StoryCard({
               {timeText ? (
                 <span className="text-ink-soft">{timeText}</span>
               ) : null}
-              <span className="inline-flex items-center gap-1 font-medium text-accent">
-                <span>Baca & Tanya AI</span>
-                <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
-              </span>
+              <Link
+                href={buildStoryChatUrl(story.id)}
+                className={TANYA_AI_LINK_CLASS}
+              >
+                <MessageSquare size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span>Tanya AI</span>
+              </Link>
             </div>
           </div>
         </div>
@@ -255,22 +262,34 @@ export function StoryCard({
             </div>
           ) : null}
 
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-            <div className="flex flex-wrap items-center gap-1">
-              {publishers.visibleNames.map((name) => (
-                <SourceChip key={name} name={name} />
-              ))}
-              {publishers.extraCount > 0 ? (
-                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                  +{publishers.extraCount}
-                </span>
-              ) : null}
+          <div className="mt-auto pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-1">
+                {publishers.visibleNames.map((name) => (
+                  <SourceChip key={name} name={name} />
+                ))}
+                {publishers.extraCount > 0 ? (
+                  <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+                    +{publishers.extraCount}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2.5">
+                {timeText ? (
+                  <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
+                    {timeText}
+                  </span>
+                ) : null}
+                <Link
+                  href={buildStoryChatUrl(story.id)}
+                  className={TANYA_AI_LINK_CLASS}
+                >
+                  <MessageSquare size={13} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Tanya AI</span>
+                </Link>
+              </div>
             </div>
-            {timeText ? (
-              <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
-                {timeText}
-              </span>
-            ) : null}
           </div>
         </div>
       </article>

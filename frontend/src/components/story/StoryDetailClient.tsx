@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { MessageSquare } from "lucide-react";
 import {
   ApiError,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
+import { isChatDeepLinkParam } from "@/lib/storyCard";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatSheet } from "@/components/chat/ChatSheet";
@@ -43,6 +45,8 @@ interface StoryDetailClientProps {
 }
 
 export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
+  const searchParams = useSearchParams();
+  const hasChatDeepLink = isChatDeepLinkParam(searchParams.get("chat"));
   const { status, accessToken } = useAuth();
   const { pendingIds, bookmarkError, clearBookmarkError, toggleBookmark } =
     useBookmarkToggle();
@@ -50,6 +54,8 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const [retryCount, setRetryCount] = useState(0);
   const [chatSheetOpen, setChatSheetOpen] = useState(false);
   const [state, setState] = useState<StoryState>(INITIAL_STORY_STATE);
+  const chatIntentHandledRef = useRef<string | null>(null);
+  const chatPanelRef = useRef<HTMLElement | null>(null);
 
   const fetchKey = `${storyId}|${status === "authenticated" ? "auth" : "guest"}|${retryCount}`;
 
@@ -79,6 +85,15 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
           notFound: false,
           error: null,
         });
+        if (
+          hasChatDeepLink &&
+          chatIntentHandledRef.current !== story.id &&
+          typeof window !== "undefined" &&
+          !window.matchMedia("(min-width: 1024px)").matches
+        ) {
+          chatIntentHandledRef.current = story.id;
+          setChatSheetOpen(true);
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -99,7 +114,7 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
     return () => {
       cancelled = true;
     };
-  }, [accessToken, fetchKey, status, storyId]);
+  }, [accessToken, fetchKey, hasChatDeepLink, status, storyId]);
 
   const handleToggleBookmark = useCallback(() => {
     if (!state.story) return;
@@ -119,6 +134,50 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const story = state.story;
   const hasStoryline =
     story !== null && (story.previousStory !== null || story.nextStory !== null);
+
+  useEffect(() => {
+    if (
+      !hasChatDeepLink ||
+      isLoading ||
+      !story ||
+      chatIntentHandledRef.current === story.id
+    ) {
+      return;
+    }
+    if (
+      typeof window === "undefined" ||
+      !window.matchMedia("(min-width: 1024px)").matches
+    ) {
+      return;
+    }
+
+    chatIntentHandledRef.current = story.id;
+
+    const rafId = window.requestAnimationFrame(() => {
+      const panel = chatPanelRef.current;
+      if (!panel) return;
+      const prefersReducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      panel.scrollIntoView({
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+        block: "nearest",
+      });
+
+      const input = document.getElementById(
+        `chat-input-${story.id}`,
+      ) as HTMLInputElement | null;
+      if (input && !input.disabled) {
+        input.focus({ preventScroll: true });
+      } else {
+        panel.focus({ preventScroll: true });
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [hasChatDeepLink, isLoading, story]);
 
   return (
     <>
@@ -204,7 +263,7 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
               ) : null}
             </article>
 
-            <ChatPanel storyId={story.id} />
+            <ChatPanel storyId={story.id} panelRef={chatPanelRef} />
           </div>
         )}
       </div>

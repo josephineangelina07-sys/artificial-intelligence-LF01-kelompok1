@@ -74,6 +74,17 @@ export function buildStoryChatUrl(storyId: string): string {
 }
 
 /**
+ * Returns true when the `chat` query parameter requests opening ChatThread.
+ */
+export function isChatDeepLinkParam(param: string | null): boolean {
+  if (param === null) {
+    return false;
+  }
+  const normalized = param.trim().toLowerCase();
+  return normalized === "1" || normalized === "true";
+}
+
+/**
  * Generates an accessible Bookmark button label scoped to the Story title.
  */
 export function getBookmarkAriaLabel(

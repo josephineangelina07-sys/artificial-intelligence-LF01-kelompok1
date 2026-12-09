@@ -4,6 +4,7 @@ import {
   buildStoryChatUrl,
   formatPublisherSummary,
   getBookmarkAriaLabel,
+  isChatDeepLinkParam,
   resolveStorylineUpdateText,
 } from "./storyCard.ts";
 
@@ -157,6 +158,23 @@ describe("buildStoryChatUrl", () => {
       buildStoryChatUrl("story id/1?x"),
       "/stories/story%20id%2F1%3Fx?chat=1",
     );
+  });
+});
+
+describe("isChatDeepLinkParam", () => {
+  it("returns true for '1' and 'true' (trimmed, case-insensitive)", () => {
+    assert.equal(isChatDeepLinkParam("1"), true);
+    assert.equal(isChatDeepLinkParam(" 1 "), true);
+    assert.equal(isChatDeepLinkParam("true"), true);
+    assert.equal(isChatDeepLinkParam("TRUE"), true);
+  });
+
+  it("returns false for null, empty, '0', or other values", () => {
+    assert.equal(isChatDeepLinkParam(null), false);
+    assert.equal(isChatDeepLinkParam(""), false);
+    assert.equal(isChatDeepLinkParam("0"), false);
+    assert.equal(isChatDeepLinkParam("false"), false);
+    assert.equal(isChatDeepLinkParam("yes"), false);
   });
 });
 
