@@ -57,3 +57,21 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/newsbit_test npx pris
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/newsbit_test npm test
 npm run typecheck
 ```
+
+## Production (`deploy/`)
+
+Production runs on a single VPS with Docker Compose: Caddy (HTTPS, the only public port) → Next.js frontend → Express backend, with Supabase as the database. See [ADR-0011](docs/adr/0011-self-hosted-vps-with-docker-compose.md) for why. Spec and tickets: [.scratch/vps-deployment/](.scratch/vps-deployment).
+
+Run the production stack locally:
+
+```bash
+cp deploy/.env.example deploy/.env            # SITE_ADDRESS, NEXT_PUBLIC_SUPABASE_*
+cp backend/.env.example deploy/backend.env    # backend runtime config
+# In deploy/backend.env, localhost is the container itself: reach a Postgres on
+# your machine through host.docker.internal, and set CORS_ORIGIN=http://localhost.
+docker compose -f deploy/compose.yml run --rm --no-deps backend npx prisma migrate deploy
+docker compose -f deploy/compose.yml up -d --build
+curl http://localhost/api/v1/health
+```
+
+Only Caddy publishes ports. The backend is reachable only through the frontend's `/api/*` proxy. Story Chat streams through that proxy because the backend sends `Cache-Control: no-transform` on its SSE responses. Without that header, Next.js compression buffers the whole stream.

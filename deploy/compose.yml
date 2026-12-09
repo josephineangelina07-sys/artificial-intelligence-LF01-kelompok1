@@ -1,0 +1,81 @@
+# NewsBit production stack (ADR-0011): Caddy -> Next.js frontend -> Express backend.
+# The database is Supabase Postgres, configured in backend.env.
+#
+# Values marked ${...} come from `deploy/.env` (copy `.env.example`).
+# Backend runtime config comes from `deploy/backend.env` (start from
+# `backend/.env.example`). Neither file is committed.
+#
+# Local run:   docker compose -f deploy/compose.yml up --build
+# Production:  IMAGE_TAG=<commit sha> docker compose -f compose.yml up -d
+
+name: newsbit
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    image: ${IMAGE_REPOSITORY:-newsbit}/backend:${IMAGE_TAG:-local}
+    build:
+      context: ../backend
+    env_file: ./backend.env
+    environment:
+      PORT: "3006"
+    expose:
+      - "3006"
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3006/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    image: ${IMAGE_REPOSITORY:-newsbit}/frontend:${IMAGE_TAG:-local}
+    build:
+      context: ../frontend
+      args:
+        BACKEND_URL: http://backend:3006
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    environment:
+      # Server-side API calls read this at runtime; the /api/* rewrite was fixed at build.
+      BACKEND_URL: http://backend:3006
+    expose:
+      - "3005"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    environment:
+      # A domain (e.g. news.example.com) gets automatic HTTPS; http://localhost serves plain HTTP.
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

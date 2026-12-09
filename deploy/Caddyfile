@@ -1,0 +1,8 @@
+# Public entry point (ADR-0011). Only the frontend is exposed; it proxies
+# /api/* to the backend inside the Docker network.
+# SITE_ADDRESS is a domain in production (automatic HTTPS via Let's Encrypt)
+# or http://localhost for a local run.
+{$SITE_ADDRESS} {
+	# No `encode` here: compression can hold back Story Chat SSE chunks.
+	reverse_proxy frontend:3005
+}
