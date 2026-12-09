@@ -36,7 +36,7 @@ async function main(): Promise<void> {
 
   try {
     const articles = await prisma.sourceArticle.findMany({
-      where: { imageUrl: null },
+      where: { imageUrl: null, storyId: { not: null } },
       orderBy: { publishedAt: "desc" },
       take: limit,
       select: { id: true, canonicalUrl: true },
