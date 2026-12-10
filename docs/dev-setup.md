@@ -7,9 +7,13 @@ Setting up the production VPS instead? See [deployment.md](deployment.md).
 - Container: `backend-postgres` (`localhost:5432`, start Docker Desktop and run `docker start backend-postgres`)
 - Local development DB: `newsbit_dev`
 - Local test DB: `newsbit_test` (configured in `backend/.env.test`)
-- Remote DB (`backend/.env`): points to remote Supabase PgBouncer (`aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres`). Apply remote schema changes via Supabase MCP `apply_migration`, or override `DATABASE_URL` explicitly when targeting local `newsbit_dev`.
+- Remote DB (`backend/.env`): points to remote Supabase PgBouncer (`aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres`). Do not apply remote schema changes by hand: the deploy pipeline applies pending migrations to Supabase (see Migrations below). Override `DATABASE_URL` explicitly when targeting local `newsbit_dev`.
 
 ## Migrations
+
+**Remote (production) migrations** are applied automatically by the deploy pipeline: on every push to `main`, after CI passes, `prisma migrate deploy` runs in a one-off backend container against Supabase (using `DIRECT_DATABASE_URL`) before the running services are restarted (see [deployment.md](deployment.md)). Commit the migration with the code that needs it. Because the previous release keeps serving between the migration and the restart, and again after a rollback, every migration must stay compatible with the previous release: add columns as nullable or with defaults, and drop or rename a column only in a later release after no running code uses it.
+
+Local and test databases:
 
 Run from `backend/`:
 
