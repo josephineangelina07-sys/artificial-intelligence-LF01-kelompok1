@@ -310,9 +310,10 @@ Once the server is ready (sections 1 to 5), every push to `main` is deployed wit
 [ci.yml](../.github/workflows/ci.yml) runs `backend-check`, `frontend-check` and `docker-build`. When all three pass, and the repository variable `DEPLOY_ENABLED` is `true`, its `deploy` job calls the reusable workflow [deploy.yml](../.github/workflows/deploy.yml). Pull requests and other branches never deploy.
 
 1. **Build and push.** Both images are built with the GitHub Actions cache and pushed to GHCR as `ghcr.io/<owner>/<repo>/{backend,frontend}` tagged with the full commit SHA and `latest`.
-2. **Ship config.** `deploy/compose.yml`, `deploy/Caddyfile` and `deploy/remote-deploy.sh` are copied to `/opt/newsbit/` with `scp`, so server config changes ship like code.
+2. **Ship config.** `deploy/compose.yml`, `deploy/Caddyfile`, `deploy/remote-deploy.sh` and `deploy/prune-images.sh` are copied to `/opt/newsbit/` with `scp`, so server config changes ship like code.
 3. **Deploy on the VPS** (`remote-deploy.sh`, over SSH): log in to GHCR with the run's short-lived token (passed on stdin, logged out afterwards), pull the images for the SHA, run `prisma migrate deploy` in a one-off backend container using `DIRECT_DATABASE_URL`, write `IMAGE_REPOSITORY` and `IMAGE_TAG` into `/opt/newsbit/.env`, then `docker compose up -d --no-build`. If the migration fails the script stops before any running service is touched, so the previous version keeps serving, and `.env` still points at the old tag.
 4. **Smoke check.** The runner polls `$PRODUCTION_URL/api/v1/health` every 5 seconds for up to 3 minutes (through Caddy, Next.js and the backend). On timeout it prints `docker compose ps` and the last 100 log lines of all containers from the VPS and fails.
+5. **Prune old images** (`prune-images.sh`), only after the smoke check passed. The VPS keeps the images of the running release and of the one before it; all other NewsBit images are removed.
 
 Only one deploy runs at a time (concurrency group `production-deploy`). A running deploy is never cancelled; if several pushes arrive meanwhile, only the newest one runs next.
 
@@ -344,6 +345,23 @@ Open the run in the **Actions** tab; the `deploy` job of ci.yml expands into `bu
 - **"Deploy on the VPS" red:** the log is the output of `remote-deploy.sh`. A failing `prisma migrate deploy` means the previous version is still running unchanged. Fix the migration and push again.
 - **"Smoke check" red:** the new version was started but did not answer HTTP 200 in time. The step prints `docker compose ps` and the recent logs of all containers. Typical causes: bad `backend.env` value, a certificate not issued yet (see section 5 troubleshooting), or a crashing container. Note that migrations have already been applied at this point.
 
+### Rollback
+
+Use this when a deploy broke the site and you want the earlier version back quickly.
+
+1. Find the SHA of the last good commit: `git log --oneline main`, or the commit shown next to an earlier green run in the **Actions** tab.
+2. **Actions** tab > **Deploy** > **Run workflow**. Keep the branch on `main`, paste the SHA (full, or at least 7 characters) and run. From a terminal: `gh workflow run Deploy -f sha=<sha>`.
+
+The run reuses the images already in GHCR: nothing is built and no migrations run. It pulls, restarts and smoke-checks like any deploy. If that commit has no images (it was never deployed), the run fails before touching the server.
+
+To **roll forward** again, run the same workflow with `sha` left **empty**. It builds and deploys the latest `main`, including migrations. This path does not run the CI checks, so use it only when the latest CI run on `main` passed them.
+
+Things to know:
+
+- **Rollback does not reverse migrations.** The database keeps the newer schema, which is why migrations must stay compatible with the previous release.
+- Only the images go back. `compose.yml`, `Caddyfile` and the deploy scripts are taken from the current `main`, and `backend.env` stays as it is on the server.
+- The next push to `main` deploys that new commit over your rollback. Revert or fix the bad commit before pushing.
+
 ## 7. Day-2 checks
 
 ```bash
@@ -351,7 +369,8 @@ cd /opt/newsbit                   # smoke run before the first automated deploy:
 docker compose ps                 # state and health of the three services
 docker compose logs --tail=100 -f # all services; add a name (backend, frontend, caddy) to filter
 docker compose restart backend
-df -h && docker system df         # disk usage; images accumulate until pruning (ticket 05)
+df -h && docker system df         # disk usage
+docker builder prune              # once, to drop the build cache left by the manual smoke run
 ```
 
 Logs are rotated by Docker (`json-file`, 10 MB x 3 per container).
@@ -362,7 +381,6 @@ Caddy stores its certificates and account in the named volume `caddy_data` (and 
 
 ## 8. What comes next
 
-Later tickets build on the automated deploy:
+A later ticket builds on the automated deploy:
 
-- [05: Rollback and image pruning](../.scratch/vps-deployment/issues/05-rollback-and-image-pruning.md): roll back to a previous commit from the Actions UI (this guide gains a Rollback section).
 - [06: Production ingest and proxy trust](../.scratch/vps-deployment/issues/06-production-ingest-and-proxy-trust.md): scheduled ingest against production and the final `TRUST_PROXY` value.

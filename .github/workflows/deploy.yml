@@ -1,8 +1,12 @@
 name: Deploy
 
-# Reusable workflow, called from ci.yml after the checks pass on `main`
-# (ADR-0011). Builds and pushes both images to GHCR, then deploys the commit
-# to the VPS over SSH and smoke-checks the public health endpoint.
+# Deploys to the VPS over SSH and smoke-checks the public health endpoint
+# (ADR-0011). Two ways in:
+#   - called from ci.yml after the checks pass on `main`: builds and pushes both
+#     images to GHCR, applies migrations, deploys that commit;
+#   - run by hand from the Actions UI: with no `sha` it does the same for the
+#     current `main` HEAD; with a `sha` it rolls back (or forward) to that
+#     commit's existing images, without building or migrating.
 
 on:
   workflow_call:
@@ -11,8 +15,14 @@ on:
         description: "Full commit SHA to build and deploy"
         required: true
         type: string
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Rollback: commit SHA to redeploy from its existing images. Leave empty to build and deploy the latest main."
+        required: false
+        type: string
 
-# One deploy at a time. cancel-in-progress is false on purpose: a running
+# One deploy at a time, automatic and manual alike. cancel-in-progress is false on purpose: a running
 # deploy (migrations, restart) must never be cut mid-way. GitHub keeps at most
 # one pending run per group, so while a deploy runs, a newer push replaces any
 # older queued one and only the newest commit is deployed next.
@@ -25,7 +35,83 @@ permissions:
   packages: write
 
 jobs:
+  # Decides which commit to deploy and whether it is a rollback.
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+      rollback: ${{ steps.target.outputs.rollback }}
+
+    steps:
+      - name: Resolve the commit to deploy
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_SHA: ${{ inputs.sha }}
+          # In a called workflow this is the caller's event ("push").
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          rollback=false
+          sha="${REQUESTED_SHA}"
+
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+              echo "::error::Run this workflow from the main branch (got ${GITHUB_REF})."
+              exit 1
+            fi
+            if [ -z "${sha}" ]; then
+              sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+            else
+              rollback=true
+              if ! [[ "${sha}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+                echo "::error::'${sha}' is not a commit SHA (7 to 40 hex characters)."
+                exit 1
+              fi
+              # Images are tagged with the full SHA, so expand a short one.
+              if ! sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq .sha)"; then
+                echo "::error::Commit ${REQUESTED_SHA} does not exist in this repository."
+                exit 1
+              fi
+            fi
+          fi
+
+          echo "Deploying ${sha} (rollback: ${rollback})"
+          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
+          echo "rollback=${rollback}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        if: steps.target.outputs.rollback == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: steps.target.outputs.rollback == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check that the images exist
+        if: steps.target.outputs.rollback == 'true'
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for service in backend frontend; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}/${service}:${SHA}"
+            if ! docker buildx imagetools inspect "${image}" > /dev/null; then
+              echo "::error::No image ${image} in GHCR. Only commits that were built by a deploy can be rolled back to."
+              exit 1
+            fi
+            echo "Found ${image}"
+          done
+
   build:
+    needs: resolve
+    if: needs.resolve.outputs.rollback == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -40,7 +126,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.sha }}
+          ref: ${{ needs.resolve.outputs.sha }}
 
       - name: Compute image name
         id: image
@@ -67,7 +153,7 @@ jobs:
           context: ${{ matrix.service }}
           push: true
           tags: |
-            ${{ steps.image.outputs.name }}:${{ inputs.sha }}
+            ${{ steps.image.outputs.name }}:${{ needs.resolve.outputs.sha }}
             ${{ steps.image.outputs.name }}:latest
           # Only the frontend declares these ARGs; the backend ignores them.
           build-args: |
@@ -77,7 +163,11 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   deploy:
-    needs: build
+    needs: [resolve, build]
+    # A rollback skips `build`, which would otherwise skip this job too.
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      (needs.build.result == 'success' || needs.resolve.outputs.rollback == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -91,7 +181,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.sha }}
+          # A rollback runs old images with the current deploy files: the old
+          # commit's scripts may not know how to skip migrations or prune.
+          ref: ${{ needs.resolve.outputs.rollback == 'true' && github.sha || needs.resolve.outputs.sha }}
 
       - name: Check required configuration
         env:
@@ -138,11 +230,13 @@ jobs:
       - name: Copy deploy files to the VPS
         run: |
           set -euo pipefail
-          scp deploy/compose.yml deploy/Caddyfile deploy/remote-deploy.sh "vps:${DEPLOY_DIR}/"
+          scp deploy/compose.yml deploy/Caddyfile deploy/remote-deploy.sh deploy/prune-images.sh \
+            "vps:${DEPLOY_DIR}/"
 
       - name: Deploy on the VPS
         env:
-          SHA: ${{ inputs.sha }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+          SKIP_MIGRATIONS: ${{ needs.resolve.outputs.rollback }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -151,7 +245,7 @@ jobs:
           # The token goes over stdin only, never as an argument or remote env var.
           # shellcheck disable=SC2029  # expanding on the client side is intended
           printf '%s' "${REGISTRY_TOKEN}" | ssh vps \
-            "cd ${DEPLOY_DIR} && bash remote-deploy.sh '${image_repository}' '${SHA}' '${REGISTRY_USER}'"
+            "cd ${DEPLOY_DIR} && SKIP_MIGRATIONS='${SKIP_MIGRATIONS}' bash remote-deploy.sh '${image_repository}' '${SHA}' '${REGISTRY_USER}'"
 
       - name: Smoke check ${{ vars.PRODUCTION_URL }}/api/v1/health
         env:
@@ -181,6 +275,14 @@ jobs:
           # shellcheck disable=SC2029  # expanding on the client side is intended
           ssh vps "cd ${DEPLOY_DIR} && docker compose ps && docker compose logs --tail 100" >&2 || true
           exit 1
+
+      # Only reached when the smoke check passed, so a broken release never
+      # pushes the last good image off the server.
+      - name: Prune old images on the VPS
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2029  # expanding on the client side is intended
+          ssh vps "cd ${DEPLOY_DIR} && bash prune-images.sh"
 
       - name: Remove SSH key
         if: always()
