@@ -130,7 +130,7 @@ Start from [deploy/.env.example](../deploy/.env.example):
 | --- | --- |
 | `SITE_ADDRESS` | The production domain **without scheme**, for example `news.example.com`. A bare domain makes Caddy obtain a Let's Encrypt certificate automatically. Do not write `https://` or a port. |
 | `IMAGE_REPOSITORY` | `ghcr.io/josephineangelina07-sys/artificial-intelligence-lf01-kelompok1`. GHCR image names must be lowercase. Compose appends `/backend` and `/frontend`. |
-| `IMAGE_TAG` | The commit SHA to run. The deploy workflow ([ticket 04](../.scratch/vps-deployment/issues/04-auto-deploy-on-push-to-main.md)) sets it on every deploy; for the manual smoke run use `local`. |
+| `IMAGE_TAG` | The commit SHA to run. The deploy workflow sets it on every deploy (see "Automated deploy" below); for the manual smoke run use `local`. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL (Project Settings > API). Public value; used as a frontend **build** argument. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The Supabase anon (public) key from the same page. Public value; build argument. |
 
@@ -155,7 +155,7 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `RATE_LIMIT_PUBLIC_PER_MINUTE` | `120` (default). |
 | `RATE_LIMIT_INGEST_PER_MINUTE` | `6` (default). |
 | `TRUST_PROXY` | **Placeholder `2`** (two proxy hops: Caddy, then Next.js). The final value is verified in [ticket 06](../.scratch/vps-deployment/issues/06-production-ingest-and-proxy-trust.md); until then rate limiting may see the wrong client IP. |
-| `DIRECT_DATABASE_URL` | **Extra key, not in `.env.example`.** Supabase direct or session-pooler connection (port `5432`). Used **only** to run migrations: [ticket 04](../.scratch/vps-deployment/issues/04-auto-deploy-on-push-to-main.md) runs `prisma migrate deploy` in a one-off container with `DATABASE_URL` overridden by this value. The app ignores it. See 2.3. |
+| `DIRECT_DATABASE_URL` | **Extra key, not in `.env.example`.** Supabase direct or session-pooler connection (port `5432`). Used **only** to run migrations: the deploy workflow runs `prisma migrate deploy` in a one-off container with `DATABASE_URL` overridden by this value. The app ignores it. See 2.3. |
 
 Backend values that must never reach git or the images: everything in this file.
 
@@ -180,19 +180,22 @@ Repository **Settings > Secrets and variables > Actions**.
 
 | Name | Type | Used by | Value |
 | --- | --- | --- | --- |
-| `VPS_HOST` | Secret | Deploy workflow (ticket 04) | VPS IP or hostname. |
+| `VPS_HOST` | Secret | Deploy workflow | VPS IP or hostname. |
 | `VPS_USER` | Secret | Deploy workflow | `deploy`. |
 | `VPS_SSH_KEY` | Secret | Deploy workflow | Full contents of the **private** key `newsbit_deploy` from 1.3, including the `BEGIN`/`END` lines. |
+| `VPS_KNOWN_HOSTS` | Secret | Deploy workflow | The server's SSH host key line(s), so the runner can verify it is talking to your VPS. How to produce it: see "Automated deploy". |
 | `VPS_PORT` | Secret (optional) | Deploy workflow | SSH port; omit if it is 22. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Variable (secret also fine) | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value (it is inlined in the browser bundle). |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Variable (secret also fine) | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value. |
+| `PRODUCTION_URL` | Variable | Deploy workflow smoke check | `https://<domain>` (a trailing slash is ignored). |
+| `DEPLOY_ENABLED` | Variable | [ci.yml](../.github/workflows/ci.yml) | Set to `true` to deploy on every push to `main`. Leave unset until the smoke run in section 5 has passed. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Variable | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value (it is inlined in the browser bundle). The workflow reads `vars.`, so create it as a variable. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Variable | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value. Create it as a variable. |
 | `INGEST_SECRET` | Secret | [daily-ingest.yml](../.github/workflows/daily-ingest.yml) | **Must equal** `INGEST_SECRET` in `backend.env`. |
 | `INGEST_API_URL` | Secret (the existing workflow reads `secrets.`) | daily-ingest.yml | `https://<domain>`. |
 
 Notes:
 
 - Pushing images to GHCR uses the built-in `GITHUB_TOKEN` (with `packages: write` in the workflow), so **no registry secret is needed**.
-- Pulling on the VPS needs a GHCR login. [Ticket 04](../.scratch/vps-deployment/issues/04-auto-deploy-on-push-to-main.md) logs in with a short-lived token during each deploy. For the manual smoke run in section 5 you build locally and do not pull, so no login is needed. If you later pull by hand, either:
+- Pulling on the VPS needs a GHCR login. The deploy workflow logs in on the VPS with the run's short-lived `GITHUB_TOKEN` during each deploy and logs out again afterwards. For the manual smoke run in section 5 you build locally and do not pull, so no login is needed. If you later pull by hand, either:
   - create a classic personal access token with only the `read:packages` scope and run `echo "$TOKEN" | docker login ghcr.io -u <github-username> --password-stdin`; or
   - make the two packages (`.../backend`, `.../frontend`) public under the repository's Packages settings, which needs no login.
 - The set/ownership of these names is also listed in the tickets; if a ticket changes a name, update this table.
@@ -222,7 +225,7 @@ The answer must be your VPS address. If you use Cloudflare, set the record to "D
 
 ## 5. First manual smoke run
 
-The deploy workflow (ticket 04) does not exist yet, so the images are not in GHCR. This one-time path **builds the images on the VPS** from a clone of the repository instead of pulling them.
+Run this once, **before** enabling automated deploys (`DEPLOY_ENABLED`), to prove the server works. This one-time path **builds the images on the VPS** from a clone of the repository instead of pulling them.
 
 ### 5.1 Layout
 
@@ -242,7 +245,7 @@ The deploy workflow (ticket 04) does not exist yet, so the images are not in GHC
       backend.env       -> symlink to /opt/newsbit/backend.env
 ```
 
-After ticket 04, the deploy workflow copies `compose.yml` and `Caddyfile` straight into `/opt/newsbit/` and runs from there with images pulled from GHCR; the `src/` clone is then no longer needed.
+Automated deploys copy `compose.yml`, `Caddyfile` and `remote-deploy.sh` straight into `/opt/newsbit/` and run from there with images pulled from GHCR; the `src/` clone is then no longer needed (and `IMAGE_TAG=local` in `.env` is overwritten by the first deploy).
 
 ```bash
 cd /opt/newsbit
@@ -298,10 +301,53 @@ Troubleshooting:
 - Backend not healthy: `docker compose logs backend` (most often a bad `DATABASE_URL` or missing key in `backend.env`).
 - Migration fails to connect: check you used the 5432 string and that the VPS can reach it (IPv6 note in 2.3).
 
-## 6. Day-2 checks
+## 6. Automated deploy
+
+Once the server is ready (sections 1 to 5), every push to `main` is deployed without manual steps.
+
+### What happens on push to `main`
+
+[ci.yml](../.github/workflows/ci.yml) runs `backend-check`, `frontend-check` and `docker-build`. When all three pass, and the repository variable `DEPLOY_ENABLED` is `true`, its `deploy` job calls the reusable workflow [deploy.yml](../.github/workflows/deploy.yml). Pull requests and other branches never deploy.
+
+1. **Build and push.** Both images are built with the GitHub Actions cache and pushed to GHCR as `ghcr.io/<owner>/<repo>/{backend,frontend}` tagged with the full commit SHA and `latest`.
+2. **Ship config.** `deploy/compose.yml`, `deploy/Caddyfile` and `deploy/remote-deploy.sh` are copied to `/opt/newsbit/` with `scp`, so server config changes ship like code.
+3. **Deploy on the VPS** (`remote-deploy.sh`, over SSH): log in to GHCR with the run's short-lived token (passed on stdin, logged out afterwards), pull the images for the SHA, run `prisma migrate deploy` in a one-off backend container using `DIRECT_DATABASE_URL`, write `IMAGE_REPOSITORY` and `IMAGE_TAG` into `/opt/newsbit/.env`, then `docker compose up -d --no-build`. If the migration fails the script stops before any running service is touched, so the previous version keeps serving, and `.env` still points at the old tag.
+4. **Smoke check.** The runner polls `$PRODUCTION_URL/api/v1/health` every 5 seconds for up to 3 minutes (through Caddy, Next.js and the backend). On timeout it prints `docker compose ps` and the last 100 log lines of all containers from the VPS and fails.
+
+Only one deploy runs at a time (concurrency group `production-deploy`). A running deploy is never cancelled; if several pushes arrive meanwhile, only the newest one runs next.
+
+Because the old version keeps running between the migration and the restart, migrations must stay compatible with the previous release (see [dev-setup.md](dev-setup.md)).
+
+### One-time GitHub configuration
+
+Besides `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, optional `VPS_PORT` and the `NEXT_PUBLIC_SUPABASE_*` variables from section 3:
+
+1. **`VPS_KNOWN_HOSTS` (secret).** The workflow uses `StrictHostKeyChecking=yes`, so it needs the server's host key. On a trusted machine (not the CI runner), run:
+
+   ```bash
+   ssh-keyscan -p <port> <host>      # for port 22: ssh-keyscan <vps-ip>
+   ```
+
+   Compare the fingerprint with the one the server reports, for example from the provider console or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the VPS, against `ssh-keyscan -p <port> <host> | ssh-keygen -lf -` on your machine. Only if they match, save the output lines as the secret value.
+2. **`PRODUCTION_URL` (variable).** `https://<domain>`.
+3. **`DEPLOY_ENABLED` (variable).** Set to `true` after the smoke run in section 5 passed. Until then pushes stay green and nothing is deployed. Set it to anything else to pause deploys.
+
+The first automated deploy replaces the locally built `IMAGE_TAG=local` in `/opt/newsbit/.env` by the commit SHA. If the GHCR packages are private, no extra setup is needed: the deploy logs in with the workflow token. The repository must be allowed to publish packages (the workflow requests `packages: write`).
+
+### Reading a failed run
+
+Open the run in the **Actions** tab; the `deploy` job of ci.yml expands into `build` and `deploy` jobs of the called workflow.
+
+- **`build` red:** a Docker build or GHCR push error; the step log has it.
+- **"Missing required secrets or variables":** the step names what to add (section 3).
+- **SSH step fails with host key or permission errors:** `VPS_KNOWN_HOSTS` is stale or wrong (for example after reinstalling the server), or `VPS_SSH_KEY` does not match the `authorized_keys` of the deploy user.
+- **"Deploy on the VPS" red:** the log is the output of `remote-deploy.sh`. A failing `prisma migrate deploy` means the previous version is still running unchanged. Fix the migration and push again.
+- **"Smoke check" red:** the new version was started but did not answer HTTP 200 in time. The step prints `docker compose ps` and the recent logs of all containers. Typical causes: bad `backend.env` value, a certificate not issued yet (see section 5 troubleshooting), or a crashing container. Note that migrations have already been applied at this point.
+
+## 7. Day-2 checks
 
 ```bash
-cd /opt/newsbit/src/deploy        # later: /opt/newsbit
+cd /opt/newsbit                   # smoke run before the first automated deploy: /opt/newsbit/src/deploy
 docker compose ps                 # state and health of the three services
 docker compose logs --tail=100 -f # all services; add a name (backend, frontend, caddy) to filter
 docker compose restart backend
@@ -314,10 +360,9 @@ Logs are rotated by Docker (`json-file`, 10 MB x 3 per container).
 
 Caddy stores its certificates and account in the named volume `caddy_data` (and config in `caddy_config`). **Do not delete these volumes**, and do not run `docker compose down -v`: re-issuing certificates repeatedly can hit Let's Encrypt rate limits. Plain `docker compose down` and `up` are safe.
 
-## 7. What comes next
+## 8. What comes next
 
-This guide stops at "server ready". Automation is built in later tickets:
+Later tickets build on the automated deploy:
 
-- [04: Auto deploy on push to main](../.scratch/vps-deployment/issues/04-auto-deploy-on-push-to-main.md): build and push images to GHCR, run migrations, restart the stack, smoke check.
 - [05: Rollback and image pruning](../.scratch/vps-deployment/issues/05-rollback-and-image-pruning.md): roll back to a previous commit from the Actions UI (this guide gains a Rollback section).
 - [06: Production ingest and proxy trust](../.scratch/vps-deployment/issues/06-production-ingest-and-proxy-trust.md): scheduled ingest against production and the final `TRUST_PROXY` value.

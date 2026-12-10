@@ -1,0 +1,187 @@
+name: Deploy
+
+# Reusable workflow, called from ci.yml after the checks pass on `main`
+# (ADR-0011). Builds and pushes both images to GHCR, then deploys the commit
+# to the VPS over SSH and smoke-checks the public health endpoint.
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: "Full commit SHA to build and deploy"
+        required: true
+        type: string
+
+# One deploy at a time. cancel-in-progress is false on purpose: a running
+# deploy (migrations, restart) must never be cut mid-way. GitHub keeps at most
+# one pending run per group, so while a deploy runs, a newer push replaces any
+# older queued one and only the newest commit is deployed next.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: true
+      matrix:
+        service:
+          - backend
+          - frontend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+
+      - name: Compute image name
+        id: image
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          set -euo pipefail
+          # GHCR image names must be lowercase.
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/${SERVICE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.service }} image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.service }}
+          push: true
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ inputs.sha }}
+            ${{ steps.image.outputs.name }}:latest
+          # Only the frontend declares these ARGs; the backend ignores them.
+          build-args: |
+            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      DEPLOY_DIR: /opt/newsbit
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_PORT: ${{ secrets.VPS_PORT }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+
+      - name: Check required configuration
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "${VPS_HOST}" ] || missing="${missing} secrets.VPS_HOST"
+          [ -n "${VPS_USER}" ] || missing="${missing} secrets.VPS_USER"
+          [ -n "${VPS_SSH_KEY}" ] || missing="${missing} secrets.VPS_SSH_KEY"
+          [ -n "${VPS_KNOWN_HOSTS}" ] || missing="${missing} secrets.VPS_KNOWN_HOSTS"
+          [ -n "${PRODUCTION_URL}" ] || missing="${missing} vars.PRODUCTION_URL"
+          if [ -n "${missing}" ]; then
+            echo "Missing required secrets or variables:${missing}" >&2
+            echo "See docs/deployment.md, section 3 and 'Automated deploy'." >&2
+            exit 1
+          fi
+
+      - name: Set up SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "${HOME}/.ssh"
+          printf '%s\n' "${VPS_KNOWN_HOSTS}" > "${HOME}/.ssh/known_hosts"
+          printf '%s\n' "${VPS_SSH_KEY}" > "${HOME}/.ssh/deploy_key"
+          chmod 600 "${HOME}/.ssh/deploy_key" "${HOME}/.ssh/known_hosts"
+          {
+            echo "Host vps"
+            echo "  HostName ${VPS_HOST}"
+            echo "  User ${VPS_USER}"
+            echo "  Port ${VPS_PORT:-22}"
+            echo "  IdentityFile ${HOME}/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  UserKnownHostsFile ${HOME}/.ssh/known_hosts"
+            echo "  BatchMode yes"
+          } > "${HOME}/.ssh/config"
+          chmod 600 "${HOME}/.ssh/config"
+
+      - name: Copy deploy files to the VPS
+        run: |
+          set -euo pipefail
+          scp deploy/compose.yml deploy/Caddyfile deploy/remote-deploy.sh "vps:${DEPLOY_DIR}/"
+
+      - name: Deploy on the VPS
+        env:
+          SHA: ${{ inputs.sha }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image_repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          # The token goes over stdin only, never as an argument or remote env var.
+          # shellcheck disable=SC2029  # expanding on the client side is intended
+          printf '%s' "${REGISTRY_TOKEN}" | ssh vps \
+            "cd ${DEPLOY_DIR} && bash remote-deploy.sh '${image_repository}' '${SHA}' '${REGISTRY_USER}'"
+
+      - name: Smoke check ${{ vars.PRODUCTION_URL }}/api/v1/health
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          set -euo pipefail
+          health_url="${PRODUCTION_URL%/}/api/v1/health"
+          echo "Polling ${health_url} for up to 3 minutes..."
+          deadline=$((SECONDS + 180))
+          status="000"
+
+          while [ "${SECONDS}" -lt "${deadline}" ]; do
+            status="$(
+              curl --silent --show-error --max-time 10 \
+                -o /dev/null -w "%{http_code}" "${health_url}" || true
+            )"
+            if [ "${status}" = "200" ]; then
+              echo "Health check passed (HTTP 200) after ${SECONDS}s."
+              exit 0
+            fi
+            echo "Not healthy yet (HTTP ${status}, ${SECONDS}s elapsed)..."
+            sleep 5
+          done
+
+          echo "Health check did not return HTTP 200 within 3 minutes (last status ${status})." >&2
+          echo "Container state and recent logs from the VPS:" >&2
+          # shellcheck disable=SC2029  # expanding on the client side is intended
+          ssh vps "cd ${DEPLOY_DIR} && docker compose ps && docker compose logs --tail 100" >&2 || true
+          exit 1
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -rf "${HOME}/.ssh/deploy_key" "${HOME}/.ssh/config"

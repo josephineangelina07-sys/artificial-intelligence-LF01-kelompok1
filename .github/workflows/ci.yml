@@ -107,3 +107,17 @@ jobs:
           push: false
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # Deploys the commit to the VPS once every check passed (ADR-0011).
+  # Stays off until the repository variable DEPLOY_ENABLED is "true", so pushes
+  # remain green before the server is ready (docs/deployment.md).
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    needs: [backend-check, frontend-check, docker-build]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      sha: ${{ github.sha }}
+    secrets: inherit
