@@ -878,7 +878,8 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
     const stallRejection = expect(stallRun).rejects.toThrow();
 
     await vi.advanceTimersByTimeAsync(19_999);
-    expect(stallChunks).toEqual([{ type: "delta", text: "Awal " }]);
+    // Trailing horizontal space is held in lookahead in case the next chunk is a marker or punctuation.
+    expect(stallChunks).toEqual([{ type: "delta", text: "Awal" }]);
     expect(stallSignal?.aborted).toBe(false);
 
     await vi.advanceTimersByTimeAsync(1);
@@ -1004,5 +1005,180 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
     });
     expect(call.messages[0].content).toContain("brief.highlights");
     expect(call.messages[0].content).toContain("brief.whyItMatters");
+  });
+
+  it("strips chunk-split 【N†...】 and [N] markers, cleans punctuation spacing, preserves non-citation brackets, and recovers citations", async () => {
+    const articles = [
+      {
+        id: "art-1",
+        sourceName: "CNN Indonesia",
+        title: "Berita Satu",
+        url: "https://cnn.example.com/1",
+        extractedText: "Teks 1",
+        isExcerptOnly: false,
+        publishedAt: new Date("2026-12-03T01:00:00.000Z"),
+      },
+      {
+        id: "art-2",
+        sourceName: "Detik",
+        title: "Berita Dua",
+        url: "https://detik.example.com/2",
+        extractedText: "Teks 2",
+        isExcerptOnly: false,
+        publishedAt: new Date("2026-12-03T02:00:00.000Z"),
+      },
+    ];
+
+    async function runStreamedChunks(rawChunks: string[]) {
+      async function* fakeStream() {
+        for (const text of rawChunks) {
+          yield { choices: [{ delta: { content: text } }] };
+        }
+      }
+      createCompletionMock.mockResolvedValueOnce(fakeStream());
+      const agent = createOpenRouterStoryChatAgent(
+        "test-key",
+        "openai/gpt-oss-120b",
+      );
+      const deltas: string[] = [];
+      let citations: Array<{ title: string; url: string }> = [];
+      for await (const chunk of agent.streamReply({
+        story: {
+          id: "story-1",
+          digestDate: "2026-12-03",
+          topicSlug: "ekonomi",
+          topicName: "Ekonomi",
+          title: "Judul",
+          summary: "Ringkasan",
+          keyPoints: ["Poin"],
+          perspectiveComparison: [],
+          whatsNew: null,
+          previousStory: null,
+          sourceArticles: articles,
+        },
+        history: [],
+        userMessage: "Tes",
+        systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+      })) {
+        if (chunk.type === "delta") {
+          deltas.push(chunk.text);
+        } else {
+          citations = chunk.citations;
+        }
+      }
+      return { deltas, text: deltas.join(""), citations };
+    }
+
+    // 1. Chunk-split 【2 + †L1-L4】 + . and [1 + ] + . stripping + citation recovery
+    const splitRes = await runStreamedChunks([
+      "BI menahan suku bunga 【2",
+      "†L1-L4】",
+      ". Inflasi tetap terkendali [1",
+      "]",
+      " .",
+    ]);
+    expect(splitRes.text).toBe(
+      "BI menahan suku bunga. Inflasi tetap terkendali.",
+    );
+    expect(
+      splitRes.deltas.every((d) => !d.includes("【") && !d.includes("[1")),
+    ).toBe(true);
+    expect(splitRes.citations).toEqual([
+      { title: "CNN Indonesia: Berita Satu", url: "https://cnn.example.com/1" },
+      { title: "Detik: Berita Dua", url: "https://detik.example.com/2" },
+    ]);
+
+    // 2. Comma-grouped [1, 2], range [1-2], and consecutive 【1†L4-L9】【1†L13-L16】 markers
+    const groupedRes = await runStreamedChunks([
+      "Fakta pertama [1, 2] , fakta kedua [1-2] ; fakta ketiga 【1†L4-L9】【1†L13-L16】 : ringkas ! Benar ?",
+    ]);
+    expect(groupedRes.text).toBe(
+      "Fakta pertama, fakta kedua; fakta ketiga: ringkas! Benar?",
+    );
+    expect(groupedRes.citations).toEqual([
+      { title: "CNN Indonesia: Berita Satu", url: "https://cnn.example.com/1" },
+      { title: "Detik: Berita Dua", url: "https://detik.example.com/2" },
+    ]);
+
+    // 3. Preservation of [WIB], [Update], [1 Mei], markdown lists/bold, and unclosed trailing [ at EOF
+    const preservedRes = await runStreamedChunks([
+      "**Pukul 10.00 [WIB]** [Update] pada [1 Mei] [1].\n- Poin pertama [2]\nLihat [",
+    ]);
+    expect(preservedRes.text).toBe(
+      "**Pukul 10.00 [WIB]** [Update] pada [1 Mei].\n- Poin pertama\nLihat [",
+    );
+    expect(preservedRes.citations).toEqual([
+      { title: "CNN Indonesia: Berita Satu", url: "https://cnn.example.com/1" },
+      { title: "Detik: Berita Dua", url: "https://detik.example.com/2" },
+    ]);
+
+    // 4. Marker-only stream yields zero deltas
+    const markerOnlyRes = await runStreamedChunks(["【1†L1-L4】", " [2] "]);
+    expect(markerOnlyRes.deltas).toEqual([]);
+    expect(markerOnlyRes.text).toBe("");
+
+    // 5. Refusal emits citations: []
+    const refusalRes = await runStreamedChunks([
+      "Informasi tersebut tidak ditemukan dalam sumber berita yang tersedia.",
+    ]);
+    expect(refusalRes.citations).toEqual([]);
+  });
+
+  it("sanitizes dirty legacy ASSISTANT history while keeping USER history verbatim and includes concise anti-internal-token prompt guidance", async () => {
+    async function* fakeStream() {
+      yield { choices: [{ delta: { content: "Jawaban bersih." } }] };
+    }
+    createCompletionMock.mockResolvedValueOnce(fakeStream());
+
+    const agent = createOpenRouterStoryChatAgent(
+      "test-key",
+      "openai/gpt-oss-120b",
+    );
+    for await (const chunk of agent.streamReply({
+      story: {
+        id: "story-1",
+        digestDate: "2026-12-03",
+        topicSlug: "ekonomi",
+        topicName: "Ekonomi",
+        title: "Judul",
+        summary: "Ringkasan",
+        keyPoints: ["Poin"],
+        perspectiveComparison: [],
+        whatsNew: null,
+        previousStory: null,
+        sourceArticles: [],
+      },
+      history: [
+        { role: "USER", content: "Apa kata sumber [1] dan 【2†L1-L4】?" },
+        {
+          role: "ASSISTANT",
+          content: "BI menahan bunga 【2†L1-L4】 . Inflasi aman [1] .",
+        },
+      ],
+      userMessage: "Lanjutkan",
+      systemInstruction: CHAT_SYSTEM_INSTRUCTION,
+    })) {
+      expect(chunk).toBeDefined();
+    }
+
+    const call = createCompletionMock.mock.calls[0][0];
+    const systemPrompt = call.messages[0].content as string;
+    expect(systemPrompt).toContain("cite");
+    expect(systemPrompt).toContain("[1]");
+    expect(systemPrompt).toContain("[2]");
+    expect(systemPrompt.toLowerCase()).toContain(
+      "informasi tersebut tidak ditemukan dalam sumber berita yang tersedia",
+    );
+    expect(systemPrompt).toContain("【");
+    expect(systemPrompt).toContain("L1-L4");
+
+    expect(call.messages[1]).toEqual({
+      role: "user",
+      content: "Apa kata sumber [1] dan 【2†L1-L4】?",
+    });
+    expect(call.messages[2]).toEqual({
+      role: "assistant",
+      content: "BI menahan bunga. Inflasi aman.",
+    });
   });
 });

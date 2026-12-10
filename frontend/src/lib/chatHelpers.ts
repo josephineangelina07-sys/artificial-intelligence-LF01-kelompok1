@@ -11,6 +11,26 @@ export type ChatBlock =
 
 const UNORDERED_ITEM_RE = /^(?:[-*•])\s+(.+)$/;
 const ORDERED_ITEM_RE = /^\d+[.)]\s+(.+)$/;
+const FULLWIDTH_CITATION_RE =
+  /【\s*[1-9]\d*(?:\s*[,;\-–]\s*[1-9]\d*)*(?:\s*†[^】]*)?\s*】|【[^】]*†[^】]*】/g;
+const NUMERIC_BRACKET_CITATION_RE =
+  /\[\s*[1-9]\d*(?:\s*[,;\-–]\s*[1-9]\d*)*\s*\]/g;
+
+/**
+ * Strips leaked inline citation markers (`【N†...】`, `【N】`, `[N]`, `[1, 2]`)
+ * from legacy persisted chat messages while preserving non-citation brackets,
+ * markdown-lite formatting, and intentional line structure.
+ */
+export function sanitizeChatText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, "\n")
+    .replace(FULLWIDTH_CITATION_RE, "")
+    .replace(NUMERIC_BRACKET_CITATION_RE, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+(?=[.,;:!?])/g, "")
+    .replace(/[ \t]+(?=\n)/g, "")
+    .replace(/(^|\n)[ \t]+/g, "$1");
+}
 
 /**
  * Splits inline `**bold**` spans into safe text/strong runs without emitting HTML.
@@ -54,7 +74,7 @@ export function parseInlineRuns(text: string): InlineRun[] {
  * inline `**bold**`) into structured blocks for safe React rendering.
  */
 export function parseChatBlocks(raw: string): ChatBlock[] {
-  const normalized = raw.replace(/\r\n/g, "\n").trim();
+  const normalized = sanitizeChatText(raw).trim();
   if (!normalized) {
     return [];
   }

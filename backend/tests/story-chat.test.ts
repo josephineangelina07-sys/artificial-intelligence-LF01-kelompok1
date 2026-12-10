@@ -1,11 +1,35 @@
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+const { createCompletionMock } = vi.hoisted(() => ({
+  createCompletionMock: vi.fn(),
+}));
+
+vi.mock("openai", () => ({
+  default: class MockOpenAI {
+    chat = {
+      completions: {
+        create: createCompletionMock,
+      },
+    };
+  },
+}));
+
 import { createApp } from "../src/app.js";
 import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type { PrismaClient } from "../src/generated/prisma/client.js";
 import type { AuthVerifier, AuthVerifyResult } from "../src/lib/auth.js";
 import {
+  createOpenRouterStoryChatAgent,
   MAX_ARTICLE_CONTEXT_CHARS,
   MAX_CHAT_HISTORY_MESSAGES,
   MAX_TOTAL_ARTICLES_CONTEXT_CHARS,
@@ -823,12 +847,12 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
 
       expect(postRes.status).toBe(200);
       const events = parseSseEvents(postRes.text);
-      expect(events.map((e) => e.event)).toEqual([
-        "message_start",
-        "delta",
-        "sources",
-        "message_end",
-      ]);
+      expect(events[0]?.event).toBe("message_start");
+      expect(events.at(-2)?.event).toBe("sources");
+      expect(events.at(-1)?.event).toBe("message_end");
+      const middleEvents = events.slice(1, -2);
+      expect(middleEvents.length).toBeGreaterThan(0);
+      expect(middleEvents.every((e) => e.event === "delta")).toBe(true);
       expect(events[2].data).toEqual({ citations: [] });
 
       const getRes = await request(app)
@@ -838,6 +862,145 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
       expect(getRes.body.data.messages).toHaveLength(2);
       expect(getRes.body.data.messages[0].citations).toBeNull();
       expect(getRes.body.data.messages[1].citations).toEqual([]);
+    });
+  });
+
+  describe("Slice 6: Real OpenRouter Adapter Clean Streaming, Citation Recovery & Quota Refund", () => {
+    beforeEach(() => {
+      createCompletionMock.mockReset();
+    });
+
+    it("streams clean deltas and populated sources from chunk-split 【2 + †L1-L4】 + . and persists clean ChatMessage + citations via GET", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      async function* fakeOpenRouterStream() {
+        yield {
+          choices: [{ delta: { content: "BI menahan suku bunga 【2" } }],
+        };
+        yield { choices: [{ delta: { content: "†L1-L4】" } }] };
+        yield { choices: [{ delta: { content: "." } }] };
+      }
+      createCompletionMock.mockResolvedValueOnce(fakeOpenRouterStream());
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        now: () => fixedNow,
+        storyChatAgent: createOpenRouterStoryChatAgent(
+          "test-key",
+          "openai/gpt-oss-120b",
+          silentLogger,
+        ),
+      });
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Bagaimana respons pasar?" })
+        .buffer(true);
+
+      expect(postRes.status).toBe(200);
+      const events = parseSseEvents(postRes.text);
+      expect(events[0]?.event).toBe("message_start");
+      expect(events.at(-2)?.event).toBe("sources");
+      expect(events.at(-1)?.event).toBe("message_end");
+      const middleEvents = events.slice(1, -2);
+      expect(middleEvents.length).toBeGreaterThan(0);
+      expect(middleEvents.every((e) => e.event === "delta")).toBe(true);
+
+      const streamedText = events
+        .filter((e) => e.event === "delta")
+        .map((e) => (e.data as { text: string }).text)
+        .join("");
+      expect(streamedText).toBe("BI menahan suku bunga.");
+
+      const sourcesEvent = events.find((e) => e.event === "sources");
+      expect(sourcesEvent?.data).toEqual({
+        citations: [
+          {
+            title: "Detik: Artikel Sumber 2",
+            url: "https://example.com/news/2",
+          },
+        ],
+      });
+
+      const getRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.data.messages).toHaveLength(2);
+      expect(getRes.body.data.messages[1].content).toBe(
+        "BI menahan suku bunga.",
+      );
+      expect(getRes.body.data.messages[1].citations).toEqual([
+        {
+          title: "Detik: Artikel Sumber 2",
+          url: "https://example.com/news/2",
+        },
+      ]);
+    });
+
+    it("emits message_start + error with zero deltas/sources, persists 0 messages, and refunds DailyQuota on marker-only stream", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const authVerifier = createFakeAuthVerifier({
+        "token-a": {
+          ok: true,
+          user: { id: userAId, email: "a@example.com", displayName: "User A" },
+        },
+      });
+
+      async function* markerOnlyStream() {
+        yield { choices: [{ delta: { content: "【1†L1-L4】" } }] };
+        yield { choices: [{ delta: { content: " [2] " } }] };
+      }
+      createCompletionMock.mockResolvedValueOnce(markerOnlyStream());
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier,
+        dailyQuotaLimit: 5,
+        now: () => fixedNow,
+        storyChatAgent: createOpenRouterStoryChatAgent(
+          "test-key",
+          "openai/gpt-oss-120b",
+          silentLogger,
+        ),
+      });
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Apa intinya?" })
+        .buffer(true);
+
+      expect(postRes.status).toBe(200);
+      const events = parseSseEvents(postRes.text);
+      expect(events.map((e) => e.event)).toEqual(["message_start", "error"]);
+      expect(events[1].data).toEqual({
+        code: "AI_PROVIDER_ERROR",
+        message: "Failed to generate AI response",
+      });
+
+      const savedMessages = await prisma.chatMessage.findMany({
+        orderBy: { sequence: "asc" },
+      });
+      expect(savedMessages).toHaveLength(0);
+
+      const getRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.data.quota.remaining).toBe(5);
+      expect(getRes.body.data.quota.used).toBe(0);
     });
   });
 });

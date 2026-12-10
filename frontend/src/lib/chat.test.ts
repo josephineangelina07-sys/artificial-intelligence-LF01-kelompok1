@@ -45,6 +45,79 @@ describe("chatHelpers formatter", () => {
       assert.equal(blocks[2].items.length, 2);
     }
   });
+
+  it("strips legacy full-width and numeric citation markers and collapses stray punctuation spacing", () => {
+    const blocks = parseChatBlocks(
+      [
+        "Harga beras naik 【2†L1-L4】 , lalu stabil 【1†L19-L22】 .",
+        "Apakah berdampak 【1】 ? Ya [1] ! Perhatikan [1, 2] ; rinciannya 【1†L4-L9】【1†L13-L16】 :",
+        "- Poin **penting** [1] ; tetap akurat.",
+        "1. Langkah **pertama** 【2†L1-L4】.",
+      ].join("\n"),
+    );
+
+    assert.deepEqual(blocks, [
+      {
+        type: "paragraph",
+        lines: [
+          [{ type: "text", text: "Harga beras naik, lalu stabil." }],
+          [{ type: "text", text: "Apakah berdampak? Ya! Perhatikan; rinciannya:" }],
+        ],
+      },
+      {
+        type: "unordered-list",
+        items: [
+          [
+            { type: "text", text: "Poin " },
+            { type: "strong", text: "penting" },
+            { type: "text", text: "; tetap akurat." },
+          ],
+        ],
+      },
+      {
+        type: "ordered-list",
+        items: [
+          [
+            { type: "text", text: "Langkah " },
+            { type: "strong", text: "pertama" },
+            { type: "text", text: "." },
+          ],
+        ],
+      },
+    ]);
+  });
+
+  it("preserves non-citation brackets and unclosed streaming bold during sanitization", () => {
+    const blocks = parseChatBlocks(
+      [
+        "[Update] Rapat pukul 14.00 [WIB] pada [1 Mei] **sedang berlangsung",
+        "",
+        "【1†L1-L4】 Awal baris setelah marker.",
+      ].join("\n"),
+    );
+
+    assert.deepEqual(blocks, [
+      {
+        type: "paragraph",
+        lines: [
+          [
+            {
+              type: "text",
+              text: "[Update] Rapat pukul 14.00 [WIB] pada [1 Mei] **sedang berlangsung",
+            },
+          ],
+        ],
+      },
+      {
+        type: "paragraph",
+        lines: [[{ type: "text", text: "Awal baris setelah marker." }]],
+      },
+    ]);
+  });
+
+  it("returns empty blocks for marker-only legacy strings", () => {
+    assert.deepEqual(parseChatBlocks("【1†L4-L9】【2】 [1, 2] "), []);
+  });
 });
 
 describe("chatReducer", () => {

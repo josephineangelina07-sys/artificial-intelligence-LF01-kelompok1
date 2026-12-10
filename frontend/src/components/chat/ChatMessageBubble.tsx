@@ -1,7 +1,6 @@
 "use client";
 
 import type { ChatUiMessage } from "@/lib/chatHelpers";
-import { SourceChip } from "@/components/digest/SourceChip";
 import { ChatFormattedText } from "./ChatFormattedText";
 
 interface ChatMessageBubbleProps {
@@ -37,14 +36,19 @@ export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
       {message.citations && message.citations.length > 0 ? (
         <div
           aria-label="Kutipan sumber"
-          className="mt-2 flex max-w-[92%] flex-wrap gap-1.5"
+          className="mt-2 flex w-full max-w-[92%] min-w-0 flex-wrap gap-1.5"
         >
           {message.citations.map((citation, idx) => (
-            <SourceChip
+            <a
               key={`${citation.url}-${idx}`}
-              name={citation.title}
               href={citation.url}
-            />
+              target="_blank"
+              rel="noopener noreferrer"
+              title={citation.title}
+              className="inline-flex max-w-full min-w-0 items-center rounded-source border border-line bg-source-bg px-2.5 py-1 text-[12px] font-medium leading-[16px] text-source-text transition-opacity hover:opacity-85"
+            >
+              <span className="truncate">{citation.title}</span>
+            </a>
           ))}
         </div>
       ) : null}
