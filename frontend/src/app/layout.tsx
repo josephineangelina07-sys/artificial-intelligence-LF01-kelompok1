@@ -25,7 +25,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NewsBit",
+  title: "NewsBit — Berita Hari Ini",
   description:
     "Rangkuman berita Indonesia dari berbagai sumber, bisa dipahami dalam 15 detik.",
 };

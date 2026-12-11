@@ -4,14 +4,14 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The deploy workflow accepts `workflow_dispatch` with an optional `sha` input. When given, it skips the build and the migrations and deploys that SHA's images. When omitted, it deploys the current `main` HEAD the normal way.
 - [x] A dispatch with a SHA that has no image in GHCR fails early with a clear message, before touching the VPS.
 - [x] Manual and automatic deploys share the same concurrency group.
 - [x] After a successful smoke check, images on the VPS are pruned, keeping the currently running tag and the previous one.
 - [x] The deployment guide gains a "Rollback" section. It says rollback does not reverse migrations.
-- [ ] Demo: roll back to the previous SHA from the Actions UI, see the site serve the older version, then roll forward again.
+- [x] Demo: roll back to the previous SHA from the Actions UI, see the site serve the older version, then roll forward again.
 
 ## Comments
 
@@ -20,4 +20,4 @@
 - `deploy/prune-images.sh` runs after the smoke check and keeps the running tag and the previous good one (tracked in `/opt/newsbit/.release-current` and `.release-previous`).
 - Dispatch without a SHA does not run the CI checks; the guide says so.
 - Verified locally: actionlint and shellcheck clean, pruning exercised with throwaway image tags, `remote-deploy.sh` run in both modes against a stub `docker`.
-- Not verified: the dispatch flow on GitHub and the Demo criterion.
+- Demo on production (2026-12-11 WIB): run 48613619410 rolled back to `d955ec3` (build skipped, migrations skipped, health check passed, `c310f4b` kept as previous); run 48614920791 rolled forward to `c310f4b`. Checked from the run logs; the two versions look the same in the browser.
