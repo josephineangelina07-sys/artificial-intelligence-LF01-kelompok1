@@ -25,11 +25,10 @@ function HomeFeedFallback() {
         <SkeletonCard variant="brief" />
       </div>
       <div className="mt-4 hidden lg:grid lg:grid-cols-12 lg:gap-4">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-6 xl:col-span-7">
           <SkeletonCard variant="lead" />
         </div>
-        <div className="flex flex-col gap-3 lg:col-span-5">
-          <SkeletonCard variant="brief" />
+        <div className="grid grid-rows-3 gap-4 lg:col-span-6 xl:col-span-5">
           <SkeletonCard variant="brief" />
           <SkeletonCard variant="brief" />
           <SkeletonCard variant="brief" />

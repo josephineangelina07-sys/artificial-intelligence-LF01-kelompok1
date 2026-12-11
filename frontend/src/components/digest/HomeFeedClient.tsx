@@ -28,6 +28,12 @@ import { MobileStoryDeck } from "./MobileStoryDeck";
 import { StoryCard } from "./StoryCard";
 import { TopicChipBar, type TopicFilterValue } from "./TopicChipBar";
 
+const SIDE_ROWS_CLASS: Record<1 | 2 | 3, string> = {
+  1: "grid-rows-1",
+  2: "grid-rows-2",
+  3: "grid-rows-3",
+};
+
 const CANONICAL_SLUGS = new Set<string>([
   "nasional",
   "ekonomi",
@@ -80,7 +86,7 @@ function FrontPageSkeleton() {
         <div className="lg:col-span-6 xl:col-span-7">
           <SkeletonCard variant="lead" />
         </div>
-        <div className="flex flex-col gap-3 lg:col-span-6 xl:col-span-5">
+        <div className="grid grid-rows-3 gap-4 lg:col-span-6 xl:col-span-5">
           <SkeletonCard variant="brief" />
           <SkeletonCard variant="brief" />
           <SkeletonCard variant="brief" />
@@ -466,7 +472,11 @@ export function HomeFeedClient() {
                         onToggleBookmark={handleToggleBookmark}
                       />
                     </div>
-                    <div className="col-span-6 flex flex-col justify-between gap-3 xl:col-span-5">
+                    <div
+                      className={`col-span-6 grid gap-4 xl:col-span-5 ${
+                        SIDE_ROWS_CLASS[desktopSideStories.length as 1 | 2 | 3]
+                      }`}
+                    >
                       {desktopSideStories.map((story) => (
                         <StoryCard
                           key={story.id}

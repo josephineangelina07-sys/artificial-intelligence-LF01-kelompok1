@@ -146,7 +146,7 @@ export function StoryCard({
 
   if (variant === "brief") {
     return (
-      <article className={`${CARD_SURFACE_CLASS} flex items-stretch gap-3 p-3.5`}>
+      <article className={`${CARD_SURFACE_CLASS} flex h-full items-stretch gap-3 p-3.5`}>
         <StoryThumbnail
           imageUrl={story.imageUrl}
           topicSlug={story.topic.slug}
@@ -188,7 +188,7 @@ export function StoryCard({
                 {storylineUpdateText}
               </p>
             ) : (
-              <p className="mt-1.5 hidden truncate text-left text-[14px] leading-[19px] text-ink/80 lg:block">
+              <p className="mt-1.5 hidden text-left text-[14px] leading-[19px] text-ink/80 lg:line-clamp-2">
                 {story.summary}
               </p>
             )}
