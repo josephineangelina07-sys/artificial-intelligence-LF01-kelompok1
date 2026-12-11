@@ -159,6 +159,8 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 
 Backend values that must never reach git or the images: everything in this file.
 
+Write values **without quotes** (`DATABASE_URL=postgresql://...`, not `DATABASE_URL='postgresql://...'`). The deploy script reads `DIRECT_DATABASE_URL` as plain text, so quotes become part of the URL and Prisma fails with `P1013: The scheme is not recognized`.
+
 ### 2.3 Supabase connection strings
 
 Open the Supabase dashboard, your project, **Connect** (top bar). The dialog lists the connection strings; copy them from there rather than building them by hand, and replace the password placeholder with your database password (URL-encode special characters).
@@ -300,6 +302,9 @@ Troubleshooting:
 - `curl` fails with a TLS error: `docker compose logs caddy` shows the certificate request. Almost always DNS not propagated yet, or ports 80/443 blocked at the provider's firewall.
 - Backend not healthy: `docker compose logs backend` (most often a bad `DATABASE_URL` or missing key in `backend.env`).
 - Migration fails to connect: check you used the 5432 string and that the VPS can reach it (IPv6 note in 2.3).
+- Migration fails with `P3018` and `column ... already exists`: the schema was changed outside Prisma Migrate. Check that the database already has everything the migration's SQL would create, then record it with `prisma migrate resolve --applied <migration name>` in the same one-off container and run `migrate deploy` again.
+- Editing env files during the smoke run: edit the real files in `/opt/newsbit`, not the links in `src/deploy`. `sed -i` on a link replaces it with a separate copy, and the automated deploy never sees the change.
+- Google login ends up on `localhost`: in Supabase, **Authentication > URL Configuration**, set **Site URL** to `https://<domain>` and add `https://<domain>/**` to **Redirect URLs**.
 
 ## 6. Automated deploy
 
@@ -328,6 +333,8 @@ Besides `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, optional `VPS_PORT` and the `NEXT
    ```bash
    ssh-keyscan -p <port> <host>      # for port 22: ssh-keyscan <vps-ip>
    ```
+
+   The `ssh-keyscan` shipped with Windows can fail with `unsupported KEX method` and print no key. In that case, after logging in once, copy the server's line from `%USERPROFILE%\.ssh\known_hosts`.
 
    Compare the fingerprint with the one the server reports, for example from the provider console or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the VPS, against `ssh-keyscan -p <port> <host> | ssh-keygen -lf -` on your machine. Only if they match, save the output lines as the secret value.
 2. **`PRODUCTION_URL` (variable).** `https://<domain>`.
