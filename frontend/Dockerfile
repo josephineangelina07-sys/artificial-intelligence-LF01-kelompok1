@@ -6,6 +6,7 @@
 # - BACKEND_URL: target of the `/api/*` rewrite. It is also read at runtime by
 #   server-side API calls, so set the same value in the container environment.
 # - NEXT_PUBLIC_SUPABASE_*: inlined into the browser bundle (public values only).
+# - NEXT_PUBLIC_SITE_URL: public origin, used for absolute og:image URLs.
 
 FROM node:24-bookworm-slim AS base
 WORKDIR /app
@@ -19,9 +20,11 @@ FROM base AS build
 ARG BACKEND_URL=http://backend:3006
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+ARG NEXT_PUBLIC_SITE_URL
 ENV BACKEND_URL=$BACKEND_URL \
   NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
-  NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+  NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
+  NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx next build

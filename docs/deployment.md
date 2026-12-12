@@ -133,6 +133,7 @@ Start from [deploy/.env.example](../deploy/.env.example):
 | `IMAGE_TAG` | The commit SHA to run. The deploy workflow sets it on every deploy (see "Automated deploy" below); for the manual smoke run use `local`. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL (Project Settings > API). Public value; used as a frontend **build** argument. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The Supabase anon (public) key from the same page. Public value; build argument. |
+| `NEXT_PUBLIC_SITE_URL` | `https://<domain>`. Build argument for manual builds only; automated deploys take it from the `PRODUCTION_URL` variable. Used for absolute link-preview image URLs. |
 
 ### 2.2 `/opt/newsbit/backend.env` (backend runtime config, passed to the container)
 
@@ -187,7 +188,7 @@ Repository **Settings > Secrets and variables > Actions**.
 | `VPS_SSH_KEY` | Secret | Deploy workflow | Full contents of the **private** key `newsbit_deploy` from 1.3, including the `BEGIN`/`END` lines. |
 | `VPS_KNOWN_HOSTS` | Secret | Deploy workflow | The server's SSH host key line(s), so the runner can verify it is talking to your VPS. How to produce it: see "Automated deploy". |
 | `VPS_PORT` | Secret (optional) | Deploy workflow | SSH port; omit if it is 22. |
-| `PRODUCTION_URL` | Variable | Deploy workflow smoke check | `https://<domain>` (a trailing slash is ignored). |
+| `PRODUCTION_URL` | Variable | Deploy workflow smoke check, and frontend image build arg `NEXT_PUBLIC_SITE_URL` | `https://<domain>` (a trailing slash is ignored). Link previews (WhatsApp, Facebook, X) use it to build the absolute `og:image` URL. |
 | `DEPLOY_ENABLED` | Variable | [ci.yml](../.github/workflows/ci.yml) | Set to `true` to deploy on every push to `main`. Leave unset until the smoke run in section 5 has passed. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Variable | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value (it is inlined in the browser bundle). The workflow reads `vars.`, so create it as a variable. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Variable | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value. Create it as a variable. |
