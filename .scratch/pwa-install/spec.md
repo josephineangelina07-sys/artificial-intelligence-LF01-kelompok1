@@ -71,11 +71,11 @@ newsbit.site becomes an installable web app. In Chrome and Edge, on desktop and 
 
 **Icons**
 
-- The existing 192×192 app icon is reused.
-- A new 512×512 standard icon is added.
-- A new 512×512 maskable icon is added: the logo sits inside the central 80% safe zone on a solid `#f5f0e6` background, so Android launchers can crop it to any shape without cutting the logo.
-- Source: the existing 500×500 logo scaled up to 512. The maintainer confirmed on 2026-12-13 that this is good enough, so no higher-resolution original is needed.
-- The existing favicon, the Apple touch icon (180×180, used by Safari's "Add to Home Screen") and the Open Graph image are unchanged.
+- Source: a dedicated NewsBit app logo supplied by the maintainer on 2026-12-13 (512×512, a paper-tile illustration on a solid `#f5f0e6` background). It replaces the earlier plan to scale up the 500×500 site logo.
+- The manifest's 192×192 and 512×512 `any` icons come straight from it.
+- The 512×512 `maskable` icon has the tile scaled to about 85% on the same `#f5f0e6` background. At full size the tile's rounded corners poke slightly outside the 80% safe circle.
+- The Apple touch icon (180×180, used by Safari's "Add to Home Screen") is regenerated from the same logo, so installed icons match on every platform.
+- The browser-tab favicon and the Open Graph image are unchanged.
 
 **Service worker**
 

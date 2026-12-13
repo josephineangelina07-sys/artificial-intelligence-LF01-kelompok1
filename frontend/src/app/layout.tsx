@@ -1,7 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fraunces, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
+import {
+  APP_THEME_COLOR,
+  SITE_DESCRIPTION,
+  SITE_TITLE,
+} from "@/lib/appManifest";
 import "./globals.css";
 
 const fraunces = Fraunces({
@@ -25,10 +30,6 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
-const SITE_TITLE = "NewsBit — Berita Hari Ini";
-const SITE_DESCRIPTION =
-  "Rangkuman berita Indonesia dari berbagai sumber, bisa dipahami dalam 15 detik.";
-
 // Social previews (WhatsApp, Facebook, X) need an absolute og:image URL.
 // The file-based icon and opengraph-image in this folder are resolved
 // against this base.
@@ -50,6 +51,11 @@ export const metadata: Metadata = {
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
   },
+};
+
+// Colors the browser/app window chrome before the manifest loads.
+export const viewport: Viewport = {
+  themeColor: APP_THEME_COLOR,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
