@@ -32,3 +32,5 @@ Pending manual checks (browser only):
 - [ ] Chrome desktop shows the install button. Installing opens a standalone window on `/`.
 - [ ] Google sign-in inside the installed window returns to the app window.
 - [ ] Lighthouse reports installable.
+
+**2026-12-13, production fix.** On newsbit.site the manifest loaded but `/icons/*.png`, `/sw.js` and `/logo.png` returned 404, so Chrome showed no install button. The cause: the frontend Dockerfile's runtime stage never copied `public/` (Next.js standalone output leaves it out). The `COPY ... /app/public ./public` line is now active. Docker wasn't running locally, so the image was not rebuilt here. Verify after the next deploy.

@@ -35,8 +35,9 @@ ENV NODE_ENV=production \
   PORT=3005
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
-# There is no `public/` folder yet. If one is added, copy it here:
-# COPY --from=build --chown=node:node /app/public ./public
+# Standalone output leaves out `public/`. Without this copy, the PWA icons,
+# the service worker (sw.js) and logo.png all 404 in production.
+COPY --from=build --chown=node:node /app/public ./public
 USER node
 EXPOSE 3005
 CMD ["node", "server.js"]
