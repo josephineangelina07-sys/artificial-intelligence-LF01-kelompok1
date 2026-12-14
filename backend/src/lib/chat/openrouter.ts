@@ -3,7 +3,7 @@ import { z } from "zod";
 import { parsePositiveIntEnv } from "../factCheck/config.js";
 // Cycle with factCheck/pipeline (it imports sanitizeChatText); both sides
 // only use the other's exports at call time, so ESM resolves it safely.
-import { normalizeUrlForComparison } from "../factCheck/pipeline.js";
+import { normalizeUrlForComparison } from "../urls.js";
 import type { WebSearcher, WebSearchResult } from "../factCheck/tavily.js";
 import type { StoryBrief } from "../ingest/openrouter.js";
 import type { Logger } from "../logger.js";
