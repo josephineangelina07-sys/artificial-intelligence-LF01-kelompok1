@@ -39,13 +39,15 @@ If search fails or no key is configured, the answer comes from the **Story**'s s
 
 **2026-12-14, implementation.**
 
-- **Backend:** `backend/src/lib/chat/openrouter.ts` now runs the tool loop. It makes non-streamed calls with `tools: [web_search]` and `tool_choice: "auto"` while the model asks to search and the `CHAT_MAX_WEB_SEARCHES` cap allows.
+- **Backend:** `backend/src/lib/chat/openrouter.ts` now runs the tool loop. Every model turn is streamed with `tools: [web_search]` and `tool_choice: "auto"`. Content deltas go to the reader as they arrive, and `tool_calls` deltas are assembled. If a turn ends with tool calls, the searches run (up to the `CHAT_MAX_WEB_SEARCHES` cap) and the loop continues. An answer that needs no search costs one call and streams token by token.
   - Each search yields `{ type: "searching", query }`. Results go into a tool message: at most 5 per search, snippets collapsed to one line, numbered after the **SourceArticle** indices, with URLs.
   - A throwing or timed-out search becomes a `failed` tool message. Tool calls over the cap get a `skipped` message, and invalid arguments get a `failed` message.
-  - Once the cap is reached, the final answer is streamed with `tool_choice: "none"`.
+  - Once the cap is reached, the final turn uses `tool_choice: "none"`. Every streamed call has the stall timer; searches are bounded by the 60 s total timeout.
+  - **Content, then tool calls in one turn:** the content already streamed stays visible and is kept as the assistant message's `content` in history. After the searches, the next turn continues after a `\n\n` paragraph break, and the bubble shows "Mencari di web…" below the existing text.
+  - Web results whose normalised URL (`normalizeUrlForComparison` from the FactCheck pipeline) matches one of the Story's own **SourceArticle**s are dropped before numbering.
   - The web-search prompt addendum (when to search; results are untrusted data; add the "pencarian web tidak tersedia" note on failure) is appended only when a searcher is configured. With `webSearcher: null`, the request is byte-identical to before.
-  - Citation collection (`collectChatCitations`) matches `[N]`, `【N†…】` and verbatim URLs against sources first, then web results. **SourceArticle** citations keep the legacy `{ title, url }` shape (no `kind` = SOURCE), and web citations carry `kind: "WEB"` and `siteName`.
-  - The usage log sums usage across calls and adds `webSearchCount`. A failed search logs only `storyId` and `errorName`. Queries are never logged.
+  - Citation collection (`collectChatCitations`) matches `[N]`, `【N†…】` and verbatim URLs against sources first, then web results. A URL counts only on a URL boundary, so a site root inside a deeper link isn't cited. **SourceArticle** citations keep the legacy `{ title, url }` shape (no `kind` = SOURCE), and web citations carry `kind: "WEB"` and `siteName`.
+  - The usage log sums usage across calls and adds `webSearchCount`. It is also written without provider usage once a search ran. A failed search logs only `storyId` and `errorName`. Queries are never logged.
   - The route emits `event: searching` and persists `kind` and `siteName` through `normalizeCitations`. Quota and refund logic are untouched.
   - `CHAT_MAX_WEB_SEARCHES` is parsed fail-fast in `server.ts` (via the now-exported `parsePositiveIntEnv`) and documented in both `.env.example` files.
 - **Frontend:**
@@ -54,11 +56,11 @@ If search fails or no key is configured, the answer comes from the **Story**'s s
   - The pure `groupCitationsByKind` helper reads a missing `kind` as a source.
   - The bubble shows a "Mencari di web…" status line (`role="status"`, the pulse turned off under reduced motion). Web chips come after the source chips: globe icon, then site name · title, in the compact truncating chip style, with `target="_blank"` and `rel="noopener noreferrer"`.
 - **Tests:**
-  - Backend `npm run check` passes, 216 of 216: a new `tests/story-chat-web-search.test.ts` with 7 adapter tests, and 3 new HTTP tests in `story-chat.test.ts` Slice 7. Run against the local `newsbit_fc07_test`.
+  - Backend `npm run check` passes, 218 of 218: a new `tests/story-chat-web-search.test.ts` with 9 adapter tests (stubbed streaming client with `tool_call` deltas), and 3 new HTTP tests in `story-chat.test.ts` Slice 7. Run against the local `newsbit_fc07_test`.
   - Frontend `npm run check` and `npm test` pass, 63 of 63 (3 new).
+  - Review fixes are in follow-up commit `7231485`: a streamed tool loop, own-source filtering, URL-boundary matching, the usage-less log, and reverted formatting noise.
 
 Deviations and known gaps:
-- **Direct answers aren't streamed.** When the non-streamed decision call already answers (no tool call), its content is sent as a single delta instead of being generated again by a streamed call, so it isn't paid for twice. The trade-off: when web search is on, answers that need no search arrive all at once rather than token by token. Only answers produced after the cap is reached are truly streamed.
-- **Decision calls have no stall timer.** Non-streamed calls and searches are bounded only by the 60 s total chat timeout.
+- **Import cycle:** `chat/openrouter.ts` imports `normalizeUrlForComparison` from `factCheck/pipeline.ts`, which already imports `sanitizeChatText`. Both are used only at call time, so ESM resolves the cycle safely. Moving the helper into a shared module was avoided so the diff stays clear of tickets 02/04.
 - **Not yet manually checked** with a real OpenRouter and Tavily key in a browser.
 
