@@ -296,6 +296,7 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
           completionTokens: 40,
           totalTokens: 340,
           cost: 0.000015,
+          webSearchCount: 0,
         },
       },
     ]);
@@ -1062,7 +1063,7 @@ describe("OpenRouter client, routing, and token usage structured logging", () =>
       })) {
         if (chunk.type === "delta") {
           deltas.push(chunk.text);
-        } else {
+        } else if (chunk.type === "citations") {
           citations = chunk.citations;
         }
       }

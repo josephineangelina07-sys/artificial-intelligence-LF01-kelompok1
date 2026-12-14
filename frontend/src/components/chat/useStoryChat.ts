@@ -126,6 +126,8 @@ export function useStoryChat({ storyId, enabled }: UseStoryChatOptions) {
                   userMessageId: evt.data.userMessageId,
                   assistantMessageId: evt.data.assistantMessageId,
                 });
+              } else if (evt.event === "searching") {
+                dispatch({ type: "STREAM_SEARCHING", query: evt.data.query });
               } else if (evt.event === "delta") {
                 dispatch({ type: "STREAM_DELTA", text: evt.data.text });
               } else if (evt.event === "sources") {
@@ -223,6 +225,7 @@ export function useStoryChat({ storyId, enabled }: UseStoryChatOptions) {
   return {
     state,
     isLoading,
+    isSearching: state.searchingQuery !== null,
     reloadThread,
     sendMessage,
     stopStreaming,

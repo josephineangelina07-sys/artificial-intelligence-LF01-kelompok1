@@ -327,7 +327,7 @@ Only Caddy publishes ports, so the backend is reachable only through the fronten
 - [x] VPS deployment with CI/CD and a scheduled ingest
 - [ ] AI usage summary logging and tunable limits for cost control
 - [ ] Standalone fact-checks (`/fact-checks`)
-- [ ] Web-search grounding in Story Chat
+- [x] Web-search grounding in Story Chat
 - [ ] Custom topics
 - [ ] Pinned chat messages
 - [ ] Multi-tier quotas

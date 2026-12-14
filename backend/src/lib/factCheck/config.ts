@@ -12,7 +12,7 @@ export const FACT_CHECK_FALLBACK_CHECKER_NAME = "Pembaca NewsBit";
 export const FACT_CHECK_NO_EVIDENCE_EXPLANATION =
   "Belum ada sumber web independen yang secara langsung membahas klaim ini, sehingga klaim tersebut belum dapat diverifikasi.";
 
-function parsePositiveIntEnv(
+export function parsePositiveIntEnv(
   raw: string | undefined,
   defaultValue: number,
   envName: string,

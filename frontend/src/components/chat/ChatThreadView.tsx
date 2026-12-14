@@ -145,8 +145,14 @@ export function ChatThreadView({
             </div>
           </div>
         ) : (
-          state.messages.map((msg) => (
-            <ChatMessageBubble key={msg.id} message={msg} />
+          state.messages.map((msg, idx) => (
+            <ChatMessageBubble
+              key={msg.id}
+              message={msg}
+              isSearching={
+                chat.isSearching && idx === state.messages.length - 1
+              }
+            />
           ))
         )}
 

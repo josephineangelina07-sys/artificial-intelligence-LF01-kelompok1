@@ -37,6 +37,7 @@ import {
   type StoryChatStreamChunk,
   type StoryChatStreamInput,
 } from "../src/lib/chat/openrouter.js";
+import type { WebSearcher } from "../src/lib/factCheck/tavily.js";
 import type { Logger } from "../src/lib/logger.js";
 import {
   ensureTestDatabaseReady,
@@ -1001,6 +1002,254 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
       expect(getRes.status).toBe(200);
       expect(getRes.body.data.quota.remaining).toBe(5);
       expect(getRes.body.data.quota.used).toBe(0);
+    });
+  });
+
+  describe("Slice 7: Web search in Story chat (ADR-0012)", () => {
+    const tokenA = {
+      "token-a": {
+        ok: true as const,
+        user: { id: userAId, email: "a@example.com", displayName: "User A" },
+      },
+    };
+
+    beforeEach(() => {
+      createCompletionMock.mockReset();
+    });
+
+    it("streams a searching event, persists SOURCE + WEB citations, returns them via GET, and spends one quota unit", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier: createFakeAuthVerifier(tokenA),
+        dailyQuotaLimit: 5,
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "searching", query: "kurs rupiah hari ini" };
+            yield { type: "searching", query: "BI rate Desember" };
+            yield { type: "delta", text: "Rupiah menguat tipis." };
+            yield {
+              type: "citations",
+              citations: [
+                {
+                  title: "CNN Indonesia: Artikel Sumber 1",
+                  url: "https://example.com/news/1",
+                },
+                {
+                  kind: "WEB",
+                  title: "Kurs Rupiah Hari Ini",
+                  url: "https://www.kontan.co.id/kurs",
+                  siteName: "kontan.co.id",
+                },
+              ],
+            };
+          },
+        },
+      });
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Benarkah rupiah menguat hari ini?" })
+        .buffer(true);
+
+      expect(postRes.status).toBe(200);
+      const events = parseSseEvents(postRes.text);
+      expect(events.map((e) => e.event)).toEqual([
+        "message_start",
+        "searching",
+        "searching",
+        "delta",
+        "sources",
+        "message_end",
+      ]);
+      expect(events[1].data).toEqual({ query: "kurs rupiah hari ini" });
+      expect(events[2].data).toEqual({ query: "BI rate Desember" });
+
+      const expectedCitations = [
+        {
+          title: "CNN Indonesia: Artikel Sumber 1",
+          url: "https://example.com/news/1",
+        },
+        {
+          kind: "WEB",
+          title: "Kurs Rupiah Hari Ini",
+          url: "https://www.kontan.co.id/kurs",
+          siteName: "kontan.co.id",
+        },
+      ];
+      expect(events[4].data).toEqual({ citations: expectedCitations });
+      expect((events[5].data as { quota: { used: number } }).quota.used).toBe(
+        1,
+      );
+
+      const saved = await prisma.chatMessage.findMany({
+        where: { role: "ASSISTANT" },
+        select: { citations: true },
+      });
+      expect(saved).toEqual([{ citations: expectedCitations }]);
+
+      const getRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.data.messages[1].citations).toEqual(expectedCitations);
+      expect(getRes.body.data.quota).toMatchObject({ used: 1, remaining: 4 });
+    });
+
+    it("still loads legacy citation rows that have no kind", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      await prisma.user.create({
+        data: { id: userAId, email: "a@example.com", displayName: "User A" },
+      });
+      const thread = await prisma.chatThread.create({
+        data: { userId: userAId, storyId },
+        select: { id: true },
+      });
+      const legacyCitations = [
+        {
+          title: "CNN Indonesia: Artikel Sumber 1",
+          url: "https://example.com/news/1",
+        },
+      ];
+      await prisma.chatMessage.create({
+        data: { threadId: thread.id, role: "USER", content: "Apa intinya?" },
+      });
+      await prisma.chatMessage.create({
+        data: {
+          threadId: thread.id,
+          role: "ASSISTANT",
+          content: "BI menahan suku bunga.",
+          citations: legacyCitations,
+        },
+      });
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier: createFakeAuthVerifier(tokenA),
+        now: () => fixedNow,
+        storyChatAgent: {
+          async *streamReply() {
+            yield { type: "delta", text: "unused" };
+          },
+        },
+      });
+
+      const getRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.data.messages).toHaveLength(2);
+      expect(getRes.body.data.messages[1].citations).toEqual(legacyCitations);
+    });
+
+    it("runs the real adapter tool loop with a fake WebSearcher end to end", async () => {
+      const { storyId } = await seedStoryWithArticles();
+      const searchedQueries: string[] = [];
+      const webSearcher: WebSearcher = {
+        async search(query) {
+          searchedQueries.push(query);
+          return [
+            {
+              title: "Kurs Rupiah Hari Ini",
+              url: "https://www.kontan.co.id/kurs",
+              snippet: "Rupiah ditutup menguat.",
+              siteName: "kontan.co.id",
+            },
+          ];
+        },
+      };
+
+      async function* toolCallTurn() {
+        yield {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call-1",
+                    type: "function",
+                    function: {
+                      name: "web_search",
+                      arguments: JSON.stringify({ query: "kurs rupiah" }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      }
+      async function* answerTurn() {
+        yield {
+          choices: [{ delta: { content: "Rupiah ditutup menguat [3]." } }],
+        };
+        yield {
+          choices: [{ delta: { content: " BI menahan suku bunga [1]." } }],
+        };
+      }
+      createCompletionMock
+        .mockResolvedValueOnce(toolCallTurn())
+        .mockResolvedValueOnce(answerTurn());
+
+      const app = createApp({
+        prisma,
+        logger: silentLogger,
+        authVerifier: createFakeAuthVerifier(tokenA),
+        dailyQuotaLimit: 5,
+        now: () => fixedNow,
+        storyChatAgent: createOpenRouterStoryChatAgent(
+          "test-key",
+          "openai/gpt-oss-120b",
+          silentLogger,
+          { webSearcher, maxWebSearches: 2 },
+        ),
+      });
+
+      const postRes = await request(app)
+        .post(`/api/v1/stories/${storyId}/chat/messages`)
+        .set("Authorization", "Bearer token-a")
+        .send({ content: "Benarkah rupiah menguat?" })
+        .buffer(true);
+
+      expect(postRes.status).toBe(200);
+      const events = parseSseEvents(postRes.text);
+      const eventNames = events.map((e) => e.event);
+      expect(eventNames.slice(0, 2)).toEqual(["message_start", "searching"]);
+      expect(eventNames.slice(-2)).toEqual(["sources", "message_end"]);
+      const deltas = events.filter((e) => e.event === "delta");
+      expect(deltas.length).toBe(eventNames.length - 4);
+      expect(searchedQueries).toEqual(["kurs rupiah"]);
+      expect(
+        deltas.map((e) => (e.data as { text: string }).text).join(""),
+      ).toBe("Rupiah ditutup menguat. BI menahan suku bunga.");
+      expect(events.at(-2)?.data).toEqual({
+        citations: [
+          {
+            title: "CNN Indonesia: Artikel Sumber 1",
+            url: "https://example.com/news/1",
+          },
+          {
+            kind: "WEB",
+            title: "Kurs Rupiah Hari Ini",
+            url: "https://www.kontan.co.id/kurs",
+            siteName: "kontan.co.id",
+          },
+        ],
+      });
+
+      const getRes = await request(app)
+        .get(`/api/v1/stories/${storyId}/chat`)
+        .set("Authorization", "Bearer token-a");
+      expect(getRes.body.data.messages[1].citations[1]).toMatchObject({
+        kind: "WEB",
+        siteName: "kontan.co.id",
+      });
+      expect(getRes.body.data.quota).toMatchObject({ used: 1, remaining: 4 });
     });
   });
 });
