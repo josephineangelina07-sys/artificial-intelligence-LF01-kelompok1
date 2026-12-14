@@ -45,11 +45,10 @@ export function VerdictBadge({ verdict }: { verdict: FactCheckVerdict }) {
 }
 
 /**
- * Compact verdict pill for Story cards, linking to the Story's FactCheck
- * section. Negative vertical margin keeps the 24px pill from growing the 11px
- * metadata row it sits in; an invisible `after:` layer widens the tap area to
- * 40px, the DESIGN.md chip minimum. Callers render nothing for unchecked
- * Stories, so those cards keep their exact layout.
+ * Compact verdict pill for Story cards, on its own line under the headline,
+ * linking to the Story's FactCheck section. The 24px pill is its own hit area
+ * (WCAG 2.5.8), so it never overlaps the headline's stretched link. Callers
+ * render nothing for unchecked Stories, so those cards keep their layout.
  */
 export function VerdictBadgeLink({
   storyId,
@@ -64,11 +63,15 @@ export function VerdictBadgeLink({
     <Link
       href={buildFactCheckUrl(storyId)}
       aria-label={formatVerdictBadgeLabel(verdict)}
-      title={formatVerdictBadgeLabel(verdict)}
-      className={`relative z-10 -my-1 inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 font-sans text-[11.5px] font-semibold normal-case leading-none tracking-normal transition-colors hover:border-current after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] ${TONE_CLASSES[display.tone]}`}
+      className={`relative z-10 inline-flex h-6 max-w-full items-center gap-1 rounded-full border px-2 font-sans text-[11.5px] font-semibold normal-case leading-none tracking-normal transition-colors hover:border-current ${TONE_CLASSES[display.tone]}`}
     >
-      <Icon size={12} strokeWidth={2} aria-hidden="true" />
-      <span className="whitespace-nowrap">{display.label}</span>
+      <Icon
+        size={12}
+        strokeWidth={2}
+        className="shrink-0"
+        aria-hidden="true"
+      />
+      <span className="truncate">{display.label}</span>
     </Link>
   );
 }

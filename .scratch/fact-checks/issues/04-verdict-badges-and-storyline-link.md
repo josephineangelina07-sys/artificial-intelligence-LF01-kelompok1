@@ -54,3 +54,18 @@ Known gaps:
 - **Not checked in a browser.** The badge has not been viewed at 390px or 1280px, including with long verdict labels like "Belum terverifikasi" in the narrow `brief` row.
 - **Possible merge conflict with ticket 02.** `FactCheckSection` loading code changed here too (one extra `setPreviousStoryFactCheck` per fetch). Ticket 02's polling must keep setting it.
 - **409 CONFLICT `details`** do not include `previousStoryFactCheck`. The section only reads that field from GET.
+
+**2026-12-14, review fixes.**
+
+- **Badge position:** it now sits on its own line directly under the headline, in every `StoryCard` variant and in `MobileStoryDeck`. Before, it was in the top meta row.
+  - **Why:** in `brief` and `default`/`compact`, the meta row shares its width with the 44px bookmark. At 390px the Topic label was squeezed, and at 320px the badge overflowed under the bookmark.
+  - **Why not icon-only:** that would drop the visible label the ticket asks for.
+  - The headline line is used in all variants for consistency.
+- **Tap area:** removed `-my-1` and the `after:` hit layer. The 24px pill is now its own tap area, which meets WCAG 2.5.8. It sits 8px below the headline, so it never overlaps the headline's link. DESIGN.md no longer says "40 px".
+- **Overflow guard:** the label truncates and the badge is capped at `max-w-full`.
+- **Dropped the `title` attribute**, which repeated `aria-label`.
+- **Widths at 320px, worked out from the classes (not rendered):**
+  - The longest label, "Belum terverifikasi", is about 150px wide.
+  - It fits the narrowest columns: the `brief` text column (about 164px), the `default` column beside a thumbnail (about 168px), and a `MobileStoryDeck` card (about 237px).
+  - `lead` and `grid` render at `lg` and wider only.
+- **Results:** `npm run check` and `npm test` in `frontend/` pass, 63 of 63. The backend was not touched.

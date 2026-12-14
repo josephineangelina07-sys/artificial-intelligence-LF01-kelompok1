@@ -50,8 +50,12 @@ export function StoryCard({
     maxVisiblePublishers,
   );
   const timeText = timestampLabel ?? formatWibTime(story.updatedAt);
+  // Own line under the headline: the meta rows share width with the bookmark
+  // and would squeeze the Topic label on narrow phones.
   const verdictBadge = story.factCheckVerdict ? (
-    <VerdictBadgeLink storyId={story.id} verdict={story.factCheckVerdict} />
+    <div className="mt-2">
+      <VerdictBadgeLink storyId={story.id} verdict={story.factCheckVerdict} />
+    </div>
   ) : null;
   const storylineUpdateText =
     variant !== "compact"
@@ -92,7 +96,6 @@ export function StoryCard({
                 </span>
               </>
             ) : null}
-            {verdictBadge}
           </div>
 
           <HeadingTag className="mt-2 text-left font-display text-[24px] font-bold leading-[31px] tracking-[-0.02em] text-ink">
@@ -103,6 +106,8 @@ export function StoryCard({
               {story.title}
             </Link>
           </HeadingTag>
+
+          {verdictBadge}
 
           <p className="mt-2.5 line-clamp-2 text-left text-[15px] leading-[22px] text-ink/85">
             {story.summary}
@@ -166,7 +171,6 @@ export function StoryCard({
             <div className="flex items-center justify-between gap-1">
               <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
                 <span className="truncate">{story.topic.name}</span>
-                {verdictBadge}
               </div>
               <BookmarkButton
                 isBookmarked={story.isBookmarked}
@@ -185,6 +189,8 @@ export function StoryCard({
                 {story.title}
               </Link>
             </HeadingTag>
+
+            {verdictBadge}
 
             {storylineUpdateText !== null ? (
               <p className="mt-1.5 truncate border-l-2 border-accent pl-2 text-left text-[13.5px] leading-[18.5px] text-ink/85">
@@ -242,7 +248,6 @@ export function StoryCard({
                 </span>
               </>
             ) : null}
-            {verdictBadge}
           </div>
 
           <HeadingTag className="mt-1.5 line-clamp-3 text-left font-display text-[17px] font-bold leading-[22.5px] tracking-[-0.015em] text-ink">
@@ -253,6 +258,8 @@ export function StoryCard({
               {story.title}
             </Link>
           </HeadingTag>
+
+          {verdictBadge}
 
           <p className="mt-1.5 line-clamp-3 text-left text-[14.5px] leading-[21.5px] text-ink/85">
             {story.summary}
@@ -334,7 +341,6 @@ export function StoryCard({
                   </span>
                 </>
               ) : null}
-              {verdictBadge}
             </div>
 
             <BookmarkButton
@@ -356,6 +362,8 @@ export function StoryCard({
               {story.title}
             </Link>
           </HeadingTag>
+
+          {verdictBadge}
 
           {variant !== "compact" ? (
             <p

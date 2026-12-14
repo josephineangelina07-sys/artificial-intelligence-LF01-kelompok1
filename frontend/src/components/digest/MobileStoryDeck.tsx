@@ -173,12 +173,6 @@ export function MobileStoryDeck({
                       · {publishers.totalCount} sumber
                     </span>
                   ) : null}
-                  {story.factCheckVerdict ? (
-                    <VerdictBadgeLink
-                      storyId={story.id}
-                      verdict={story.factCheckVerdict}
-                    />
-                  ) : null}
                 </div>
 
                 <h2 className="mt-1.5 line-clamp-3 text-left font-display text-[19px] font-bold leading-[25px] tracking-[-0.015em] text-ink">
@@ -189,6 +183,15 @@ export function MobileStoryDeck({
                     {story.title}
                   </Link>
                 </h2>
+
+                {story.factCheckVerdict ? (
+                  <div className="mt-2">
+                    <VerdictBadgeLink
+                      storyId={story.id}
+                      verdict={story.factCheckVerdict}
+                    />
+                  </div>
+                ) : null}
 
                 <p className="mt-2 line-clamp-3 text-left text-[14.5px] leading-[21px] text-ink/85">
                   {story.summary}
