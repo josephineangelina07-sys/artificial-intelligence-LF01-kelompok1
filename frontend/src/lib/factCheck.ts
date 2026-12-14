@@ -1,4 +1,19 @@
-import type { FactCheck, FactCheckVerdict } from "./api/types.ts";
+import type {
+  FactCheck,
+  FactCheckPendingResult,
+  FactCheckRunResult,
+  FactCheckVerdict,
+} from "./api/types.ts";
+
+/** How often the Story page re-reads a FactCheck while it is `pending`. */
+export const FACT_CHECK_POLL_INTERVAL_MS = 3_000;
+
+/** True for the `202 { status: "PENDING" }` body of a fact-check POST. */
+export function isFactCheckPendingResponse(
+  result: FactCheckRunResult | FactCheckPendingResult,
+): result is FactCheckPendingResult {
+  return "status" in result && result.status === "PENDING";
+}
 
 export type FactCheckTone = "positive" | "caution" | "negative" | "neutral";
 export type FactCheckIcon = "check" | "info" | "alert" | "help";

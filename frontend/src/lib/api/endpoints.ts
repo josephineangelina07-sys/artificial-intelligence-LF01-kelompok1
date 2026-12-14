@@ -5,6 +5,7 @@ import type {
   ChatThread,
   DigestDatesResponse,
   DigestResponse,
+  FactCheckPendingResult,
   FactCheckRunResult,
   FactCheckState,
   HistoryItem,
@@ -111,9 +112,13 @@ export function getStoryFactCheck(
 
 // ---- Login required ----
 
-/** Runs a FactCheck (spends 1 DailyQuota unit). Takes roughly 10-20 seconds. */
+/**
+ * Runs a FactCheck (spends 1 DailyQuota unit). Takes roughly 10-20 seconds.
+ * Resolves to `{ status: "PENDING" }` (HTTP 202, free) when another reader is
+ * already running it.
+ */
 export function runStoryFactCheck(storyId: string, accessToken: Token) {
-  return apiRequest<FactCheckRunResult>(
+  return apiRequest<FactCheckRunResult | FactCheckPendingResult>(
     `/stories/${encodeURIComponent(storyId)}/fact-check`,
     { method: "POST", accessToken },
   );

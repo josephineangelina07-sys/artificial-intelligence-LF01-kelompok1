@@ -38,6 +38,7 @@ const testDatabaseUrl = getTestDatabaseUrl();
 
 const userAId = "11111111-1111-4111-8111-111111111111";
 const userBId = "22222222-2222-4222-8222-222222222222";
+const userCId = "33333333-3333-4333-8333-333333333333";
 const fixedNow = new Date("2026-12-14T02:00:00.000Z");
 
 const CLAIM = "Bank Indonesia menahan BI Rate di level 6 persen.";
@@ -153,6 +154,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -205,12 +207,13 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
     logger?: Logger;
     dailyQuotaLimit?: number;
     factCheckMaxWebResults?: number;
+    now?: () => Date;
   }) {
     return createApp({
       prisma,
       logger: options.logger ?? createRecordingLogger().logger,
       authVerifier,
-      now: () => fixedNow,
+      now: options.now ?? (() => fixedNow),
       dailyQuotaLimit: options.dailyQuotaLimit ?? 15,
       factChecker: options.factChecker ?? createFakeFactChecker(),
       webSearcher:
@@ -778,39 +781,341 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(await quotaUsed(userBId)).toBe(0);
       expect(await prisma.factCheck.count()).toBe(1);
     });
+  });
 
-    it("returns 409 with pending: true and no result when another run is PENDING, and GET reports pending", async () => {
-      const { storyId } = await seedStory();
+  describe("two readers at once", () => {
+    const LEASE_MS = 2 * 60_000;
+
+    async function seedClaimByUserB(
+      storyId: string,
+      leaseExpiresAt: Date,
+    ): Promise<void> {
       await prisma.user.create({
         data: { id: userBId, email: "b-private@example.com" },
+      });
+      await prisma.dailyQuota.create({
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
       });
       await prisma.factCheck.create({
         data: {
           storyId,
           checkerId: userBId,
           status: "PENDING",
-          leaseExpiresAt: new Date(fixedNow.getTime() + 60_000),
+          leaseExpiresAt,
           storyUpdatedAtChecked: new Date(),
         },
       });
+    }
+
+    it("gives a concurrent second POST 202 PENDING without charging it, then both see the result", async () => {
+      const { storyId } = await seedStory();
+      const factChecker = createFakeFactChecker();
+      let releaseFirstRun: () => void = () => {};
+      const firstRunGate = new Promise<void>((resolve) => {
+        releaseFirstRun = resolve;
+      });
+      const defaultStateClaim = factChecker.stateClaim.getMockImplementation()!;
+      factChecker.stateClaim.mockImplementationOnce(async (story, options) => {
+        await firstRunGate;
+        return defaultStateClaim(story, options);
+      });
+      const app = buildApp({ factChecker });
+
+      const first = post(app, storyId, "token-a").then((res) => res);
+      await vi.waitFor(
+        () => {
+          expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
+        },
+        { interval: 5 },
+      );
+
+      const second = await post(app, storyId, "token-b");
+
+      expect(second.status).toBe(202);
+      expect(second.body.data).toEqual({ status: "PENDING" });
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: null,
+        pending: true,
+      });
+
+      releaseFirstRun();
+      const firstRes = await first;
+
+      expect(firstRes.status).toBe(201);
+      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: {
+          verdict: "VERIFIED",
+          checker: { displayName: "Orlando" },
+        },
+        pending: false,
+      });
+    });
+
+    it("returns 202 for a PENDING row with a valid lease, reserving nothing", async () => {
+      const { storyId } = await seedStory();
+      await seedClaimByUserB(storyId, new Date(fixedNow.getTime() + 60_000));
       const factChecker = createFakeFactChecker();
       const app = buildApp({ factChecker });
 
       const res = await post(app, storyId);
 
-      expect(res.status).toBe(409);
-      expect(res.body.error.details).toEqual({
+      expect(res.status).toBe(202);
+      expect(res.body.data).toEqual({ status: "PENDING" });
+      expect(factChecker.stateClaim).not.toHaveBeenCalled();
+      expect(await quotaUsed(userAId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(1);
+    });
+
+    it("turns GET pending off when the lease expires, then lets the next reader reclaim the row and refunds the stale Checker", async () => {
+      const { storyId } = await seedStory();
+      const claimedAt = fixedNow;
+      await seedClaimByUserB(storyId, new Date(claimedAt.getTime() + LEASE_MS));
+      let clock = new Date(claimedAt.getTime() + 60_000);
+      const { logger, warns } = createRecordingLogger();
+      const app = buildApp({ logger, now: () => clock });
+
+      expect((await get(app, storyId)).body.data).toMatchObject({
         factCheck: null,
         pending: true,
       });
-      expect(factChecker.stateClaim).not.toHaveBeenCalled();
-      expect(await quotaUsed(userAId)).toBe(0);
+      expect((await post(app, storyId)).status).toBe(202);
 
-      const getRes = await get(app, storyId);
-      expect(getRes.body.data).toEqual({
+      clock = new Date(claimedAt.getTime() + LEASE_MS);
+      expect((await get(app, storyId)).body.data).toMatchObject({
         factCheck: null,
-        pending: true,
-        enabled: true,
+        pending: false,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck.checker).toEqual({
+        displayName: "Orlando",
+      });
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect(await quotaUsed(userAId)).toBe(1);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({ status: "COMPLETED", checkerId: userAId });
+      expect(await prisma.factCheck.count()).toBe(1);
+      expect(warns).toContainEqual(
+        expect.objectContaining({
+          message: "Reclaimed expired FactCheck lease",
+        }),
+      );
+    });
+
+    it("reclaims an expired lease whose Checker was deleted", async () => {
+      const { storyId } = await seedStory();
+      await prisma.factCheck.create({
+        data: {
+          storyId,
+          checkerId: null,
+          status: "PENDING",
+          leaseExpiresAt: new Date(fixedNow.getTime() - 1),
+          storyUpdatedAtChecked: new Date(),
+        },
+      });
+      const app = buildApp({});
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(await quotaUsed(userAId)).toBe(1);
+    });
+
+    it("leaves no PENDING row when a reclaimed run fails, and the stale Checker stays refunded", async () => {
+      const { storyId } = await seedStory();
+      await seedClaimByUserB(storyId, new Date(fixedNow.getTime() - 1));
+      const factChecker = createFakeFactChecker();
+      factChecker.stateClaim.mockRejectedValue(new Error("llm down"));
+      const app = buildApp({ factChecker });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(502);
+      expect(await prisma.factCheck.count()).toBe(0);
+      expect(await quotaUsed(userAId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: null,
+        pending: false,
+      });
+    });
+
+    it("leaves no PENDING row when the reclaiming reader is out of quota", async () => {
+      const { storyId } = await seedStory();
+      await seedClaimByUserB(storyId, new Date(fixedNow.getTime() - 1));
+      const app = buildApp({ dailyQuotaLimit: 0 });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(429);
+      expect(await prisma.factCheck.count()).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(0);
+    });
+
+    function gateStateClaim(factChecker: FakeFactChecker): () => void {
+      let open: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const defaultStateClaim = factChecker.stateClaim.getMockImplementation()!;
+      factChecker.stateClaim.mockImplementation(async (story, options) => {
+        await gate;
+        return defaultStateClaim(story, options);
+      });
+      return open;
+    }
+
+    async function seedQuota(userId: string, usedCount: number) {
+      await prisma.user.upsert({
+        where: { id: userId },
+        create: { id: userId, email: `${userId}@example.com` },
+        update: {},
+      });
+      await prisma.dailyQuota.create({
+        data: { userId, dateWib: "2026-12-14", usedCount },
+      });
+    }
+
+    it("lets exactly one of two simultaneous first claims run, sending the loser of the insert race to 202", async () => {
+      const { storyId } = await seedStory();
+      const factChecker = createFakeFactChecker();
+      const openGate = gateStateClaim(factChecker);
+      // Both readers see no row, so both insert and one hits the unique key.
+      const findSpy = vi
+        .spyOn(prisma.factCheck, "findUnique")
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      const app = buildApp({ factChecker });
+
+      const runs = [
+        post(app, storyId, "token-a").then((res) => res),
+        post(app, storyId, "token-b").then((res) => res),
+      ];
+      const loser = await Promise.race(runs);
+      expect(loser.status).toBe(202);
+      openGate();
+      const statuses = (await Promise.all(runs)).map((res) => res.status);
+
+      expect(statuses.sort()).toEqual([201, 202]);
+      expect(findSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
+      expect((await quotaUsed(userAId)) + (await quotaUsed(userBId))).toBe(1);
+      expect(await prisma.factCheck.count()).toBe(1);
+    });
+
+    it("refunds the stale Checker exactly once when two readers race to reclaim one expired lease", async () => {
+      const { storyId } = await seedStory();
+      await seedQuota(userCId, 2);
+      await prisma.factCheck.create({
+        data: {
+          storyId,
+          checkerId: userCId,
+          status: "PENDING",
+          leaseExpiresAt: new Date(fixedNow.getTime() - 1),
+          storyUpdatedAtChecked: new Date(),
+        },
+      });
+      const expiredRow = await prisma.factCheck.findUniqueOrThrow({
+        where: { storyId },
+      });
+      const factChecker = createFakeFactChecker();
+      const openGate = gateStateClaim(factChecker);
+      // Both readers see the same expired lease and race the compare-and-set.
+      vi.spyOn(prisma.factCheck, "findUnique")
+        .mockResolvedValueOnce(expiredRow)
+        .mockResolvedValueOnce(expiredRow);
+      const { logger, warns } = createRecordingLogger();
+      const app = buildApp({ factChecker, logger });
+
+      const runs = [
+        post(app, storyId, "token-a").then((res) => res),
+        post(app, storyId, "token-b").then((res) => res),
+      ];
+      expect((await Promise.race(runs)).status).toBe(202);
+      openGate();
+      const statuses = (await Promise.all(runs)).map((res) => res.status);
+
+      expect(statuses.sort()).toEqual([201, 202]);
+      expect(await quotaUsed(userCId)).toBe(1);
+      expect(
+        warns.filter((w) => w.message === "Reclaimed expired FactCheck lease"),
+      ).toHaveLength(1);
+      expect((await quotaUsed(userAId)) + (await quotaUsed(userBId))).toBe(1);
+    });
+
+    it("does not refund a failed run twice when releasing its claim fails and the row is reclaimed later", async () => {
+      const { storyId } = await seedStory();
+      await seedQuota(userAId, 3);
+      const factChecker = createFakeFactChecker();
+      factChecker.stateClaim.mockRejectedValueOnce(new Error("llm down"));
+      vi.spyOn(prisma.factCheck, "deleteMany").mockRejectedValueOnce(
+        new Error("db down"),
+      );
+      let clock = fixedNow;
+      const app = buildApp({ factChecker, now: () => clock });
+
+      expect((await post(app, storyId, "token-a")).status).toBe(502);
+      expect(await quotaUsed(userAId)).toBe(3);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({ status: "PENDING", checkerId: null });
+
+      clock = new Date(fixedNow.getTime() + LEASE_MS);
+      const res = await post(app, storyId, "token-b");
+
+      expect(res.status).toBe(201);
+      expect(await quotaUsed(userAId)).toBe(3);
+      expect(await quotaUsed(userBId)).toBe(1);
+    });
+
+    it("drops a run's late result after its lease was reclaimed, without refunding it twice", async () => {
+      const { storyId } = await seedStory();
+      await seedQuota(userAId, 3);
+      const factChecker = createFakeFactChecker();
+      let releaseSlowRun: () => void = () => {};
+      const slowRunGate = new Promise<void>((resolve) => {
+        releaseSlowRun = resolve;
+      });
+      const defaultStateClaim = factChecker.stateClaim.getMockImplementation()!;
+      factChecker.stateClaim.mockImplementationOnce(async (story, options) => {
+        await slowRunGate;
+        return defaultStateClaim(story, options);
+      });
+      let clock = fixedNow;
+      const app = buildApp({ factChecker, now: () => clock });
+
+      const slow = post(app, storyId, "token-a").then((res) => res);
+      await vi.waitFor(
+        () => {
+          expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
+        },
+        { interval: 5 },
+      );
+      expect(await quotaUsed(userAId)).toBe(4);
+
+      clock = new Date(fixedNow.getTime() + LEASE_MS);
+      const reclaimer = await post(app, storyId, "token-b");
+      expect(reclaimer.status).toBe(201);
+      expect(await quotaUsed(userAId)).toBe(3);
+
+      releaseSlowRun();
+      const slowRes = await slow;
+
+      expect(slowRes.status).toBe(502);
+      expect(await quotaUsed(userAId)).toBe(3);
+      expect(await quotaUsed(userBId)).toBe(1);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({ status: "COMPLETED", checkerId: userBId });
+      expect((await get(app, storyId)).body.data.factCheck.checker).toEqual({
+        displayName: "Pembaca NewsBit",
       });
     });
   });

@@ -14,6 +14,7 @@ import { parseStoredStoryBrief } from "../lib/ingest/synthesizer.js";
 import type { Logger } from "../lib/logger.js";
 import {
   getUserQuotaStatus,
+  getWibDateString,
   refundDailyQuota,
   reserveDailyQuota,
 } from "../lib/quota.js";
@@ -45,6 +46,7 @@ const FACT_CHECK_SELECT = {
   id: true,
   storyId: true,
   status: true,
+  leaseExpiresAt: true,
   claim: true,
   verdict: true,
   explanation: true,
@@ -94,6 +96,27 @@ function isPrismaUniqueViolation(err: unknown): boolean {
     "code" in err &&
     err.code === "P2002"
   );
+}
+
+/** The result of trying to claim a Story's FactCheck for one run. */
+type ClaimOutcome =
+  | {
+      kind: "claimed";
+      factCheckId: string;
+      /** The lease this claim was taken with; with `checkerId` it proves ownership. */
+      leaseExpiresAt: Date;
+      /** The expired claim this one replaced, if any. */
+      reclaimedFrom: { checkerId: string | null; leaseExpiresAt: Date } | null;
+    }
+  | { kind: "pending" }
+  | { kind: "completed" };
+
+/** The run outlived its lease and another reader reclaimed the row. */
+class LostClaimError extends Error {
+  override name = "LostClaimError";
+  constructor() {
+    super("FactCheck claim was reclaimed before the run finished");
+  }
 }
 
 function asStringArray(value: unknown): string[] {
@@ -165,8 +188,127 @@ export function createStoryFactCheckRouter(
     });
     return {
       factCheck: record ? toFactCheck(record) : null,
-      pending: record?.status === "PENDING",
+      pending:
+        record?.status === "PENDING" &&
+        record.leaseExpiresAt.getTime() > deps.now().getTime(),
     };
+  }
+
+  /**
+   * Claims the Story's FactCheck for `checkerId`. Every write is a single
+   * atomic statement: the insert is guarded by the unique `storyId`, and the
+   * reclaim of an expired lease is a compare-and-set on the old lease, so of
+   * two concurrent readers only one ever wins the claim.
+   */
+  async function claimStory(
+    story: { id: string; updatedAt: Date },
+    checkerId: string,
+  ): Promise<ClaimOutcome> {
+    const now = deps.now();
+    const lease = {
+      checkerId,
+      leaseExpiresAt: new Date(now.getTime() + FACT_CHECK_LEASE_MS),
+      storyUpdatedAtChecked: story.updatedAt,
+    };
+
+    // A lost race re-reads the row once; the winner's claim is then visible.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const current = await deps.prisma.factCheck.findUnique({
+        where: { storyId: story.id },
+        select: {
+          id: true,
+          status: true,
+          checkerId: true,
+          leaseExpiresAt: true,
+        },
+      });
+
+      if (!current) {
+        try {
+          const created = await deps.prisma.factCheck.create({
+            data: { storyId: story.id, status: "PENDING", ...lease },
+            select: { id: true },
+          });
+          return {
+            kind: "claimed",
+            factCheckId: created.id,
+            leaseExpiresAt: lease.leaseExpiresAt,
+            reclaimedFrom: null,
+          };
+        } catch (err: unknown) {
+          if (!isPrismaUniqueViolation(err)) {
+            throw err;
+          }
+          continue;
+        }
+      }
+
+      if (current.status === "COMPLETED") {
+        return { kind: "completed" };
+      }
+      if (current.leaseExpiresAt.getTime() > now.getTime()) {
+        return { kind: "pending" };
+      }
+
+      const reclaimed = await deps.prisma.factCheck.updateMany({
+        where: {
+          id: current.id,
+          status: "PENDING",
+          leaseExpiresAt: current.leaseExpiresAt,
+        },
+        data: lease,
+      });
+      if (reclaimed.count === 1) {
+        return {
+          kind: "claimed",
+          factCheckId: current.id,
+          leaseExpiresAt: lease.leaseExpiresAt,
+          reclaimedFrom: {
+            checkerId: current.checkerId,
+            leaseExpiresAt: current.leaseExpiresAt,
+          },
+        };
+      }
+    }
+
+    return { kind: "pending" };
+  }
+
+  /**
+   * Best effort: gives the crashed run's Checker back the unit it reserved.
+   * The unit was reserved on the WIB day the lease started.
+   */
+  async function refundStaleChecker(
+    storyId: string,
+    factCheckId: string,
+    stale: { checkerId: string | null; leaseExpiresAt: Date },
+  ): Promise<void> {
+    let staleCheckerRefunded = false;
+    if (stale.checkerId !== null) {
+      const claimedAt = new Date(
+        stale.leaseExpiresAt.getTime() - FACT_CHECK_LEASE_MS,
+      );
+      try {
+        await refundDailyQuota(
+          deps.prisma,
+          stale.checkerId,
+          getWibDateString(claimedAt),
+        );
+        staleCheckerRefunded = true;
+      } catch (err: unknown) {
+        deps.logger.error("Failed to refund stale FactCheck Checker", {
+          storyId,
+          factCheckId,
+          errorName: err instanceof Error ? err.name : "UnknownError",
+        });
+      }
+    }
+    deps.logger.warn("Reclaimed expired FactCheck lease", {
+      storyId,
+      factCheckId,
+      staleLeaseExpiresAt: stale.leaseExpiresAt.toISOString(),
+      staleCheckerRefunded,
+    });
   }
 
   router.get("/:id/fact-check", deps.optionalAuth, async (req, res) => {
@@ -197,22 +339,12 @@ export function createStoryFactCheckRouter(
     const story = await requireStory(parseStoryIdParam(req.params["id"]));
     const startedAtMs = Date.now();
 
-    let claimed: { id: string };
-    try {
-      claimed = await deps.prisma.factCheck.create({
-        data: {
-          storyId: story.id,
-          checkerId: authUser.id,
-          status: "PENDING",
-          leaseExpiresAt: new Date(deps.now().getTime() + FACT_CHECK_LEASE_MS),
-          storyUpdatedAtChecked: story.updatedAt,
-        },
-        select: { id: true },
-      });
-    } catch (err: unknown) {
-      if (!isPrismaUniqueViolation(err)) {
-        throw err;
-      }
+    const claim = await claimStory(story, authUser.id);
+    if (claim.kind === "pending") {
+      res.status(202).json(ok({ status: "PENDING" as const }));
+      return;
+    }
+    if (claim.kind === "completed") {
       throw new AppError(
         409,
         "CONFLICT",
@@ -220,19 +352,61 @@ export function createStoryFactCheckRouter(
         await readCurrentState(story.id),
       );
     }
+    const claimed = { id: claim.factCheckId };
+    if (claim.reclaimedFrom) {
+      await refundStaleChecker(story.id, claimed.id, claim.reclaimedFrom);
+    }
 
-    const releaseClaim = async (): Promise<void> => {
+    // A PENDING row whose `checkerId` is set means "this Checker may still
+    // hold a reserved unit": whoever reclaims the expired row refunds it.
+    // So a runner that gives up first disowns its claim (compare-and-set
+    // `checkerId` to null), and refunds itself only if that succeeded.
+    // Otherwise a reclaimer has already refunded it, or will.
+    const ownClaim = {
+      id: claim.factCheckId,
+      status: "PENDING" as const,
+      checkerId: authUser.id,
+      leaseExpiresAt: claim.leaseExpiresAt,
+    };
+
+    /** Returns true when the claim was still ours and is now disowned. */
+    const disownClaim = async (): Promise<boolean> => {
+      try {
+        const disowned = await deps.prisma.factCheck.updateMany({
+          where: ownClaim,
+          data: { checkerId: null },
+        });
+        return disowned.count === 1;
+      } catch (err: unknown) {
+        deps.logger.error("Failed to disown FactCheck claim", {
+          storyId: story.id,
+          factCheckId: claimed.id,
+          errorName: err instanceof Error ? err.name : "UnknownError",
+        });
+        return false;
+      }
+    };
+
+    /** Disowns, then deletes, the claim. Returns whether it was still ours. */
+    const releaseClaim = async (): Promise<boolean> => {
+      const wasOurs = await disownClaim();
+      if (!wasOurs) {
+        return false;
+      }
       try {
         await deps.prisma.factCheck.deleteMany({
-          where: { id: claimed.id, status: "PENDING" },
+          where: { ...ownClaim, checkerId: null },
         });
       } catch (err: unknown) {
+        // The row stays PENDING without a Checker: the next reader reclaims
+        // it once the lease expires, and refunds nobody.
         deps.logger.error("Failed to release FactCheck claim", {
           storyId: story.id,
           factCheckId: claimed.id,
           errorName: err instanceof Error ? err.name : "UnknownError",
         });
       }
+      return true;
     };
 
     let reservation: Awaited<ReturnType<typeof reserveDailyQuota>>;
@@ -277,8 +451,10 @@ export function createStoryFactCheckRouter(
         }),
       );
 
-      const completed = await deps.prisma.factCheck.update({
-        where: { id: claimed.id },
+      // Write only while the claim is still ours: a run that outlived its
+      // lease must not overwrite the reader who reclaimed the row.
+      const written = await deps.prisma.factCheck.updateMany({
+        where: ownClaim,
         data: {
           status: "COMPLETED",
           claim: result.claim,
@@ -288,6 +464,12 @@ export function createStoryFactCheckRouter(
           model: result.model,
           completedAt: deps.now(),
         },
+      });
+      if (written.count !== 1) {
+        throw new LostClaimError();
+      }
+      const completed = await deps.prisma.factCheck.findUniqueOrThrow({
+        where: { id: claimed.id },
         select: FACT_CHECK_SELECT,
       });
       const stored = toFactCheck(completed);
@@ -312,8 +494,13 @@ export function createStoryFactCheckRouter(
         errorName: err instanceof Error ? err.name : "UnknownError",
       });
 
+      // Refund only if the claim was still ours; if it was reclaimed, the
+      // reclaimer has already refunded this unit.
+      const stillOurs = await releaseClaim();
       try {
-        await refundDailyQuota(deps.prisma, authUser.id, reservation.dateWib);
+        if (stillOurs) {
+          await refundDailyQuota(deps.prisma, authUser.id, reservation.dateWib);
+        }
       } catch (refundErr: unknown) {
         deps.logger.error("Failed to refund DailyQuota", {
           storyId: story.id,
@@ -322,7 +509,6 @@ export function createStoryFactCheckRouter(
             refundErr instanceof Error ? refundErr.name : "UnknownError",
         });
       }
-      await releaseClaim();
 
       throw new AppError(
         502,
