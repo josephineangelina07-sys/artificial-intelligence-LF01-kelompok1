@@ -33,7 +33,7 @@ An authenticated NewsBit reader who stores **Topic** preferences, saves **Bookma
 _Avoid_: Account, reader, member, profile
 
 **Guest**:
-An unauthenticated reader who can browse **Digest**, **Story**, **Storyline**, and search results without signing in, without personalized **Topic** preferences, **Bookmark**s, **ReadingHistory**, or **ChatThread** access.
+An unauthenticated reader who can browse **Digest**, **Story**, **Storyline**, **FactCheck**, and search results without signing in, but cannot run a **FactCheck**, without personalized **Topic** preferences, **Bookmark**s, **ReadingHistory**, or **ChatThread** access.
 _Avoid_: Visitor, anonymous user
 
 **ChatThread**:
@@ -45,8 +45,16 @@ A single user or assistant turn inside a **ChatThread**, where assistant replies
 _Avoid_: Prompt, reply, bubble
 
 **DailyQuota**:
-The per-**User** daily allowance of **ChatThread** questions reset at 00:00 WIB. A reserved question is refunded if the response fails or is aborted before content begins streaming.
+The per-**User** daily allowance of **ChatThread** questions and **FactCheck** runs, reset at 00:00 WIB. A reserved unit is refunded if the work fails or is aborted before a result is delivered.
 _Avoid_: Rate limit (for business-tier allowance), credit
+
+**FactCheck**:
+A shared check of one **Story**'s central claims against independent web sources, giving a verdict, a short explanation and cited evidence. Each **Story** has at most one current **FactCheck**; it is run once by a **User** who spends their **DailyQuota** and is credited as its **Checker**, and is then visible to every **User** and **Guest**. It is removed together with its **Story**.
+_Avoid_: Verification, hoax check, verdict (the verdict is one part of a **FactCheck**)
+
+**Checker**:
+The **User** credited on a **FactCheck** for running it, shown by display name or a neutral fallback, never by email.
+_Avoid_: Author, owner, verifier
 
 **Bookmark**:
 A **Story** that a **User** saved to revisit later. It is removed together with its **Story**.
