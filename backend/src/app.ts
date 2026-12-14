@@ -5,6 +5,7 @@ import type { PrismaClient } from "./generated/prisma/client.js";
 import { createDefaultAuthVerifier, type AuthVerifier } from "./lib/auth.js";
 import {
   createDefaultStoryChatAgent,
+  parseChatMaxWebSearches,
   type StoryChatAgent,
 } from "./lib/chat/openrouter.js";
 import { ok } from "./lib/envelope.js";
@@ -75,7 +76,10 @@ export interface AppDeps {
   storySynthesizer?: StorySynthesizer;
   storyChatAgent?: StoryChatAgent;
   factChecker?: FactChecker;
-  /** `null` switches the FactCheck feature off; unset reads `TAVILY_API_KEY`. */
+  /**
+   * `null` switches FactCheck and chat web search off; unset reads
+   * `TAVILY_API_KEY`.
+   */
   webSearcher?: WebSearcher | null;
   factCheckMaxWebResults?: number;
   ingestConfig?: IngestConfig;
@@ -189,7 +193,13 @@ export function createApp(deps: AppDeps): Express {
       dailyQuotaLimit,
       now,
       storyChatAgent:
-        deps.storyChatAgent ?? createDefaultStoryChatAgent(logger),
+        deps.storyChatAgent ??
+        createDefaultStoryChatAgent(logger, {
+          webSearcher,
+          maxWebSearches: parseChatMaxWebSearches(
+            process.env["CHAT_MAX_WEB_SEARCHES"],
+          ),
+        }),
       logger,
     }),
   );

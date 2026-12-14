@@ -358,7 +358,9 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         if (abortController.signal.aborted) {
           break;
         }
-        if (chunk.type === "delta" && chunk.text.length > 0) {
+        if (chunk.type === "searching") {
+          writeSseEvent(res, "searching", { query: chunk.query });
+        } else if (chunk.type === "delta" && chunk.text.length > 0) {
           if (writeSseEvent(res, "delta", { text: chunk.text })) {
             firstDeltaEmitted = true;
             fullText += chunk.text;

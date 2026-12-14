@@ -169,9 +169,18 @@ export interface Me {
   quota: Quota;
 }
 
+export type CitationKind = "SOURCE" | "WEB";
+
+/**
+ * A citation under an assistant ChatMessage. A missing `kind` means a
+ * SourceArticle (messages saved before web search have none).
+ */
 export interface Citation {
   title: string;
   url: string;
+  kind?: CitationKind;
+  /** Set on `WEB` citations, e.g. "kontan.co.id". */
+  siteName?: string;
 }
 
 export interface ChatMessage {
@@ -204,12 +213,17 @@ export interface HistoryItem extends StoryCard {
   lastReadAt: string;
 }
 
-/** Events streamed by POST /stories/:id/chat/messages, in this order. */
+/**
+ * Events streamed by POST /stories/:id/chat/messages, in this order.
+ * `searching` (zero or more) arrives before the first `delta` when the agent
+ * searches the web.
+ */
 export type ChatStreamEvent =
   | {
       event: "message_start";
       data: { userMessageId: string; assistantMessageId: string };
     }
+  | { event: "searching"; data: { query: string } }
   | { event: "delta"; data: { text: string } }
   | { event: "sources"; data: { citations: Citation[] } }
   | {
@@ -221,10 +235,7 @@ export type ChatStreamEvent =
 // ---- FactCheck ----
 
 export type FactCheckVerdict =
-  | "VERIFIED"
-  | "NEEDS_CONTEXT"
-  | "MISLEADING"
-  | "UNVERIFIED";
+  "VERIFIED" | "NEEDS_CONTEXT" | "MISLEADING" | "UNVERIFIED";
 
 export interface FactCheckEvidence {
   title: string;

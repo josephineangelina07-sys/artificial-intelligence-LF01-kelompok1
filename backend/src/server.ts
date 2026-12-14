@@ -4,6 +4,7 @@ import { createPrismaClient } from "./db/prisma.js";
 import { createSupabaseAuthVerifier } from "./lib/auth.js";
 import {
   createOpenRouterStoryChatAgent,
+  parseChatMaxWebSearches,
   type StoryChatAgent,
 } from "./lib/chat/openrouter.js";
 import {
@@ -144,10 +145,16 @@ const factCheckMaxTokens = parseEnvOrExit(
   "FACT_CHECK_MAX_TOKENS",
   parseFactCheckMaxTokens,
 );
+const chatMaxWebSearches = parseEnvOrExit(
+  "CHAT_MAX_WEB_SEARCHES",
+  parseChatMaxWebSearches,
+);
 const tavilyApiKey = parseTavilyApiKey(process.env["TAVILY_API_KEY"]);
 const webSearcher = tavilyApiKey ? createTavilyWebSearcher(tavilyApiKey) : null;
 if (!webSearcher) {
-  logger.warn("TAVILY_API_KEY is not set; Story fact-checks are disabled");
+  logger.warn(
+    "TAVILY_API_KEY is not set; Story fact-checks and chat web search are disabled",
+  );
 }
 
 const openRouterConfig = readOptionalOpenRouterConfigFromEnv();
@@ -168,6 +175,7 @@ if (!openRouterConfig) {
     openRouterConfig.apiKey,
     openRouterConfig.model,
     logger,
+    { webSearcher, maxWebSearches: chatMaxWebSearches },
   );
   factChecker = createOpenRouterFactChecker(
     openRouterConfig.apiKey,
