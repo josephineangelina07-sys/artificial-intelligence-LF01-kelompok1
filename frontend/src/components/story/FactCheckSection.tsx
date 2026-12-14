@@ -1,35 +1,29 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ExternalLink,
-  HelpCircle,
-  Info,
-  Loader2,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import Link from "next/link";
+import { ExternalLink, Loader2, ShieldCheck, X } from "lucide-react";
 import {
   ApiError,
   getStoryFactCheck,
   runStoryFactCheck,
   type FactCheck,
+  type PreviousStoryFactCheck,
   type Quota,
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { QuotaBadge } from "@/components/chat/QuotaBadge";
 import { extractRateLimitQuota } from "@/lib/chatHelpers";
 import {
+  buildFactCheckUrl,
   extractConflictFactCheck,
+  FACT_CHECK_SECTION_ID,
   formatCheckerLine,
-  getVerdictDisplay,
-  type FactCheckIcon,
-  type FactCheckTone,
+  formatPreviousStoryFactCheckText,
 } from "@/lib/factCheck";
 import { broadcastQuota } from "@/lib/quotaSync";
 import { formatWibTime } from "@/lib/wib";
+import { VerdictBadge } from "./VerdictBadge";
 
 type LoadState = "loading" | "ready" | "hidden";
 type RunState =
@@ -37,20 +31,6 @@ type RunState =
   | { kind: "running" }
   | { kind: "error"; message: string }
   | { kind: "rate-limited"; resetsAt: string | null };
-
-const TONE_CLASSES: Record<FactCheckTone, string> = {
-  positive: "bg-[#e3ecd6] text-[#2f5a2a] border-[#2f5a2a]/25",
-  caution: "bg-[#f6e9c6] text-[#6f4a00] border-[#6f4a00]/25",
-  negative: "bg-[#f7dcd3] text-[#8a2616] border-[#8a2616]/25",
-  neutral: "bg-bubble-agent text-ink-soft border-line-strong",
-};
-
-const ICONS: Record<FactCheckIcon, typeof CheckCircle2> = {
-  check: CheckCircle2,
-  info: Info,
-  alert: AlertTriangle,
-  help: HelpCircle,
-};
 
 interface FactCheckSectionProps {
   storyId: string;
@@ -61,6 +41,8 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
   const [load, setLoad] = useState<LoadState>("loading");
   const [factCheck, setFactCheck] = useState<FactCheck | null>(null);
   const [pending, setPending] = useState(false);
+  const [previousStoryFactCheck, setPreviousStoryFactCheck] =
+    useState<PreviousStoryFactCheck | null>(null);
   const [run, setRun] = useState<RunState>({ kind: "idle" });
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [quota, setQuota] = useState<Quota | null>(null);
@@ -77,6 +59,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
       }
       setFactCheck(data.factCheck);
       setPending(data.pending);
+      setPreviousStoryFactCheck(data.previousStoryFactCheck);
       setLoad("ready");
     },
     [accessToken, storyId],
@@ -94,6 +77,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         }
         setFactCheck(data.factCheck);
         setPending(data.pending);
+        setPreviousStoryFactCheck(data.previousStoryFactCheck);
         setLoad("ready");
       })
       .catch(() => {
@@ -173,7 +157,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
 
   return (
     <section
-      id="cek-fakta"
+      id={FACT_CHECK_SECTION_ID}
       aria-labelledby="cek-fakta-heading"
       className="mt-8 scroll-mt-20 border-t border-line pt-7"
     >
@@ -223,6 +207,17 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         </div>
       )}
 
+      {load === "ready" && previousStoryFactCheck ? (
+        <p className="mt-3 px-1 text-[13px] leading-5 text-ink-soft">
+          <Link
+            href={buildFactCheckUrl(previousStoryFactCheck.storyId)}
+            className="underline decoration-line-strong underline-offset-[3px] transition-colors hover:text-ink hover:decoration-current"
+          >
+            {formatPreviousStoryFactCheckText(previousStoryFactCheck.verdict)}
+          </Link>
+        </p>
+      ) : null}
+
       <div aria-live="polite" role="status" className="mt-3 empty:hidden">
         {running ? (
           <p className="text-sm text-ink-soft">
@@ -270,19 +265,12 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
 }
 
 function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
-  const verdict = getVerdictDisplay(factCheck.verdict);
-  const Icon = ICONS[verdict.icon];
   const evidence = factCheck.evidence.slice(0, 5);
 
   return (
     <div className="mt-4">
       <div className="rounded-card border border-line bg-card p-5 shadow-[var(--shadow-card)]">
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-semibold ${TONE_CLASSES[verdict.tone]}`}
-        >
-          <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
-          <span>{verdict.label}</span>
-        </span>
+        <VerdictBadge verdict={factCheck.verdict} />
 
         <p className="mt-4 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
           Klaim yang diperiksa

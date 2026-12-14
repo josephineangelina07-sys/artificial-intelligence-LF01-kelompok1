@@ -93,6 +93,8 @@ export interface StoryCard {
   imageUrl: string | null;
   isBookmarked: boolean;
   updatedAt: string;
+  /** Verdict of the Story's COMPLETED FactCheck; null when unchecked or pending. */
+  factCheckVerdict: FactCheckVerdict | null;
 }
 
 export interface DigestResponse extends Paginated<StoryCard> {
@@ -244,9 +246,16 @@ export interface FactCheck {
   checker: { displayName: string };
 }
 
+export interface PreviousStoryFactCheck {
+  storyId: string;
+  verdict: FactCheckVerdict;
+}
+
 export interface FactCheckState {
   factCheck: FactCheck | null;
   pending: boolean;
+  /** The previous Storyline Story's verdict, linked and never inherited. */
+  previousStoryFactCheck: PreviousStoryFactCheck | null;
   /** False when the backend has no web search key: hide the section. */
   enabled: boolean;
 }

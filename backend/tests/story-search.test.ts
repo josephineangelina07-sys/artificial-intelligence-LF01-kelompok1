@@ -258,6 +258,7 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
         imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-05T11:00:00.000Z",
+        factCheckVerdict: null,
       });
 
       expect(res.body.data.items[1]).toEqual({
@@ -277,6 +278,7 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
         imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-01T10:00:00.000Z",
+        factCheckVerdict: null,
       });
 
       expect(res.text).not.toContain(secretText);

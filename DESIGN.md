@@ -87,6 +87,8 @@ Latar `card`, border `line`, radius 14 px, elevasi `--shadow-card` (hover: `--sh
 - `grid` (kartu foto 3 kolom desktop di bawah Bento: foto `16:10`, meta atas `Topic` + jumlah sumber, judul hingga 3 baris, ringkasan hingga 3 baris `text-ink/85`, strip inline `Lanjutan` (`whatsNew`) bila ada, chip sumber, jam, dan tautan sekunder `Tanya AI` ke `/stories/[id]?chat=1`).
 - `featured`, `default`, `compact` (dengan thumbnail opsional di kanan untuk Pencarian dan Tersimpan).
 
+Lencana verdict `FactCheck` (`VerdictBadgeLink`): bila `factCheckVerdict` ada, pill ringkas (IBM Plex Sans 600 11,5 px, tinggi 24 px, area sentuh 40 px, ikon + label seperti `Menyesatkan`, nada warna verdict yang sama dengan bagian Cek Fakta) tampil di baris meta atas semua varian dan `MobileStoryDeck`, menaut ke `/stories/[id]#cek-fakta`. Kartu tanpa `FactCheck` selesai tidak menampilkan apa pun, jadi tata letaknya tidak berubah.
+
 Di layar mobile (`< 1024px`), 6 berita teratas di Beranda tampil sebagai `MobileStoryDeck`: dek kartu horizontal *snap-scroll* yang memperlihatkan tepi kartu berikutnya, lengkap dengan foto `16:10`, bookmark `44×44px`, ringkasan 3 baris, strip inline `Lanjutan` (`whatsNew`), chip sumber, jam, serta tautan sekunder `Tanya AI` (`?chat=1`). Bilah kontrol bawah menampilkan indikator progres visual non-interaktif (pill), satu penghitung `1 / N` (`aria-live="polite"` untuk pembaca layar), dan tombol `<` `>` berukuran `44×44px` dengan pelacakan slide aktif berbasis `IntersectionObserver`.
 
 ### Chip topik (`TopicChipBar`)

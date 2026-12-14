@@ -9,6 +9,7 @@ import {
   resolveStorylineUpdateText,
 } from "@/lib/storyCard";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
+import { VerdictBadgeLink } from "@/components/story/VerdictBadge";
 import { BookmarkButton } from "./BookmarkButton";
 import { SourceChip } from "./SourceChip";
 import { StoryThumbnail } from "./StoryThumbnail";
@@ -49,6 +50,9 @@ export function StoryCard({
     maxVisiblePublishers,
   );
   const timeText = timestampLabel ?? formatWibTime(story.updatedAt);
+  const verdictBadge = story.factCheckVerdict ? (
+    <VerdictBadgeLink storyId={story.id} verdict={story.factCheckVerdict} />
+  ) : null;
   const storylineUpdateText =
     variant !== "compact"
       ? resolveStorylineUpdateText(story.whatsNew, story.continuesFrom)
@@ -88,6 +92,7 @@ export function StoryCard({
                 </span>
               </>
             ) : null}
+            {verdictBadge}
           </div>
 
           <HeadingTag className="mt-2 text-left font-display text-[24px] font-bold leading-[31px] tracking-[-0.02em] text-ink">
@@ -161,6 +166,7 @@ export function StoryCard({
             <div className="flex items-center justify-between gap-1">
               <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
                 <span className="truncate">{story.topic.name}</span>
+                {verdictBadge}
               </div>
               <BookmarkButton
                 isBookmarked={story.isBookmarked}
@@ -236,6 +242,7 @@ export function StoryCard({
                 </span>
               </>
             ) : null}
+            {verdictBadge}
           </div>
 
           <HeadingTag className="mt-1.5 line-clamp-3 text-left font-display text-[17px] font-bold leading-[22.5px] tracking-[-0.015em] text-ink">
@@ -327,6 +334,7 @@ export function StoryCard({
                   </span>
                 </>
               ) : null}
+              {verdictBadge}
             </div>
 
             <BookmarkButton

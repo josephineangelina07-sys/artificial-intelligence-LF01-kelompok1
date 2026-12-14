@@ -268,7 +268,12 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
         success: true,
-        data: { factCheck: null, pending: false, enabled: true },
+        data: {
+          factCheck: null,
+          pending: false,
+          previousStoryFactCheck: null,
+          enabled: true,
+        },
         error: null,
       });
     });
@@ -304,6 +309,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(getRes.body.data).toEqual({
         factCheck: null,
         pending: false,
+        previousStoryFactCheck: null,
         enabled: false,
       });
     });
@@ -810,6 +816,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(getRes.body.data).toEqual({
         factCheck: null,
         pending: true,
+        previousStoryFactCheck: null,
         enabled: true,
       });
     });
