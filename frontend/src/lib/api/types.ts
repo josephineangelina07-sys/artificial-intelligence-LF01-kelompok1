@@ -255,3 +255,8 @@ export interface FactCheckRunResult {
   factCheck: FactCheck;
   quota: Quota;
 }
+
+/** `202`: another reader holds the claim; nothing was charged. Poll GET. */
+export interface FactCheckPendingResult {
+  status: "PENDING";
+}

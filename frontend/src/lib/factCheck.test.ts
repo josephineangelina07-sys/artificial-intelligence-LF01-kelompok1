@@ -5,6 +5,7 @@ import {
   formatCheckerLine,
   formatFactCheckTime,
   getVerdictDisplay,
+  isFactCheckPendingResponse,
 } from "./factCheck.ts";
 
 describe("getVerdictDisplay", () => {
@@ -76,5 +77,30 @@ describe("extractConflictFactCheck", () => {
       factCheck: null,
       pending: true,
     });
+  });
+});
+
+describe("isFactCheckPendingResponse", () => {
+  it("recognises the 202 PENDING body", () => {
+    assert.equal(isFactCheckPendingResponse({ status: "PENDING" }), true);
+  });
+
+  it("rejects a finished run result", () => {
+    assert.equal(
+      isFactCheckPendingResponse({
+        factCheck: {
+          id: "fc",
+          storyId: "s",
+          claim: "c",
+          verdict: "VERIFIED",
+          explanation: "e",
+          evidence: [],
+          completedAt: "2026-12-14T02:12:00.000Z",
+          checker: { displayName: "Orlando" },
+        },
+        quota: { used: 1, limit: 15, remaining: 14, resetsAt: "x" },
+      }),
+      false,
+    );
   });
 });

@@ -23,8 +23,10 @@ import { QuotaBadge } from "@/components/chat/QuotaBadge";
 import { extractRateLimitQuota } from "@/lib/chatHelpers";
 import {
   extractConflictFactCheck,
+  FACT_CHECK_POLL_INTERVAL_MS,
   formatCheckerLine,
   getVerdictDisplay,
+  isFactCheckPendingResponse,
   type FactCheckIcon,
   type FactCheckTone,
 } from "@/lib/factCheck";
@@ -102,6 +104,48 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
     return () => controller.abort();
   }, [accessToken, status, storyId]);
 
+  // While another reader's run holds the claim, re-read every few seconds
+  // until its result lands (or its claim is released). Paused while the page
+  // is hidden; stopped on unmount.
+  const polling = load === "ready" && pending;
+  useEffect(() => {
+    if (!polling) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight: AbortController | null = null;
+    let stopped = false;
+
+    const schedule = () => {
+      clearTimeout(timer);
+      if (stopped || document.visibilityState !== "visible") return;
+      timer = setTimeout(() => void tick(), FACT_CHECK_POLL_INTERVAL_MS);
+    };
+    const tick = async () => {
+      inFlight?.abort();
+      const controller = new AbortController();
+      inFlight = controller;
+      try {
+        await refetch(controller.signal);
+      } catch {
+        // Keep polling through transient errors.
+      }
+      if (inFlight === controller) inFlight = null;
+      schedule();
+    };
+    const onVisibilityChange = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === "visible") void tick();
+    };
+
+    schedule();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      inFlight?.abort();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [polling, refetch]);
+
   const startRun = useCallback(async () => {
     setConfirmOpen(false);
     setRun({ kind: "running" });
@@ -111,6 +155,12 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         { promptReason: "Masuk ke NewsBit untuk menjalankan cek fakta." },
       );
       if (!result) {
+        setRun({ kind: "idle" });
+        return;
+      }
+      if (isFactCheckPendingResponse(result)) {
+        // Another reader got there first; nothing was charged.
+        setPending(true);
         setRun({ kind: "idle" });
         return;
       }
@@ -193,11 +243,25 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         <FactCheckCard factCheck={factCheck} />
       ) : (
         <div className="mt-3">
-          <p className="max-w-[60ch] text-[15px] leading-6 text-ink-soft">
-            {pending
-              ? "Pembaca lain sedang memeriksa berita ini. Muat ulang halaman beberapa saat lagi."
-              : "Periksa klaim utama berita ini terhadap sumber web lain. Hasilnya bisa dilihat semua pembaca."}
-          </p>
+          {pending ? (
+            <p
+              role="status"
+              className="flex max-w-[60ch] items-center gap-2 text-[15px] leading-6 text-ink-soft"
+            >
+              <Loader2
+                size={16}
+                strokeWidth={1.7}
+                className="shrink-0 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+              <span>Sedang diperiksa oleh pembaca lain…</span>
+            </p>
+          ) : (
+            <p className="max-w-[60ch] text-[15px] leading-6 text-ink-soft">
+              Periksa klaim utama berita ini terhadap sumber web lain. Hasilnya
+              bisa dilihat semua pembaca.
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               ref={triggerRef}

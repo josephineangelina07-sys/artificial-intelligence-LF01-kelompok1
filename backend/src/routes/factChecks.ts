@@ -14,6 +14,7 @@ import { parseStoredStoryBrief } from "../lib/ingest/synthesizer.js";
 import type { Logger } from "../lib/logger.js";
 import {
   getUserQuotaStatus,
+  getWibDateString,
   refundDailyQuota,
   reserveDailyQuota,
 } from "../lib/quota.js";
@@ -45,6 +46,7 @@ const FACT_CHECK_SELECT = {
   id: true,
   storyId: true,
   status: true,
+  leaseExpiresAt: true,
   claim: true,
   verdict: true,
   explanation: true,
@@ -95,6 +97,17 @@ function isPrismaUniqueViolation(err: unknown): boolean {
     err.code === "P2002"
   );
 }
+
+/** The result of trying to claim a Story's FactCheck for one run. */
+type ClaimOutcome =
+  | {
+      kind: "claimed";
+      factCheckId: string;
+      /** The expired claim this one replaced, if any. */
+      reclaimedFrom: { checkerId: string | null; leaseExpiresAt: Date } | null;
+    }
+  | { kind: "pending" }
+  | { kind: "completed" };
 
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) {
@@ -165,8 +178,125 @@ export function createStoryFactCheckRouter(
     });
     return {
       factCheck: record ? toFactCheck(record) : null,
-      pending: record?.status === "PENDING",
+      pending:
+        record?.status === "PENDING" &&
+        record.leaseExpiresAt.getTime() > deps.now().getTime(),
     };
+  }
+
+  /**
+   * Claims the Story's FactCheck for `checkerId`. Every write is a single
+   * atomic statement: the insert is guarded by the unique `storyId`, and the
+   * reclaim of an expired lease is a compare-and-set on the old lease, so of
+   * two concurrent readers only one ever wins the claim.
+   */
+  async function claimStory(
+    story: { id: string; updatedAt: Date },
+    checkerId: string,
+  ): Promise<ClaimOutcome> {
+    const now = deps.now();
+    const lease = {
+      checkerId,
+      leaseExpiresAt: new Date(now.getTime() + FACT_CHECK_LEASE_MS),
+      storyUpdatedAtChecked: story.updatedAt,
+    };
+
+    // A lost race re-reads the row once; the winner's claim is then visible.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const current = await deps.prisma.factCheck.findUnique({
+        where: { storyId: story.id },
+        select: {
+          id: true,
+          status: true,
+          checkerId: true,
+          leaseExpiresAt: true,
+        },
+      });
+
+      if (!current) {
+        try {
+          const created = await deps.prisma.factCheck.create({
+            data: { storyId: story.id, status: "PENDING", ...lease },
+            select: { id: true },
+          });
+          return {
+            kind: "claimed",
+            factCheckId: created.id,
+            reclaimedFrom: null,
+          };
+        } catch (err: unknown) {
+          if (!isPrismaUniqueViolation(err)) {
+            throw err;
+          }
+          continue;
+        }
+      }
+
+      if (current.status === "COMPLETED") {
+        return { kind: "completed" };
+      }
+      if (current.leaseExpiresAt.getTime() > now.getTime()) {
+        return { kind: "pending" };
+      }
+
+      const reclaimed = await deps.prisma.factCheck.updateMany({
+        where: {
+          id: current.id,
+          status: "PENDING",
+          leaseExpiresAt: current.leaseExpiresAt,
+        },
+        data: lease,
+      });
+      if (reclaimed.count === 1) {
+        return {
+          kind: "claimed",
+          factCheckId: current.id,
+          reclaimedFrom: {
+            checkerId: current.checkerId,
+            leaseExpiresAt: current.leaseExpiresAt,
+          },
+        };
+      }
+    }
+
+    return { kind: "pending" };
+  }
+
+  /**
+   * Best effort: gives the crashed run's Checker back the unit it reserved.
+   * The unit was reserved on the WIB day the lease started.
+   */
+  async function refundStaleChecker(
+    storyId: string,
+    factCheckId: string,
+    stale: { checkerId: string | null; leaseExpiresAt: Date },
+  ): Promise<void> {
+    let staleCheckerRefunded = false;
+    if (stale.checkerId !== null) {
+      const claimedAt = new Date(
+        stale.leaseExpiresAt.getTime() - FACT_CHECK_LEASE_MS,
+      );
+      try {
+        await refundDailyQuota(
+          deps.prisma,
+          stale.checkerId,
+          getWibDateString(claimedAt),
+        );
+        staleCheckerRefunded = true;
+      } catch (err: unknown) {
+        deps.logger.error("Failed to refund stale FactCheck Checker", {
+          storyId,
+          factCheckId,
+          errorName: err instanceof Error ? err.name : "UnknownError",
+        });
+      }
+    }
+    deps.logger.warn("Reclaimed expired FactCheck lease", {
+      storyId,
+      factCheckId,
+      staleLeaseExpiresAt: stale.leaseExpiresAt.toISOString(),
+      staleCheckerRefunded,
+    });
   }
 
   router.get("/:id/fact-check", deps.optionalAuth, async (req, res) => {
@@ -197,22 +327,12 @@ export function createStoryFactCheckRouter(
     const story = await requireStory(parseStoryIdParam(req.params["id"]));
     const startedAtMs = Date.now();
 
-    let claimed: { id: string };
-    try {
-      claimed = await deps.prisma.factCheck.create({
-        data: {
-          storyId: story.id,
-          checkerId: authUser.id,
-          status: "PENDING",
-          leaseExpiresAt: new Date(deps.now().getTime() + FACT_CHECK_LEASE_MS),
-          storyUpdatedAtChecked: story.updatedAt,
-        },
-        select: { id: true },
-      });
-    } catch (err: unknown) {
-      if (!isPrismaUniqueViolation(err)) {
-        throw err;
-      }
+    const claim = await claimStory(story, authUser.id);
+    if (claim.kind === "pending") {
+      res.status(202).json(ok({ status: "PENDING" as const }));
+      return;
+    }
+    if (claim.kind === "completed") {
       throw new AppError(
         409,
         "CONFLICT",
@@ -220,11 +340,16 @@ export function createStoryFactCheckRouter(
         await readCurrentState(story.id),
       );
     }
+    const claimed = { id: claim.factCheckId };
+    if (claim.reclaimedFrom) {
+      await refundStaleChecker(story.id, claimed.id, claim.reclaimedFrom);
+    }
 
+    // Only delete the row while it is still this caller's claim.
     const releaseClaim = async (): Promise<void> => {
       try {
         await deps.prisma.factCheck.deleteMany({
-          where: { id: claimed.id, status: "PENDING" },
+          where: { id: claimed.id, status: "PENDING", checkerId: authUser.id },
         });
       } catch (err: unknown) {
         deps.logger.error("Failed to release FactCheck claim", {
