@@ -40,6 +40,23 @@ If the server crashes mid-run, the **Story** isn't stuck. The claim's lease expi
 Deviations and known gaps:
 - **"One transaction"** is a single atomic statement for each transition: an insert guarded by the unique key, or a compare-and-set update. There is no interactive `$transaction` with `FOR UPDATE`. The effect is the same: only one reader wins.
 - **Stale refund day:** the schema doesn't store the reservation's `dateWib`. The refund uses the WIB day of `leaseExpiresAt - 2 min`, which is when the claim was made. A crashed run that was claimed but never reserved (a crash between the two steps) could refund a unit that the **Checker** spent elsewhere that day. That's rare and best effort.
-- **Test DB URL:** the given `newsbit_test_fc02` doesn't end in `_test`, so the repo's safety guards reject it. It was used as `postgresql://…/newsbit_test_fc02#_test`: the guard sees `_test`, and Postgres and Prisma ignore the fragment.
 - **Not manually checked** in a browser. Polling is covered by code review only; there is no component-test harness in `frontend/`.
+
+**2026-12-14, review fixes.** No schema change.
+
+- **Ownership invariant:** a `PENDING` row whose `checkerId` is set means "this **Checker** may still hold a reserved unit". The reader that reclaims the row refunds it.
+- **Giving up a claim** (on `429`, a reserve error, or a failed run): the runner first disowns the claim with a compare-and-set, setting `checkerId` to null where `{ id, status: PENDING, checkerId: me, leaseExpiresAt: myLease }`. Only then does it delete the row.
+  - The runner refunds itself only when the disown succeeded.
+  - If the delete fails, the row is left with no **Checker**, so a later reclaim refunds nobody.
+  - If the disown finds nothing, someone already reclaimed the row and refunded the unit.
+  - If the disown itself errors, the runner doesn't refund itself, and the eventual reclaimer refunds the unit.
+- **Completion write:** it is now an `updateMany` with the same ownership guard. A `count` of 0 means a reader reclaimed the row after the lease ran out. That counts as a failure (`LostClaimError`): `502`, and no self-refund, because the reclaimer already refunded this unit. The reclaimer's result is left untouched.
+- **Tests:** 4 more.
+  - A simultaneous first-claim race. A spy forces both readers into the insert, so one hits the unique-key branch: one `201`, one `202`, one unit spent.
+  - Two readers reclaiming one expired lease: exactly one stale refund.
+  - A failed release followed by a later reclaim: no second refund.
+  - A late completion after losing the lease: it doesn't overwrite, and there's no double refund.
+
+  The last two fail against the previous commit. Backend: 215 of 215. Frontend: 62 of 62.
+- **Test DB** is now `newsbit_fc02_test`.
 
