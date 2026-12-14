@@ -89,6 +89,28 @@ function toFactCheck(record: FactCheckRecord) {
   };
 }
 
+// The predecessor in the Storyline; its verdict is linked, never inherited.
+const PREVIOUS_STORY_FACT_CHECK_SELECT = {
+  id: true,
+  factCheck: { select: { status: true, verdict: true } },
+} satisfies Prisma.StorySelect;
+
+function toPreviousStoryFactCheck(
+  previousStory: Prisma.StoryGetPayload<{
+    select: typeof PREVIOUS_STORY_FACT_CHECK_SELECT;
+  }> | null,
+) {
+  const factCheck = previousStory?.factCheck;
+  if (
+    !previousStory ||
+    factCheck?.status !== "COMPLETED" ||
+    !factCheck.verdict
+  ) {
+    return null;
+  }
+  return { storyId: previousStory.id, verdict: factCheck.verdict };
+}
+
 function isPrismaUniqueViolation(err: unknown): boolean {
   return (
     typeof err === "object" &&
@@ -315,14 +337,23 @@ export function createStoryFactCheckRouter(
     const storyId = parseStoryIdParam(req.params["id"]);
     const story = await deps.prisma.story.findUnique({
       where: { id: storyId },
-      select: { id: true },
+      select: {
+        id: true,
+        previousStory: { select: PREVIOUS_STORY_FACT_CHECK_SELECT },
+      },
     });
     if (!story) {
       throw new AppError(404, "NOT_FOUND", "Story not found");
     }
 
     const state = await readCurrentState(story.id);
-    res.status(200).json(ok({ ...state, enabled: deps.webSearcher !== null }));
+    res.status(200).json(
+      ok({
+        ...state,
+        previousStoryFactCheck: toPreviousStoryFactCheck(story.previousStory),
+        enabled: deps.webSearcher !== null,
+      }),
+    );
   });
 
   router.post("/:id/fact-check", deps.requireAuth, async (req, res) => {

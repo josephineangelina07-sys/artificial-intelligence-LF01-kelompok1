@@ -50,6 +50,7 @@ export const STORY_CARD_SELECT = {
     select: { sourceName: true, imageUrl: true },
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   },
+  factCheck: { select: { status: true, verdict: true } },
 } satisfies Prisma.StorySelect;
 
 export type StoryCardRecord = Prisma.StoryGetPayload<{
@@ -78,6 +79,11 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
       story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ?? null,
     isBookmarked,
     updatedAt: story.updatedAt,
+    // Only a COMPLETED FactCheck earns a badge; a PENDING run shows nothing.
+    factCheckVerdict:
+      story.factCheck?.status === "COMPLETED"
+        ? (story.factCheck.verdict ?? null)
+        : null,
   };
 }
 

@@ -35,6 +35,26 @@ export function getVerdictDisplay(verdict: FactCheckVerdict): VerdictDisplay {
   return VERDICT_DISPLAY[verdict] ?? VERDICT_DISPLAY.UNVERIFIED;
 }
 
+/** Anchor id of the FactCheck section on the Story page. */
+export const FACT_CHECK_SECTION_ID = "cek-fakta";
+
+/** Story page URL scrolled to its FactCheck section. */
+export function buildFactCheckUrl(storyId: string): string {
+  return `/stories/${encodeURIComponent(storyId)}#${FACT_CHECK_SECTION_ID}`;
+}
+
+/** Accessible name of a card's verdict badge, e.g. "Cek fakta: Menyesatkan". */
+export function formatVerdictBadgeLabel(verdict: FactCheckVerdict): string {
+  return `Cek fakta: ${getVerdictDisplay(verdict).label}`;
+}
+
+/** Muted Storyline link text, e.g. "Cerita sebelumnya sudah dicek: Terkonfirmasi". */
+export function formatPreviousStoryFactCheckText(
+  verdict: FactCheckVerdict,
+): string {
+  return `Cerita sebelumnya sudah dicek: ${getVerdictDisplay(verdict).label}`;
+}
+
 export const CHECKER_FALLBACK_NAME = "Pembaca NewsBit";
 
 const MONTHS_ID = [

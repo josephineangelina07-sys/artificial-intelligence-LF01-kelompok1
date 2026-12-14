@@ -1,9 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildFactCheckUrl,
   extractConflictFactCheck,
   formatCheckerLine,
   formatFactCheckTime,
+  formatPreviousStoryFactCheckText,
+  formatVerdictBadgeLabel,
   getVerdictDisplay,
   isFactCheckPendingResponse,
 } from "./factCheck.ts";
@@ -101,6 +104,27 @@ describe("isFactCheckPendingResponse", () => {
         quota: { used: 1, limit: 15, remaining: 14, resetsAt: "x" },
       }),
       false,
+    );
+  });
+});
+
+describe("verdict badge and Storyline link helpers", () => {
+  it("deep-links to the Story's FactCheck section", () => {
+    assert.equal(buildFactCheckUrl("abc-123"), "/stories/abc-123#cek-fakta");
+    assert.equal(buildFactCheckUrl("a/b"), "/stories/a%2Fb#cek-fakta");
+  });
+
+  it("names the badge with its verdict label, not just its colour", () => {
+    assert.equal(
+      formatVerdictBadgeLabel("MISLEADING"),
+      "Cek fakta: Menyesatkan",
+    );
+  });
+
+  it("words the previous Storyline link with the predecessor's verdict", () => {
+    assert.equal(
+      formatPreviousStoryFactCheckText("VERIFIED"),
+      "Cerita sebelumnya sudah dicek: Terkonfirmasi",
     );
   });
 });

@@ -9,6 +9,7 @@ import {
   resolveStorylineUpdateText,
 } from "@/lib/storyCard";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
+import { VerdictBadgeLink } from "@/components/story/VerdictBadge";
 import { BookmarkButton } from "./BookmarkButton";
 import { SourceChip } from "./SourceChip";
 import { StoryThumbnail } from "./StoryThumbnail";
@@ -49,6 +50,13 @@ export function StoryCard({
     maxVisiblePublishers,
   );
   const timeText = timestampLabel ?? formatWibTime(story.updatedAt);
+  // Own line under the headline: the meta rows share width with the bookmark
+  // and would squeeze the Topic label on narrow phones.
+  const verdictBadge = story.factCheckVerdict ? (
+    <div className="mt-2">
+      <VerdictBadgeLink storyId={story.id} verdict={story.factCheckVerdict} />
+    </div>
+  ) : null;
   const storylineUpdateText =
     variant !== "compact"
       ? resolveStorylineUpdateText(story.whatsNew, story.continuesFrom)
@@ -98,6 +106,8 @@ export function StoryCard({
               {story.title}
             </Link>
           </HeadingTag>
+
+          {verdictBadge}
 
           <p className="mt-2.5 line-clamp-2 text-left text-[15px] leading-[22px] text-ink/85">
             {story.summary}
@@ -180,6 +190,8 @@ export function StoryCard({
               </Link>
             </HeadingTag>
 
+            {verdictBadge}
+
             {storylineUpdateText !== null ? (
               <p className="mt-1.5 truncate border-l-2 border-accent pl-2 text-left text-[13.5px] leading-[18.5px] text-ink/85">
                 <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
@@ -246,6 +258,8 @@ export function StoryCard({
               {story.title}
             </Link>
           </HeadingTag>
+
+          {verdictBadge}
 
           <p className="mt-1.5 line-clamp-3 text-left text-[14.5px] leading-[21.5px] text-ink/85">
             {story.summary}
@@ -348,6 +362,8 @@ export function StoryCard({
               {story.title}
             </Link>
           </HeadingTag>
+
+          {verdictBadge}
 
           {variant !== "compact" ? (
             <p

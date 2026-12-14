@@ -10,6 +10,7 @@ import {
   resolveStorylineUpdateText,
 } from "@/lib/storyCard";
 import { formatWibTime } from "@/lib/wib";
+import { VerdictBadgeLink } from "@/components/story/VerdictBadge";
 import { BookmarkButton } from "./BookmarkButton";
 import { SourceChip } from "./SourceChip";
 import { StoryThumbnail } from "./StoryThumbnail";
@@ -182,6 +183,15 @@ export function MobileStoryDeck({
                     {story.title}
                   </Link>
                 </h2>
+
+                {story.factCheckVerdict ? (
+                  <div className="mt-2">
+                    <VerdictBadgeLink
+                      storyId={story.id}
+                      verdict={story.factCheckVerdict}
+                    />
+                  </div>
+                ) : null}
 
                 <p className="mt-2 line-clamp-3 text-left text-[14.5px] leading-[21px] text-ink/85">
                   {story.summary}
