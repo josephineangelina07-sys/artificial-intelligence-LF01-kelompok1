@@ -1,6 +1,9 @@
 import type OpenAI from "openai";
 import { z } from "zod";
 import { parsePositiveIntEnv } from "../factCheck/config.js";
+// Cycle with factCheck/pipeline (it imports sanitizeChatText); both sides
+// only use the other's exports at call time, so ESM resolves it safely.
+import { normalizeUrlForComparison } from "../factCheck/pipeline.js";
 import type { WebSearcher, WebSearchResult } from "../factCheck/tavily.js";
 import type { StoryBrief } from "../ingest/openrouter.js";
 import type { Logger } from "../logger.js";
@@ -126,11 +129,6 @@ export interface StoryChatAgent {
 
 type OpenRouterStreamingParams =
   OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming & {
-    reasoning?: OpenRouterReasoningConfig;
-  };
-
-type OpenRouterNonStreamingParams =
-  OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming & {
     reasoning?: OpenRouterReasoningConfig;
   };
 
@@ -419,6 +417,41 @@ function addCitedIndicesFromSpec(
   }
 }
 
+// Characters that can continue a URL. A match followed by one of these is a
+// prefix of a longer URL (e.g. a site root inside a deeper link), not a cite.
+const URL_CONTINUATION_RE = /[A-Za-z0-9\-_~/?#[\]@!$&'*+=%]/;
+const TRAILING_PUNCTUATION_RE = /[.,;:!?)]/;
+
+/**
+ * True when `url` appears in `text` as a whole URL. Sentence punctuation
+ * right after it ends it only if nothing URL-like follows, so "…/a." and
+ * "(…/a)" match but "…/a.html" and "…/a?x=1" do not.
+ */
+function containsVerbatimUrl(text: string, url: string): boolean {
+  if (url.length === 0) {
+    return false;
+  }
+  for (
+    let start = text.indexOf(url);
+    start !== -1;
+    start = text.indexOf(url, start + 1)
+  ) {
+    const next = text.charAt(start + url.length);
+    const afterNext = text.charAt(start + url.length + 1);
+    if (next === "") {
+      return true;
+    }
+    if (TRAILING_PUNCTUATION_RE.test(next)) {
+      if (!URL_CONTINUATION_RE.test(afterNext)) {
+        return true;
+      }
+    } else if (!URL_CONTINUATION_RE.test(next)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Citations for an answer: `[N]` / `【N†...】` markers or verbatim URLs, matched
  * against SourceArticles (indices 1..n) and then web results (n+1..). Strict:
@@ -460,7 +493,7 @@ export function collectChatCitations(
   const matched = candidates.filter(
     (candidate, index) =>
       citedIndices.has(index + 1) ||
-      (candidate.url.length > 0 && answerText.includes(candidate.url)),
+      containsVerbatimUrl(answerText, candidate.url),
   );
 
   return normalizeCitations(matched);
@@ -658,9 +691,9 @@ const WEB_SEARCH_INVALID_TOOL_CONTENT = JSON.stringify({
 });
 
 function parseWebSearchQuery(
-  call: OpenAI.Chat.Completions.ChatCompletionMessageToolCall,
+  call: OpenAI.Chat.Completions.ChatCompletionMessageFunctionToolCall,
 ): string | null {
-  if (call.type !== "function" || call.function.name !== WEB_SEARCH_TOOL_NAME) {
+  if (call.function.name !== WEB_SEARCH_TOOL_NAME) {
     return null;
   }
   let args: unknown;
@@ -680,9 +713,30 @@ interface ChatTurnContext {
   input: StoryChatStreamInput;
   messages: ChatMessageParam[];
   lifecycle: ReturnType<typeof createStreamAbortLifecycle>;
+  sanitizer: ChatStreamSanitizer;
+  accumulatedText: string;
   usage?: OpenRouterCompletionUsage;
   webSearchCount: number;
   webResults: WebSearchResult[];
+}
+
+type AssembledToolCall =
+  OpenAI.Chat.Completions.ChatCompletionMessageFunctionToolCall;
+
+// Like `extractChatDeltaContent`: OpenRouter can send frames without
+// `choices`, so narrow defensively.
+function extractToolCallDeltas(chunk: {
+  choices?: ReadonlyArray<{
+    delta?: {
+      tool_calls?: ReadonlyArray<{
+        index: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      }> | null;
+    };
+  }>;
+}) {
+  return chunk.choices?.at(0)?.delta?.tool_calls ?? [];
 }
 
 async function runWebSearch(
@@ -691,11 +745,22 @@ async function runWebSearch(
   query: string,
 ): Promise<string> {
   try {
+    const ownSourceUrls = new Set(
+      ctx.input.story.sourceArticles.map((article) =>
+        normalizeUrlForComparison(article.url),
+      ),
+    );
+    // A Story's own SourceArticle must never come back as a WEB citation.
     const results = (
       await ctx.lifecycle.awaitWithinTotalTimeout(
         webSearcher.search(query, { signal: ctx.lifecycle.signal }),
       )
-    ).slice(0, CHAT_WEB_RESULTS_PER_SEARCH);
+    )
+      .filter((result) => {
+        const normalized = normalizeUrlForComparison(result.url);
+        return normalized === null || !ownSourceUrls.has(normalized);
+      })
+      .slice(0, CHAT_WEB_RESULTS_PER_SEARCH);
     const firstIndex =
       ctx.input.story.sourceArticles.length + ctx.webResults.length + 1;
     ctx.webResults.push(...results);
@@ -713,73 +778,17 @@ async function runWebSearch(
 }
 
 /**
- * Tool loop (ADR-0012): non-streamed calls offering `web_search` while the
- * model asks to search and the cap allows. Returns the model's direct answer
- * when it stops asking, or `null` when the final answer still has to be
- * streamed (cap reached).
+ * Streams one model turn: content deltas go to the reader as they arrive
+ * (citation markers stripped), `tool_calls` deltas are assembled and
+ * returned with the turn's raw content.
  */
-async function* runWebSearchToolLoop(
+async function* streamModelTurn(
   ctx: ChatTurnContext,
-  webSearcher: WebSearcher,
-  maxWebSearches: number,
-): AsyncGenerator<StoryChatStreamChunk, string | null> {
-  let toolRoundsRun = 0;
-  while (
-    ctx.webSearchCount < maxWebSearches &&
-    toolRoundsRun <= maxWebSearches
-  ) {
-    const params: OpenRouterNonStreamingParams = {
-      model: ctx.model,
-      max_tokens: CHAT_MAX_TOKENS,
-      reasoning: DEFAULT_OPENROUTER_REASONING,
-      temperature: 0.3,
-      messages: ctx.messages,
-      tools: [WEB_SEARCH_TOOL],
-      tool_choice: "auto",
-    };
-    const response = await ctx.lifecycle.awaitWithinTotalTimeout(
-      ctx.client.chat.completions.create(params, {
-        signal: ctx.lifecycle.signal,
-      }),
-    );
-    ctx.usage = addUsage(ctx.usage, response.usage);
-
-    const message = response.choices.at(0)?.message;
-    const toolCalls = message?.tool_calls ?? [];
-    if (toolCalls.length === 0) {
-      return message?.content ?? "";
-    }
-
-    toolRoundsRun += 1;
-    ctx.messages.push({
-      role: "assistant",
-      content: message?.content ?? null,
-      tool_calls: toolCalls,
-    });
-
-    for (const call of toolCalls) {
-      const query = parseWebSearchQuery(call);
-      let content: string;
-      if (query === null) {
-        content = WEB_SEARCH_INVALID_TOOL_CONTENT;
-      } else if (ctx.webSearchCount >= maxWebSearches) {
-        content = WEB_SEARCH_LIMIT_TOOL_CONTENT;
-      } else {
-        ctx.webSearchCount += 1;
-        yield { type: "searching", query };
-        content = await runWebSearch(ctx, webSearcher, query);
-      }
-      ctx.messages.push({ role: "tool", tool_call_id: call.id, content });
-    }
-  }
-  return null;
-}
-
-/** Streams the final answer's raw text (before citation-marker stripping). */
-async function* streamRawAnswer(
-  ctx: ChatTurnContext,
-  offersTool: boolean,
-): AsyncGenerator<string> {
+  toolChoice: "auto" | "none" | null,
+): AsyncGenerator<
+  StoryChatStreamChunk,
+  { content: string; toolCalls: AssembledToolCall[] }
+> {
   const params: OpenRouterStreamingParams = {
     model: ctx.model,
     stream: true,
@@ -787,11 +796,12 @@ async function* streamRawAnswer(
     stream_options: { include_usage: true },
     reasoning: DEFAULT_OPENROUTER_REASONING,
     temperature: 0.3,
-    messages: ctx.messages,
-    // Providers need the tool definitions to read earlier tool calls;
-    // "none" forces the final answer.
-    ...(offersTool
-      ? { tools: [WEB_SEARCH_TOOL], tool_choice: "none" as const }
+    messages: [...ctx.messages],
+    // Without a searcher nothing is added, so the request stays exactly the
+    // archive-only one (ADR-0007). With one, the tool stays defined even when
+    // "none" forces the final answer, because earlier tool calls refer to it.
+    ...(toolChoice !== null
+      ? { tools: [WEB_SEARCH_TOOL], tool_choice: toolChoice }
       : {}),
   };
 
@@ -802,19 +812,37 @@ async function* streamRawAnswer(
   );
 
   const iterator = stream[Symbol.asyncIterator]();
+  const toolCallsByIndex = new Map<number, AssembledToolCall>();
+  let content = "";
   let streamDone = false;
   try {
     while (!streamDone) {
       const step = await ctx.lifecycle.awaitWithStallTimeout(iterator.next());
       if (step.done) {
         streamDone = true;
-      } else {
-        if (step.value.usage) {
-          ctx.usage = addUsage(ctx.usage, step.value.usage);
-        }
-        const text = extractChatDeltaContent(step.value);
-        if (text !== null) {
-          yield text;
+        continue;
+      }
+      if (step.value.usage) {
+        ctx.usage = addUsage(ctx.usage, step.value.usage);
+      }
+      for (const delta of extractToolCallDeltas(step.value)) {
+        const call = toolCallsByIndex.get(delta.index) ?? {
+          id: "",
+          type: "function" as const,
+          function: { name: "", arguments: "" },
+        };
+        call.id = delta.id ?? call.id;
+        call.function.name += delta.function?.name ?? "";
+        call.function.arguments += delta.function?.arguments ?? "";
+        toolCallsByIndex.set(delta.index, call);
+      }
+      const text = extractChatDeltaContent(step.value);
+      if (text !== null) {
+        content += text;
+        ctx.accumulatedText += text;
+        const cleanChunk = ctx.sanitizer.push(text);
+        if (cleanChunk.length > 0) {
+          yield { type: "delta", text: cleanChunk };
         }
       }
     }
@@ -822,6 +850,34 @@ async function* streamRawAnswer(
     if (!streamDone && iterator.return) {
       void Promise.resolve(iterator.return()).catch(() => {});
     }
+  }
+
+  const toolCalls = [...toolCallsByIndex.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([index, call]) => ({ ...call, id: call.id || `call_${index}` }));
+  return { content, toolCalls };
+}
+
+/** Runs one round of requested tool calls and appends their tool messages. */
+async function* runToolCalls(
+  ctx: ChatTurnContext,
+  webSearcher: WebSearcher,
+  maxWebSearches: number,
+  toolCalls: readonly AssembledToolCall[],
+): AsyncGenerator<StoryChatStreamChunk> {
+  for (const call of toolCalls) {
+    const query = parseWebSearchQuery(call);
+    let content: string;
+    if (query === null) {
+      content = WEB_SEARCH_INVALID_TOOL_CONTENT;
+    } else if (ctx.webSearchCount >= maxWebSearches) {
+      content = WEB_SEARCH_LIMIT_TOOL_CONTENT;
+    } else {
+      ctx.webSearchCount += 1;
+      yield { type: "searching", query };
+      content = await runWebSearch(ctx, webSearcher, query);
+    }
+    ctx.messages.push({ role: "tool", tool_call_id: call.id, content });
   }
 }
 
@@ -869,45 +925,66 @@ export function createOpenRouterStoryChatAgent(
           { role: "user", content: input.userMessage },
         ],
         lifecycle: createStreamAbortLifecycle(input.signal),
+        sanitizer: createChatStreamSanitizer(),
+        accumulatedText: "",
         webSearchCount: 0,
         webResults: [],
       };
-      const sanitizer = createChatStreamSanitizer();
-      let accumulatedText = "";
 
       try {
-        // A direct answer from a non-streamed tool-loop call is emitted
-        // as-is rather than generated a second time.
-        const directAnswer = webSearcher
-          ? yield* runWebSearchToolLoop(ctx, webSearcher, maxWebSearches)
-          : null;
-        const rawTexts =
-          directAnswer !== null
-            ? [directAnswer]
-            : streamRawAnswer(ctx, webSearcher !== null);
+        // Tool loop (ADR-0012). Every turn streams. A turn may stream some
+        // content and then ask for tools: that content stays shown and in
+        // the history, and the next turn continues after a paragraph break.
+        let toolChoice: "auto" | "none" | null = webSearcher ? "auto" : null;
+        let toolRoundsRun = 0;
+        for (;;) {
+          const turn = yield* streamModelTurn(ctx, toolChoice);
+          if (!webSearcher || toolChoice !== "auto") {
+            break;
+          }
+          if (turn.toolCalls.length === 0) {
+            break;
+          }
 
-        for await (const text of rawTexts) {
-          accumulatedText += text;
-          const cleanChunk = sanitizer.push(text);
-          if (cleanChunk.length > 0) {
-            yield { type: "delta", text: cleanChunk };
+          toolRoundsRun += 1;
+          ctx.messages.push({
+            role: "assistant",
+            content: turn.content.length > 0 ? turn.content : null,
+            tool_calls: turn.toolCalls,
+          });
+          yield* runToolCalls(ctx, webSearcher, maxWebSearches, turn.toolCalls);
+
+          if (turn.content.trim().length > 0) {
+            ctx.accumulatedText += "\n\n";
+            const separator = ctx.sanitizer.push("\n\n");
+            if (separator.length > 0) {
+              yield { type: "delta", text: separator };
+            }
+          }
+          if (
+            ctx.webSearchCount >= maxWebSearches ||
+            toolRoundsRun > maxWebSearches
+          ) {
+            toolChoice = "none";
           }
         }
       } finally {
         ctx.lifecycle.cleanup();
       }
 
-      const trailingChunk = sanitizer.flush();
+      const trailingChunk = ctx.sanitizer.flush();
       if (trailingChunk.length > 0) {
         yield { type: "delta", text: trailingChunk };
       }
 
-      if (ctx.usage) {
+      // Logged without usage too once a search ran, so Tavily credit use is
+      // always visible. Never logs the question or queries.
+      if (ctx.usage || ctx.webSearchCount > 0) {
         logger?.info("OpenRouter completion usage", {
           operation: "storyChat",
           model,
           storyId: input.story.id,
-          ...extractOpenRouterUsageFields(ctx.usage),
+          ...(ctx.usage ? extractOpenRouterUsageFields(ctx.usage) : {}),
           webSearchCount: ctx.webSearchCount,
         });
       }
@@ -915,7 +992,7 @@ export function createOpenRouterStoryChatAgent(
       yield {
         type: "citations",
         citations: collectChatCitations(
-          accumulatedText,
+          ctx.accumulatedText,
           input.story.sourceArticles,
           ctx.webResults,
         ),

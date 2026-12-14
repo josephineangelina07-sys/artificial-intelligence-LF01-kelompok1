@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { ApiError, getChatThread, streamChatMessage } from "@/lib/api";
+import {
+  ApiError,
+  getChatThread,
+  streamChatMessage,
+} from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import {
   chatReducer,
@@ -214,7 +218,9 @@ export function useStoryChat({ storyId, enabled }: UseStoryChatOptions) {
   );
 
   const isLoading =
-    enabled && status === "authenticated" && state.loadedStoryId !== storyId;
+    enabled &&
+    status === "authenticated" &&
+    state.loadedStoryId !== storyId;
 
   return {
     state,

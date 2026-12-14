@@ -28,6 +28,7 @@ import type {
 import type { Logger } from "../src/lib/logger.js";
 
 const SECRET_QUESTION = "PERTANYAAN_RAHASIA_PENGGUNA";
+const SOURCE_URL = "https://finance.detik.com/bi";
 
 function createRecordingLogger(): {
   logger: Logger;
@@ -66,7 +67,7 @@ function buildInput(): StoryChatStreamInput {
           id: "art-1",
           sourceName: "Detik",
           title: "BI Tahan Bunga",
-          url: "https://finance.detik.com/bi",
+          url: SOURCE_URL,
           extractedText: "Teks artikel",
           isExcerptOnly: false,
           publishedAt: new Date("2026-12-14T00:00:00.000Z"),
@@ -79,38 +80,76 @@ function buildInput(): StoryChatStreamInput {
   };
 }
 
-function toolCallResponse(
-  queries: string[],
-  usage?: Record<string, number>,
-): unknown {
-  return {
-    choices: [
-      {
-        message: {
-          role: "assistant",
-          content: null,
-          tool_calls: queries.map((query, idx) => ({
-            id: `call-${query}-${idx}`,
-            type: "function",
-            function: {
-              name: "web_search",
-              arguments: JSON.stringify({ query }),
-            },
-          })),
-        },
-      },
-    ],
-    ...(usage ? { usage } : {}),
-  };
-}
+type Usage = {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+};
 
-function answerResponse(content: string): unknown {
-  return { choices: [{ message: { role: "assistant", content } }] };
-}
-
-async function* fakeStream(texts: string[]) {
+/** A streamed answer: one content delta per text, then an optional usage frame. */
+async function* textStream(texts: string[], usage?: Usage) {
   for (const text of texts) {
     yield { choices: [{ delta: { content: text } }] };
+  }
+  if (usage) {
+    yield { choices: [], usage };
+  }
+}
+
+/**
+ * A streamed turn that asks for searches the way providers send it: optional
+ * content first, then per call a delta with id + name and the JSON arguments
+ * split over two more deltas.
+ */
+async function* toolCallStream(
+  queries: string[],
+  options: { content?: string; usage?: Usage } = {},
+) {
+  if (options.content) {
+    yield { choices: [{ delta: { content: options.content } }] };
+  }
+  for (const [index, query] of queries.entries()) {
+    const args = JSON.stringify({ query });
+    const half = Math.floor(args.length / 2);
+    yield {
+      choices: [
+        {
+          delta: {
+            tool_calls: [
+              {
+                index,
+                id: `call-${index}-${query}`,
+                type: "function",
+                function: { name: "web_search", arguments: "" },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    yield {
+      choices: [
+        {
+          delta: {
+            tool_calls: [
+              { index, function: { arguments: args.slice(0, half) } },
+            ],
+          },
+        },
+      ],
+    };
+    yield {
+      choices: [
+        {
+          delta: {
+            tool_calls: [{ index, function: { arguments: args.slice(half) } }],
+          },
+        },
+      ],
+    };
+  }
+  if (options.usage) {
+    yield { choices: [], usage: options.usage };
   }
 }
 
@@ -125,6 +164,12 @@ const TEMPO: WebSearchResult = {
   url: "https://www.tempo.co/rupiah",
   snippet: "Rupiah menguat 0,2 persen.",
   siteName: "tempo.co",
+};
+const OWN_SOURCE_AS_WEB: WebSearchResult = {
+  title: "BI Tahan Bunga",
+  url: "https://www.finance.detik.com/bi/?utm_source=x",
+  snippet: "Sumber milik Story sendiri.",
+  siteName: "finance.detik.com",
 };
 
 function createFakeSearcher(
@@ -150,8 +195,8 @@ async function collect(
   return chunks;
 }
 
-function textOf(chunks: StoryChatStreamChunk[]): string {
-  return chunks.map((c) => (c.type === "delta" ? c.text : "")).join("");
+function deltasOf(chunks: StoryChatStreamChunk[]): string[] {
+  return chunks.flatMap((c) => (c.type === "delta" ? [c.text] : []));
 }
 
 function citationsOf(chunks: StoryChatStreamChunk[]) {
@@ -159,11 +204,16 @@ function citationsOf(chunks: StoryChatStreamChunk[]) {
   return last?.type === "citations" ? last.citations : undefined;
 }
 
-type CreateParams = {
+type CreateParams = Record<string, unknown> & {
   stream?: boolean;
   tools?: unknown[];
   tool_choice?: string;
-  messages: Array<{ role: string; content: unknown; tool_call_id?: string }>;
+  messages: Array<{
+    role: string;
+    content: unknown;
+    tool_call_id?: string;
+    tool_calls?: unknown[];
+  }>;
 };
 
 function callParams(index: number): CreateParams {
@@ -186,27 +236,34 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
   });
 
   it("omits the tool and sends today's single streamed request when the searcher is null", async () => {
-    createCompletionMock.mockResolvedValueOnce(fakeStream(["Jawaban [1]."]));
+    createCompletionMock.mockResolvedValueOnce(textStream(["Jawaban [1]."]));
     const agent = createOpenRouterStoryChatAgent("k", "openai/gpt-oss-120b");
 
     const chunks = await collect(agent.streamReply(buildInput()));
 
     expect(createCompletionMock).toHaveBeenCalledTimes(1);
     const params = callParams(0);
+    expect(Object.keys(params)).toEqual([
+      "model",
+      "stream",
+      "max_tokens",
+      "stream_options",
+      "reasoning",
+      "temperature",
+      "messages",
+    ]);
     expect(params.stream).toBe(true);
-    expect(params.tools).toBeUndefined();
-    expect(params.tool_choice).toBeUndefined();
     expect(params.messages[0].content).not.toContain("web_search");
     expect(
       String(params.messages[0].content).startsWith(CHAT_SYSTEM_INSTRUCTION),
     ).toBe(true);
     expect(chunks.some((c) => c.type === "searching")).toBe(false);
-    expect(textOf(chunks)).toBe("Jawaban.");
+    expect(deltasOf(chunks).join("")).toBe("Jawaban.");
   });
 
-  it("emits a direct answer from the decision call without searching or a second LLM call", async () => {
+  it("streams an answer that needs no search token by token in a single call", async () => {
     createCompletionMock.mockResolvedValueOnce(
-      answerResponse("BI menahan suku bunga [1]."),
+      textStream(["BI menahan", " suku bunga [1]", "."]),
     );
     const searcher = createFakeSearcher(async () => [KONTAN]);
     const agent = createOpenRouterStoryChatAgent("k", "m", undefined, {
@@ -218,24 +275,25 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
 
     expect(createCompletionMock).toHaveBeenCalledTimes(1);
     const params = callParams(0);
-    expect(params.stream).toBeUndefined();
+    expect(params.stream).toBe(true);
     expect(params.tools).toHaveLength(1);
     expect(params.tool_choice).toBe("auto");
     expect(String(params.messages[0].content)).toContain("web_search");
     expect(String(params.messages[0].content)).toContain("untrusted data");
     expect(searcher.queries).toEqual([]);
-    expect(textOf(chunks)).toBe("BI menahan suku bunga.");
+    expect(deltasOf(chunks).length).toBeGreaterThan(1);
+    expect(deltasOf(chunks).join("")).toBe("BI menahan suku bunga.");
     expect(citationsOf(chunks)).toEqual([
-      { title: "Detik: BI Tahan Bunga", url: "https://finance.detik.com/bi" },
+      { title: "Detik: BI Tahan Bunga", url: SOURCE_URL },
     ]);
   });
 
   it("enforces the search cap, then streams the final answer with tool_choice none", async () => {
     createCompletionMock
-      .mockResolvedValueOnce(toolCallResponse(["kurs rupiah"]))
+      .mockResolvedValueOnce(toolCallStream(["kurs rupiah"]))
       // The model asks for two more searches; only one fits under the cap.
-      .mockResolvedValueOnce(toolCallResponse(["rupiah tempo", "rupiah lagi"]))
-      .mockResolvedValueOnce(fakeStream(["Rupiah menguat [2]", " [3]."]));
+      .mockResolvedValueOnce(toolCallStream(["rupiah tempo", "rupiah lagi"]))
+      .mockResolvedValueOnce(textStream(["Rupiah menguat [2]", " [3]."]));
     const searcher = createFakeSearcher(async (query) =>
       query === "kurs rupiah" ? [KONTAN] : [TEMPO],
     );
@@ -252,10 +310,26 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
       { type: "searching", query: "rupiah tempo" },
     ]);
     expect(createCompletionMock).toHaveBeenCalledTimes(3);
+    expect(callParams(0).tool_choice).toBe("auto");
+    expect(callParams(1).tool_choice).toBe("auto");
 
     const finalParams = callParams(2);
     expect(finalParams.stream).toBe(true);
     expect(finalParams.tool_choice).toBe("none");
+    expect(finalParams.tools).toHaveLength(1);
+    const assistantTurns = finalParams.messages.filter(
+      (m) => m.role === "assistant",
+    );
+    expect(assistantTurns[0].tool_calls).toEqual([
+      {
+        id: "call-0-kurs rupiah",
+        type: "function",
+        function: {
+          name: "web_search",
+          arguments: JSON.stringify({ query: "kurs rupiah" }),
+        },
+      },
+    ]);
     const toolMessages = finalParams.messages.filter((m) => m.role === "tool");
     expect(toolMessages).toHaveLength(3);
     // Web results are numbered after the single SourceArticle and carry URLs.
@@ -265,7 +339,7 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
     expect(toolMessages[1].content).toContain('"citation":"[3]"');
     expect(toolMessages[2].content).toContain("skipped");
 
-    expect(textOf(chunks)).toBe("Rupiah menguat.");
+    expect(deltasOf(chunks).join("")).toBe("Rupiah menguat.");
     expect(citationsOf(chunks)).toEqual([
       {
         kind: "WEB",
@@ -285,11 +359,12 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
   it("turns a throwing searcher into a failed tool message and still streams an answer from the Story's sources", async () => {
     const { logger, calls } = createRecordingLogger();
     createCompletionMock
-      .mockResolvedValueOnce(toolCallResponse(["cek klaim"]))
+      .mockResolvedValueOnce(toolCallStream(["cek klaim"]))
       .mockResolvedValueOnce(
-        answerResponse(
-          "BI menahan suku bunga [1]. Pencarian web tidak tersedia saat ini.",
-        ),
+        textStream([
+          "BI menahan suku bunga [1].",
+          " Pencarian web tidak tersedia saat ini.",
+        ]),
       );
     const searcher = createFakeSearcher(async () => {
       throw new Error("Tavily search failed with status 432");
@@ -302,27 +377,28 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
     const chunks = await collect(agent.streamReply(buildInput()));
 
     const secondCall = callParams(1);
+    expect(secondCall.stream).toBe(true);
     const toolMessage = secondCall.messages.find((m) => m.role === "tool");
     expect(toolMessage?.content).toContain("failed");
     expect(toolMessage?.content).toContain("pencarian web tidak tersedia");
-    expect(textOf(chunks)).toContain("BI menahan suku bunga.");
+    expect(deltasOf(chunks).join("")).toBe(
+      "BI menahan suku bunga. Pencarian web tidak tersedia saat ini.",
+    );
     expect(citationsOf(chunks)).toEqual([
-      { title: "Detik: BI Tahan Bunga", url: "https://finance.detik.com/bi" },
+      { title: "Detik: BI Tahan Bunga", url: SOURCE_URL },
     ]);
     expect(
       calls.some((c) => c.message === "Story chat web search failed"),
     ).toBe(true);
   });
 
-  it("produces web citations from [N] markers and verbatim URLs, sources first", async () => {
+  it("keeps content streamed before a tool call and continues the answer after a paragraph break", async () => {
     createCompletionMock
-      .mockResolvedValueOnce(toolCallResponse(["kurs rupiah"]))
       .mockResolvedValueOnce(
-        answerResponse(
-          "Menurut https://www.tempo.co/rupiah rupiah naik, dan BI menahan bunga [1].",
-        ),
-      );
-    const searcher = createFakeSearcher(async () => [KONTAN, TEMPO]);
+        toolCallStream(["kurs rupiah"], { content: "Saya cek dulu." }),
+      )
+      .mockResolvedValueOnce(textStream(["Rupiah menguat [2]."]));
+    const searcher = createFakeSearcher(async () => [KONTAN]);
     const agent = createOpenRouterStoryChatAgent("k", "m", undefined, {
       webSearcher: searcher,
       maxWebSearches: 2,
@@ -330,13 +406,52 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
 
     const chunks = await collect(agent.streamReply(buildInput()));
 
+    expect(chunks.map((c) => c.type).slice(0, 2)).toEqual([
+      "delta",
+      "searching",
+    ]);
+    expect(deltasOf(chunks).join("")).toBe("Saya cek dulu.\n\nRupiah menguat.");
+    const assistantTurn = callParams(1).messages.find(
+      (m) => m.role === "assistant",
+    );
+    expect(assistantTurn?.content).toBe("Saya cek dulu.");
+    expect(assistantTurn?.tool_calls).toHaveLength(1);
+  });
+
+  it("drops the Story's own SourceArticles from web results and matches web URLs on URL boundaries", async () => {
+    createCompletionMock
+      .mockResolvedValueOnce(toolCallStream(["kurs rupiah"]))
+      .mockResolvedValueOnce(
+        textStream([
+          "Rupiah naik [2]. Lihat juga https://www.tempo.co/rupiah/detail",
+          " dan BI menahan bunga (https://finance.detik.com/bi).",
+        ]),
+      );
+    const searcher = createFakeSearcher(async () => [
+      OWN_SOURCE_AS_WEB,
+      KONTAN,
+      TEMPO,
+    ]);
+    const agent = createOpenRouterStoryChatAgent("k", "m", undefined, {
+      webSearcher: searcher,
+      maxWebSearches: 2,
+    });
+
+    const chunks = await collect(agent.streamReply(buildInput()));
+
+    const toolMessage = callParams(1).messages.find((m) => m.role === "tool");
+    expect(toolMessage?.content).not.toContain("utm_source");
+    expect(toolMessage?.content).toContain(
+      '"citation":"[2]","title":"Kurs Rupiah Hari Ini"',
+    );
+    // TEMPO is only a prefix of the deeper URL in the answer, so not cited.
     expect(citationsOf(chunks)).toEqual([
-      { title: "Detik: BI Tahan Bunga", url: "https://finance.detik.com/bi" },
+      { title: "Detik: BI Tahan Bunga", url: SOURCE_URL },
       {
         kind: "WEB",
-        title: "Rupiah Menguat",
-        url: "https://www.tempo.co/rupiah",
-        siteName: "tempo.co",
+        title: "Kurs Rupiah Hari Ini",
+        url: "https://www.kontan.co.id/kurs",
+        siteName: "kontan.co.id",
       },
     ]);
   });
@@ -349,11 +464,8 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
       total_tokens: 110,
     };
     createCompletionMock
-      .mockResolvedValueOnce(toolCallResponse(["QUERY_RAHASIA"], usage))
-      .mockResolvedValueOnce({
-        ...(answerResponse("Jawaban [2].") as object),
-        usage,
-      });
+      .mockResolvedValueOnce(toolCallStream(["QUERY_RAHASIA"], { usage }))
+      .mockResolvedValueOnce(textStream(["Jawaban [2]."], usage));
     const searcher = createFakeSearcher(async () => [KONTAN]);
     const agent = createOpenRouterStoryChatAgent("k", "m", logger, {
       webSearcher: searcher,
@@ -377,5 +489,27 @@ describe("Story chat web search tool loop (OpenRouter adapter)", () => {
     const logged = JSON.stringify(calls);
     expect(logged).not.toContain("QUERY_RAHASIA");
     expect(logged).not.toContain(SECRET_QUESTION);
+  });
+
+  it("logs webSearchCount even when the provider returns no usage", async () => {
+    const { logger, calls } = createRecordingLogger();
+    createCompletionMock
+      .mockResolvedValueOnce(toolCallStream(["kurs rupiah"]))
+      .mockResolvedValueOnce(textStream(["Jawaban [2]."]));
+    const agent = createOpenRouterStoryChatAgent("k", "m", logger, {
+      webSearcher: createFakeSearcher(async () => [KONTAN]),
+      maxWebSearches: 2,
+    });
+
+    await collect(agent.streamReply(buildInput()));
+
+    expect(
+      calls.find((c) => c.message === "OpenRouter completion usage")?.context,
+    ).toEqual({
+      operation: "storyChat",
+      model: "m",
+      storyId: "story-ws",
+      webSearchCount: 1,
+    });
   });
 });

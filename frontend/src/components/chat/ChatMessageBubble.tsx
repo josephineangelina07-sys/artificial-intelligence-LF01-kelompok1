@@ -57,25 +57,28 @@ export function ChatMessageBubble({
   return (
     <div className="flex flex-col items-start">
       <div className="max-w-[92%] rounded-bubble border border-line bg-bubble-agent px-4 py-3 text-ink">
-        {isWaitingFirstDelta ? (
-          isSearching ? (
-            <p
-              role="status"
-              className="inline-flex items-center gap-1.5 text-sm text-ink-soft"
-            >
-              <Globe
-                aria-hidden="true"
-                size={14}
-                className="shrink-0 animate-pulse motion-reduce:animate-none"
-              />
-              Mencari di web…
-            </p>
-          ) : (
-            <p className="text-sm text-ink-soft">Menulis jawaban...</p>
-          )
-        ) : (
+        {isWaitingFirstDelta && !isSearching ? (
+          <p className="text-sm text-ink-soft">Menulis jawaban...</p>
+        ) : null}
+        {message.content.length > 0 ? (
           <ChatFormattedText content={message.content} />
-        )}
+        ) : null}
+        {/* Also shown under text the model wrote before deciding to search. */}
+        {isSearching ? (
+          <p
+            role="status"
+            className={`inline-flex items-center gap-1.5 text-sm text-ink-soft${
+              message.content.length > 0 ? " mt-2" : ""
+            }`}
+          >
+            <Globe
+              aria-hidden="true"
+              size={14}
+              className="shrink-0 animate-pulse motion-reduce:animate-none"
+            />
+            Mencari di web…
+          </p>
+        ) : null}
       </div>
 
       {sources.length > 0 || web.length > 0 ? (

@@ -1,7 +1,8 @@
 import type { ChatMessage, Citation, Quota } from "./api/types.ts";
 
 export type InlineRun =
-  { type: "text"; text: string } | { type: "strong"; text: string };
+  | { type: "text"; text: string }
+  | { type: "strong"; text: string };
 
 export type ChatBlock =
   | { type: "paragraph"; lines: InlineRun[][] }
@@ -177,7 +178,7 @@ export interface ChatState {
   quota: Quota | null;
   isStreaming: boolean;
   receivedFirstDelta: boolean;
-  /** The agent's current web search query; cleared once the answer starts. */
+  /** The agent's current web search query; cleared once answer text arrives. */
   searchingQuery: string | null;
   streamError: { message: string; retryContent: string } | null;
   rateLimitedResetsAt: string | null;

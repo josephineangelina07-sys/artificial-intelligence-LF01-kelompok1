@@ -215,8 +215,7 @@ export interface HistoryItem extends StoryCard {
 
 /**
  * Events streamed by POST /stories/:id/chat/messages, in this order.
- * `searching` (zero or more) arrives before the first `delta` when the agent
- * searches the web.
+ * `searching` arrives whenever the agent starts a web search.
  */
 export type ChatStreamEvent =
   | {
@@ -235,7 +234,10 @@ export type ChatStreamEvent =
 // ---- FactCheck ----
 
 export type FactCheckVerdict =
-  "VERIFIED" | "NEEDS_CONTEXT" | "MISLEADING" | "UNVERIFIED";
+  | "VERIFIED"
+  | "NEEDS_CONTEXT"
+  | "MISLEADING"
+  | "UNVERIFIED";
 
 export interface FactCheckEvidence {
   title: string;

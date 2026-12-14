@@ -1163,15 +1163,14 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
         },
       };
 
-      createCompletionMock
-        .mockResolvedValueOnce({
+      async function* toolCallTurn() {
+        yield {
           choices: [
             {
-              message: {
-                role: "assistant",
-                content: null,
+              delta: {
                 tool_calls: [
                   {
+                    index: 0,
                     id: "call-1",
                     type: "function",
                     function: {
@@ -1183,18 +1182,19 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
               },
             },
           ],
-        })
-        .mockResolvedValueOnce({
-          choices: [
-            {
-              message: {
-                role: "assistant",
-                content:
-                  "Rupiah ditutup menguat [3]. BI menahan suku bunga [1].",
-              },
-            },
-          ],
-        });
+        };
+      }
+      async function* answerTurn() {
+        yield {
+          choices: [{ delta: { content: "Rupiah ditutup menguat [3]." } }],
+        };
+        yield {
+          choices: [{ delta: { content: " BI menahan suku bunga [1]." } }],
+        };
+      }
+      createCompletionMock
+        .mockResolvedValueOnce(toolCallTurn())
+        .mockResolvedValueOnce(answerTurn());
 
       const app = createApp({
         prisma,
@@ -1218,18 +1218,16 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
 
       expect(postRes.status).toBe(200);
       const events = parseSseEvents(postRes.text);
-      expect(events.map((e) => e.event)).toEqual([
-        "message_start",
-        "searching",
-        "delta",
-        "sources",
-        "message_end",
-      ]);
+      const eventNames = events.map((e) => e.event);
+      expect(eventNames.slice(0, 2)).toEqual(["message_start", "searching"]);
+      expect(eventNames.slice(-2)).toEqual(["sources", "message_end"]);
+      const deltas = events.filter((e) => e.event === "delta");
+      expect(deltas.length).toBe(eventNames.length - 4);
       expect(searchedQueries).toEqual(["kurs rupiah"]);
-      expect(events[2].data).toEqual({
-        text: "Rupiah ditutup menguat. BI menahan suku bunga.",
-      });
-      expect(events[3].data).toEqual({
+      expect(
+        deltas.map((e) => (e.data as { text: string }).text).join(""),
+      ).toBe("Rupiah ditutup menguat. BI menahan suku bunga.");
+      expect(events.at(-2)?.data).toEqual({
         citations: [
           {
             title: "CNN Indonesia: Artikel Sumber 1",

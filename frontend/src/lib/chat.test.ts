@@ -295,6 +295,11 @@ describe("chat web search", () => {
     assert.equal(state.searchingQuery, "kurs rupiah");
     state = chatReducer(state, { type: "STREAM_DELTA", text: "Rupiah" });
     assert.equal(state.searchingQuery, null);
+
+    // A search can also start after some text has streamed.
+    state = chatReducer(state, { type: "STREAM_SEARCHING", query: "BI rate" });
+    assert.equal(state.searchingQuery, "BI rate");
+    assert.equal(state.messages[1].content, "Rupiah");
   });
 
   it("clears the searching state on message_end and on error", () => {
