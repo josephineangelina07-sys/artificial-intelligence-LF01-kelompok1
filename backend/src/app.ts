@@ -9,6 +9,19 @@ import {
 } from "./lib/chat/openrouter.js";
 import { ok } from "./lib/envelope.js";
 import {
+  parseFactCheckMaxTokens,
+  parseFactCheckMaxWebResults,
+  parseTavilyApiKey,
+} from "./lib/factCheck/config.js";
+import {
+  createDefaultFactChecker,
+  type FactChecker,
+} from "./lib/factCheck/openrouter.js";
+import {
+  createTavilyWebSearcher,
+  type WebSearcher,
+} from "./lib/factCheck/tavily.js";
+import {
   createPerMinuteRateLimiter,
   DEFAULT_INGEST_RATE_LIMIT_PER_MINUTE,
   DEFAULT_PUBLIC_RATE_LIMIT_PER_MINUTE,
@@ -39,6 +52,7 @@ import {
 } from "./middleware/errorHandler.js";
 import { createBookmarksRouter } from "./routes/bookmarks.js";
 import { createStoryChatRouter } from "./routes/chat.js";
+import { createStoryFactCheckRouter } from "./routes/factChecks.js";
 import { createDigestRouter } from "./routes/digest.js";
 import { createInternalRouter } from "./routes/internal.js";
 import { createHistoryRouter } from "./routes/history.js";
@@ -60,6 +74,10 @@ export interface AppDeps {
   articleExtractor?: ArticleExtractor;
   storySynthesizer?: StorySynthesizer;
   storyChatAgent?: StoryChatAgent;
+  factChecker?: FactChecker;
+  /** `null` switches the FactCheck feature off; unset reads `TAVILY_API_KEY`. */
+  webSearcher?: WebSearcher | null;
+  factCheckMaxWebResults?: number;
   ingestConfig?: IngestConfig;
   rateLimits?: RateLimitConfig;
   /** Value for Express's `trust proxy` setting; off by default. */
@@ -83,6 +101,13 @@ export function createApp(deps: AppDeps): Express {
       deps.ingestConfig?.maxGeneralArticles ??
       parseMaxGeneralArticles(process.env["INGEST_MAX_GENERAL_ARTICLES"]),
   };
+  const tavilyApiKey = parseTavilyApiKey(process.env["TAVILY_API_KEY"]);
+  const webSearcher =
+    deps.webSearcher !== undefined
+      ? deps.webSearcher
+      : tavilyApiKey
+        ? createTavilyWebSearcher(tavilyApiKey)
+        : null;
   const now = deps.now ?? (() => new Date());
   const { requireAuth, optionalAuth } = createAuthMiddleware({
     prisma: deps.prisma,
@@ -165,6 +190,30 @@ export function createApp(deps: AppDeps): Express {
       now,
       storyChatAgent:
         deps.storyChatAgent ?? createDefaultStoryChatAgent(logger),
+      logger,
+    }),
+  );
+
+  app.use(
+    "/api/v1/stories",
+    createStoryFactCheckRouter({
+      prisma: deps.prisma,
+      requireAuth,
+      optionalAuth,
+      dailyQuotaLimit,
+      now,
+      factChecker:
+        deps.factChecker ??
+        createDefaultFactChecker({
+          maxTokens: parseFactCheckMaxTokens(
+            process.env["FACT_CHECK_MAX_TOKENS"],
+          ),
+          logger,
+        }),
+      webSearcher,
+      maxWebResults:
+        deps.factCheckMaxWebResults ??
+        parseFactCheckMaxWebResults(process.env["FACT_CHECK_MAX_WEB_RESULTS"]),
       logger,
     }),
   );

@@ -5,6 +5,8 @@ import type {
   ChatThread,
   DigestDatesResponse,
   DigestResponse,
+  FactCheckRunResult,
+  FactCheckState,
   HistoryItem,
   Me,
   Paginated,
@@ -95,7 +97,27 @@ export function getStoryTimeline(storyId: string, accessToken?: Token) {
   );
 }
 
+/** Open to Guests; pass a token only to keep the request authenticated. */
+export function getStoryFactCheck(
+  storyId: string,
+  accessToken?: Token,
+  signal?: AbortSignal,
+) {
+  return apiRequest<FactCheckState>(
+    `/stories/${encodeURIComponent(storyId)}/fact-check`,
+    { accessToken, signal },
+  );
+}
+
 // ---- Login required ----
+
+/** Runs a FactCheck (spends 1 DailyQuota unit). Takes roughly 10-20 seconds. */
+export function runStoryFactCheck(storyId: string, accessToken: Token) {
+  return apiRequest<FactCheckRunResult>(
+    `/stories/${encodeURIComponent(storyId)}/fact-check`,
+    { method: "POST", accessToken },
+  );
+}
 
 export function getMe(accessToken: Token) {
   return apiRequest<Me>("/users/me", { accessToken });

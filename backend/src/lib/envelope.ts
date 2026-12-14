@@ -7,6 +7,7 @@ export type ErrorCode =
   | "CONFLICT"
   | "RATE_LIMITED"
   | "AI_PROVIDER_ERROR"
+  | "FEATURE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export interface SuccessEnvelope<T> {
@@ -41,7 +42,8 @@ export function fail(
   return {
     success: false,
     data: null,
-    error: details !== undefined ? { code, message, details } : { code, message },
+    error:
+      details !== undefined ? { code, message, details } : { code, message },
   };
 }
 

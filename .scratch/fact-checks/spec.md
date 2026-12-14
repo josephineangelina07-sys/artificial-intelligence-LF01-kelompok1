@@ -155,7 +155,7 @@ New Prisma model and migration. Run the `migration-checker` agent on it.
 
 After claiming:
 
-1. Reserve one **DailyQuota** unit with the existing reserve and refund functions. When the quota is exhausted, return `429 RATE_LIMITED` with `details.quota` and release the claim. A fresh row is deleted; a re-check row is restored to `COMPLETED`.
+1. Reserve one **DailyQuota** unit with the existing reserve and refund functions. When the quota is exhausted, return `429 RATE_LIMITED` with `details` = the QuotaStatus (same as chat) and release the claim. A fresh row is deleted; a re-check row is restored to `COMPLETED`.
 2. Run the pipeline under a 60-second total budget.
 3. On success, write `COMPLETED` and return `201`.
 4. On any failure, refund the unit, release the claim, and return `502 AI_PROVIDER_ERROR`.
@@ -278,7 +278,7 @@ All values are optional, parsed fail-fast like the existing env values, and docu
   - **Own sources:** results matching the **Story**'s own **SourceArticle** URLs are dropped. If nothing remains, the result is `UNVERIFIED`, the judge isn't called, and the unit is still spent.
   - **Citation guardrails:** out-of-range indices are dropped, and a cited-nothing verdict is downgraded to `UNVERIFIED`.
   - **Failures:** a failing `FactChecker` or `WebSearcher` gives `502`, refunds the unit, and leaves no `PENDING` row behind. On a re-check failure, the previous result is restored.
-  - **Quota exhausted:** `429` with `details.quota`, and the claim is released.
+  - **Quota exhausted:** `429` with `details` = the QuotaStatus, and the claim is released.
   - **Concurrency:** a second `POST` during a valid lease gives `202` and quota is unchanged. An expired lease is reclaimed by the next caller and the stale **Checker** is refunded. Use an injected `now`.
   - **Re-check:** `409` while not allowed. It becomes allowed after the **Story** `updatedAt` moves, or 6 hours after `UNVERIFIED`. A re-check replaces the verdict and the **Checker**. `canRecheck` and `isStale` flags are covered.
   - **Lifecycle:** deleting the **Story** cascades to the **FactCheck**.

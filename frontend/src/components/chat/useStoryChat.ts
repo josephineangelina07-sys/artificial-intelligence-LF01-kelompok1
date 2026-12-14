@@ -12,6 +12,8 @@ import {
   createInitialChatState,
   extractRateLimitQuota,
 } from "@/lib/chatHelpers";
+import { QUOTA_SYNC_EVENT } from "@/lib/quotaSync";
+import type { Quota } from "@/lib/api";
 
 interface UseStoryChatOptions {
   storyId: string;
@@ -65,6 +67,17 @@ export function useStoryChat({ storyId, enabled }: UseStoryChatOptions) {
       cancelled = true;
     };
   }, [accessToken, enabled, reloadTick, status, storyId]);
+
+  useEffect(() => {
+    const onSync = (event: Event) => {
+      dispatch({
+        type: "SYNC_QUOTA",
+        quota: (event as CustomEvent<Quota>).detail,
+      });
+    };
+    window.addEventListener(QUOTA_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(QUOTA_SYNC_EVENT, onSync);
+  }, []);
 
   const reloadThread = useCallback(() => {
     setReloadTick((t) => t + 1);

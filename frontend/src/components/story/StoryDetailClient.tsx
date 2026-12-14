@@ -22,6 +22,7 @@ import { formatWibShortDate, formatWibTime } from "@/lib/wib";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatSheet } from "@/components/chat/ChatSheet";
 import { EmptyState, ErrorBanner } from "@/components/feedback/SystemStates";
+import { FactCheckSection } from "./FactCheckSection";
 import { EditorialBriefSection } from "./EditorialBriefSection";
 import { SourcePressSection } from "./SourcePressSection";
 import { StoryHeroMedia } from "./StoryHeroMedia";
@@ -276,6 +277,8 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
               {resolvedBrief ? (
                 <EditorialBriefSection brief={resolvedBrief} />
               ) : null}
+
+              <FactCheckSection storyId={story.id} />
 
               <SourcePressSection
                 articles={story.sourceArticles}

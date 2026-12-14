@@ -1,0 +1,434 @@
+"use client";
+
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  HelpCircle,
+  Info,
+  Loader2,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import {
+  ApiError,
+  getStoryFactCheck,
+  runStoryFactCheck,
+  type FactCheck,
+  type Quota,
+} from "@/lib/api";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { QuotaBadge } from "@/components/chat/QuotaBadge";
+import { extractRateLimitQuota } from "@/lib/chatHelpers";
+import {
+  extractConflictFactCheck,
+  formatCheckerLine,
+  getVerdictDisplay,
+  type FactCheckIcon,
+  type FactCheckTone,
+} from "@/lib/factCheck";
+import { broadcastQuota } from "@/lib/quotaSync";
+import { formatWibTime } from "@/lib/wib";
+
+type LoadState = "loading" | "ready" | "hidden";
+type RunState =
+  | { kind: "idle" }
+  | { kind: "running" }
+  | { kind: "error"; message: string }
+  | { kind: "rate-limited"; resetsAt: string | null };
+
+const TONE_CLASSES: Record<FactCheckTone, string> = {
+  positive: "bg-[#e3ecd6] text-[#2f5a2a] border-[#2f5a2a]/25",
+  caution: "bg-[#f6e9c6] text-[#6f4a00] border-[#6f4a00]/25",
+  negative: "bg-[#f7dcd3] text-[#8a2616] border-[#8a2616]/25",
+  neutral: "bg-bubble-agent text-ink-soft border-line-strong",
+};
+
+const ICONS: Record<FactCheckIcon, typeof CheckCircle2> = {
+  check: CheckCircle2,
+  info: Info,
+  alert: AlertTriangle,
+  help: HelpCircle,
+};
+
+interface FactCheckSectionProps {
+  storyId: string;
+}
+
+export function FactCheckSection({ storyId }: FactCheckSectionProps) {
+  const { status, accessToken, runWithAuth, openLoginPrompt } = useAuth();
+  const [load, setLoad] = useState<LoadState>("loading");
+  const [factCheck, setFactCheck] = useState<FactCheck | null>(null);
+  const [pending, setPending] = useState(false);
+  const [run, setRun] = useState<RunState>({ kind: "idle" });
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [quota, setQuota] = useState<Quota | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const authed = status === "authenticated";
+
+  const refetch = useCallback(
+    async (signal?: AbortSignal) => {
+      const data = await getStoryFactCheck(storyId, accessToken, signal);
+      if (signal?.aborted) return;
+      if (!data.enabled) {
+        setLoad("hidden");
+        return;
+      }
+      setFactCheck(data.factCheck);
+      setPending(data.pending);
+      setLoad("ready");
+    },
+    [accessToken, storyId],
+  );
+
+  useEffect(() => {
+    if (status === "loading") return;
+    const controller = new AbortController();
+    getStoryFactCheck(storyId, accessToken, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (!data.enabled) {
+          setLoad("hidden");
+          return;
+        }
+        setFactCheck(data.factCheck);
+        setPending(data.pending);
+        setLoad("ready");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoad("hidden");
+      });
+    return () => controller.abort();
+  }, [accessToken, status, storyId]);
+
+  const startRun = useCallback(async () => {
+    setConfirmOpen(false);
+    setRun({ kind: "running" });
+    try {
+      const result = await runWithAuth(
+        (token) => runStoryFactCheck(storyId, token),
+        { promptReason: "Masuk ke NewsBit untuk menjalankan cek fakta." },
+      );
+      if (!result) {
+        setRun({ kind: "idle" });
+        return;
+      }
+      setFactCheck(result.factCheck);
+      setPending(false);
+      setQuota(result.quota);
+      broadcastQuota(result.quota);
+      setRun({ kind: "idle" });
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError)) {
+        setRun({
+          kind: "error",
+          message: "Cek fakta gagal. Coba lagi sebentar lagi.",
+        });
+        return;
+      }
+      if (err.status === 503 || err.code === "FEATURE_UNAVAILABLE") {
+        setLoad("hidden");
+        setRun({ kind: "idle" });
+      } else if (err.status === 409 || err.code === "CONFLICT") {
+        const conflict = extractConflictFactCheck(err.details);
+        setRun({ kind: "idle" });
+        if (conflict.factCheck) {
+          setFactCheck(conflict.factCheck);
+          setPending(false);
+        } else {
+          setPending(conflict.pending);
+          refetch().catch(() => {});
+        }
+      } else if (err.status === 429 || err.code === "RATE_LIMITED") {
+        const q = extractRateLimitQuota(err.details);
+        if (q) {
+          setQuota(q);
+          broadcastQuota(q);
+        }
+        setRun({ kind: "rate-limited", resetsAt: q?.resetsAt ?? null });
+      } else if (err.status === 502 || err.code === "AI_PROVIDER_ERROR") {
+        setRun({
+          kind: "error",
+          message:
+            "Pemeriksaan belum berhasil. Kuota kamu dikembalikan, coba lagi.",
+        });
+      } else {
+        setRun({ kind: "error", message: err.message });
+      }
+    }
+  }, [refetch, runWithAuth, storyId]);
+
+  const handlePress = () => {
+    if (!authed) {
+      openLoginPrompt("Masuk ke NewsBit untuk menjalankan cek fakta.");
+      return;
+    }
+    setConfirmOpen(true);
+  };
+
+  if (load === "hidden") return null;
+
+  const running = run.kind === "running";
+
+  return (
+    <section
+      id="cek-fakta"
+      aria-labelledby="cek-fakta-heading"
+      className="mt-8 scroll-mt-20 border-t border-line pt-7"
+    >
+      <h2
+        id="cek-fakta-heading"
+        className="font-display text-[22px] font-semibold leading-[30px] tracking-[-0.015em] text-ink"
+      >
+        Cek Fakta
+      </h2>
+
+      {load === "loading" ? (
+        <div
+          aria-hidden="true"
+          className="mt-4 h-28 rounded-card bg-line/60 motion-safe:animate-pulse"
+        />
+      ) : factCheck ? (
+        <FactCheckCard factCheck={factCheck} />
+      ) : (
+        <div className="mt-3">
+          <p className="max-w-[60ch] text-[15px] leading-6 text-ink-soft">
+            {pending
+              ? "Pembaca lain sedang memeriksa berita ini. Muat ulang halaman beberapa saat lagi."
+              : "Periksa klaim utama berita ini terhadap sumber web lain. Hasilnya bisa dilihat semua pembaca."}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={handlePress}
+              disabled={running || pending}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {running ? (
+                <Loader2
+                  size={18}
+                  strokeWidth={1.7}
+                  className="motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ShieldCheck size={18} strokeWidth={1.7} aria-hidden="true" />
+              )}
+              <span>{running ? "Memeriksa…" : "Cek fakta"}</span>
+            </button>
+            {quota ? <QuotaBadge quota={quota} /> : null}
+          </div>
+        </div>
+      )}
+
+      <div aria-live="polite" role="status" className="mt-3 empty:hidden">
+        {running ? (
+          <p className="text-sm text-ink-soft">
+            Memeriksa fakta… ini bisa memakan waktu 10–20 detik.
+          </p>
+        ) : null}
+      </div>
+
+      {run.kind === "error" ? (
+        <div
+          role="alert"
+          className="mt-3 flex flex-col gap-3 rounded-card border border-accent/35 bg-card p-4 text-sm text-ink sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="leading-5">{run.message}</p>
+          <button
+            type="button"
+            onClick={() => void startRun()}
+            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-ink"
+          >
+            Coba lagi
+          </button>
+        </div>
+      ) : null}
+
+      {run.kind === "rate-limited" ? (
+        <p
+          role="alert"
+          className="mt-3 rounded-card border border-accent/35 bg-card p-4 text-sm leading-5 text-ink"
+        >
+          Kuota harian habis. Reset pukul{" "}
+          {(run.resetsAt && formatWibTime(run.resetsAt)) || "00:00 WIB"}.
+        </p>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onCancel={() => {
+          setConfirmOpen(false);
+          triggerRef.current?.focus();
+        }}
+        onConfirm={() => void startRun()}
+      />
+    </section>
+  );
+}
+
+function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
+  const verdict = getVerdictDisplay(factCheck.verdict);
+  const Icon = ICONS[verdict.icon];
+  const evidence = factCheck.evidence.slice(0, 5);
+
+  return (
+    <div className="mt-4">
+      <div className="rounded-card border border-line bg-card p-5 shadow-[var(--shadow-card)]">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-semibold ${TONE_CLASSES[verdict.tone]}`}
+        >
+          <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+          <span>{verdict.label}</span>
+        </span>
+
+        <p className="mt-4 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+          Klaim yang diperiksa
+        </p>
+        <p className="mt-1 max-w-[65ch] font-display text-[18px] font-semibold leading-[27px] text-ink">
+          {factCheck.claim}
+        </p>
+
+        <p className="mt-3 max-w-[66ch] text-[15.5px] leading-[26px] text-ink/85">
+          {factCheck.explanation}
+        </p>
+
+        {evidence.length > 0 ? (
+          <div className="mt-5">
+            <h3 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+              Bukti dari web
+            </h3>
+            <ul className="mt-2 grid gap-2.5 sm:grid-cols-2">
+              {evidence.map((item) => (
+                <li key={item.url}>
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex h-full items-start justify-between gap-2 rounded-[10px] border border-line bg-paper px-3.5 py-3 transition-colors hover:border-line-strong"
+                  >
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 text-[14px] font-semibold leading-5 text-ink group-hover:underline">
+                        {item.title}
+                      </span>
+                      <span className="mt-1 block truncate text-[12.5px] text-ink-soft">
+                        {item.siteName}
+                      </span>
+                    </span>
+                    <ExternalLink
+                      size={14}
+                      strokeWidth={1.7}
+                      className="mt-1 shrink-0 text-ink-soft"
+                      aria-hidden="true"
+                    />
+                    <span className="sr-only">(buka di tab baru)</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+
+      <p className="mt-2.5 px-1 text-[12px] leading-4 text-ink-soft/80">
+        {formatCheckerLine(factCheck.checker, factCheck.completedAt)}
+      </p>
+    </div>
+  );
+}
+
+interface ConfirmDialogProps {
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+function ConfirmDialog(props: ConfirmDialogProps) {
+  if (!props.open) return null;
+  return <ConfirmModal {...props} />;
+}
+
+function ConfirmModal({ onCancel, onConfirm }: Omit<ConfirmDialogProps, "open">) {
+  const titleId = useId();
+  const descId = useId();
+  const confirmRef = useRef<HTMLButtonElement | null>(null);
+  // Keep the latest onCancel without re-running the mount effect, so a parent
+  // re-render never steals focus back to the confirm button.
+  const onCancelRef = useRef(onCancel);
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = "hidden";
+    confirmRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancelRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+      previouslyFocused?.focus?.();
+    };
+  }, []);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--scrim)] p-4 sm:items-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        className="w-full max-w-md rounded-card border border-line bg-card p-6 text-left shadow-[var(--shadow-card)]"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <h2
+            id={titleId}
+            className="font-display text-xl font-semibold leading-7 text-ink"
+          >
+            Jalankan cek fakta?
+          </h2>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Tutup dialog"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-bubble-agent hover:text-ink"
+          >
+            <X size={20} strokeWidth={1.7} />
+          </button>
+        </div>
+        <div id={descId} className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft">
+          <p>Pemeriksaan ini memakai 1 kuota harian.</p>
+          <p>Nama kamu akan tampil sebagai pemeriksa.</p>
+        </div>
+        <div className="mt-5 flex flex-col gap-2.5 sm:flex-row-reverse">
+          <button
+            ref={confirmRef}
+            type="button"
+            onClick={onConfirm}
+            className="inline-flex h-11 flex-1 items-center justify-center rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
+          >
+            Ya, periksa
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex h-11 flex-1 items-center justify-center rounded-card border border-line-strong bg-card px-4 text-sm font-semibold text-ink-soft transition-colors hover:text-ink"
+          >
+            Batal
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

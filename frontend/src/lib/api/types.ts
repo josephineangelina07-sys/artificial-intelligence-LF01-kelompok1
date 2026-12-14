@@ -21,6 +21,7 @@ export type ApiErrorCode =
   | "CONFLICT"
   | "RATE_LIMITED"
   | "AI_PROVIDER_ERROR"
+  | "FEATURE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export type ApiEnvelope<T> =
@@ -216,3 +217,41 @@ export type ChatStreamEvent =
       data: { messageId: string; createdAt: string; quota: Quota };
     }
   | { event: "error"; data: { code: ApiErrorCode; message: string } };
+
+// ---- FactCheck ----
+
+export type FactCheckVerdict =
+  | "VERIFIED"
+  | "NEEDS_CONTEXT"
+  | "MISLEADING"
+  | "UNVERIFIED";
+
+export interface FactCheckEvidence {
+  title: string;
+  url: string;
+  siteName: string;
+}
+
+export interface FactCheck {
+  id: string;
+  storyId: string;
+  claim: string;
+  verdict: FactCheckVerdict;
+  explanation: string;
+  evidence: FactCheckEvidence[];
+  /** ISO 8601 UTC. */
+  completedAt: string;
+  checker: { displayName: string };
+}
+
+export interface FactCheckState {
+  factCheck: FactCheck | null;
+  pending: boolean;
+  /** False when the backend has no web search key: hide the section. */
+  enabled: boolean;
+}
+
+export interface FactCheckRunResult {
+  factCheck: FactCheck;
+  quota: Quota;
+}

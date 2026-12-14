@@ -28,6 +28,7 @@ model User {
   chatThreads    ChatThread[]
   bookmarks      Bookmark[]
   readingHistory ReadingHistory[]
+  factChecks     FactCheck[]
 }
 
 model UserTopic {
@@ -85,6 +86,7 @@ model Story {
   chatThreads           ChatThread[]
   bookmarks             Bookmark[]
   readingHistory        ReadingHistory[]
+  factCheck             FactCheck?
 
   @@index([digestId, topicId])
   @@index([digestId, sourceCount, updatedAt])
@@ -196,4 +198,40 @@ model IngestRun {
   updatedAt        DateTime        @updatedAt
 
   @@index([status, leaseExpiresAt])
+}
+
+enum FactCheckVerdict {
+  VERIFIED
+  NEEDS_CONTEXT
+  MISLEADING
+  UNVERIFIED
+}
+
+enum FactCheckStatus {
+  PENDING
+  COMPLETED
+}
+
+// One shared, credited FactCheck per Story (ADR-0013). `checkerId` is cleared
+// when the Checker's User is deleted so the result survives.
+model FactCheck {
+  id                    String            @id @default(uuid())
+  storyId               String            @unique
+  checkerId             String?           @db.Uuid
+  status                FactCheckStatus
+  leaseExpiresAt        DateTime
+  claim                 String?           @db.Text
+  verdict               FactCheckVerdict?
+  explanation           String?           @db.Text
+  // Array of { title, url, siteName } in display order, as cited.
+  evidence              Json              @default("[]")
+  storyUpdatedAtChecked DateTime
+  model                 String?
+  createdAt             DateTime          @default(now())
+  completedAt           DateTime?
+  story                 Story             @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  checker               User?             @relation(fields: [checkerId], references: [id], onDelete: SetNull)
+
+  @@index([status, completedAt(sort: Desc)])
+  @@index([verdict, completedAt(sort: Desc)])
 }
