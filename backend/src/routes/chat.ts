@@ -1,4 +1,4 @@
-import { storyDateOf } from "../lib/storyCard.js";
+import { storyDateOf, visibleStoryWhere } from "../lib/storyCard.js";
 import { randomUUID } from "node:crypto";
 import { Router, type RequestHandler, type Response } from "express";
 import { z } from "zod";
@@ -190,8 +190,8 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
     const authUser = req.authUser!;
     const storyId = parseStoryIdParam(req.params["id"]);
 
-    const story = await deps.prisma.story.findUnique({
-      where: { id: storyId, customDigestId: null },
+    const story = await deps.prisma.story.findFirst({
+      where: { id: storyId, ...visibleStoryWhere(authUser.id, deps.now()) },
       select: { id: true },
     });
     if (!story) {
@@ -254,8 +254,8 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
 
     const storyId = parseStoryIdParam(req.params["id"]);
 
-    const story = await deps.prisma.story.findUnique({
-      where: { id: storyId, customDigestId: null },
+    const story = await deps.prisma.story.findFirst({
+      where: { id: storyId, ...visibleStoryWhere(authUser.id, deps.now()) },
       select: STORY_CHAT_CONTEXT_SELECT,
     });
     if (!story) {

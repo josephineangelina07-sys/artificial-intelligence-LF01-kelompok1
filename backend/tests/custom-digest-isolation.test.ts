@@ -13,11 +13,12 @@ import {
 } from "./helpers/db.js";
 
 // Custom Digests (ADR-0015) must never leak into the shared reads: the
-// Digest, its dates, search and Storylines. Until owner access lands, every
-// per-Story route also treats a custom Story as not found.
+// Digest, its dates, search and Storylines. Per-Story routes open a custom
+// Story to its owner only; everyone else gets 404.
 
 const testDatabaseUrl = getTestDatabaseUrl();
 const ownerId = "11111111-1111-4111-8111-111111111111";
+const otherId = "22222222-2222-4222-8222-222222222222";
 const fixedNow = new Date("2026-12-16T03:00:00.000Z");
 const SHARED_URL = "https://news.detik.com/berita/banjir-jakarta";
 
@@ -33,6 +34,12 @@ const authVerifier: AuthVerifier = {
       return {
         ok: true,
         user: { id: ownerId, email: "owner@example.com", displayName: "Owner" },
+      };
+    }
+    if (token === "token-other") {
+      return {
+        ok: true,
+        user: { id: otherId, email: "other@example.com", displayName: "B" },
       };
     }
     return { ok: false, reason: "invalid" };
@@ -63,6 +70,8 @@ describe("Custom Digest isolation from shared reads", () => {
       logger: silentLogger,
       authVerifier,
       now: () => fixedNow,
+      // Present so a FactCheck run reaches the Story lookup, not a 503.
+      webSearcher: { search: async () => [] },
     });
   }
 
@@ -153,25 +162,68 @@ describe("Custom Digest isolation from shared reads", () => {
     expect(searchRes.body.data.items[0].customTopic).toBeNull();
   });
 
-  it("treats a custom Story as not found on every per-Story route", async () => {
+  it("opens a custom Story to its owner only", async () => {
     const { customStory } = await seed();
     const app = buildApp();
-    const auth = { Authorization: "Bearer token-owner" };
+    const owner = { Authorization: "Bearer token-owner" };
+    const other = { Authorization: "Bearer token-other" };
     const id = customStory.id;
 
-    const responses = await Promise.all([
+    const hidden = await Promise.all([
       request(app).get(`/api/v1/stories/${id}`),
-      request(app).get(`/api/v1/stories/${id}`).set(auth),
+      request(app).get(`/api/v1/stories/${id}`).set(other),
       request(app).get(`/api/v1/stories/${id}/timeline`),
-      request(app).get(`/api/v1/stories/${id}/chat`).set(auth),
+      request(app).get(`/api/v1/stories/${id}/timeline`).set(other),
+      request(app).get(`/api/v1/stories/${id}/chat`).set(other),
+      request(app)
+        .post(`/api/v1/stories/${id}/chat/messages`)
+        .set(other)
+        .send({ content: "Apa dampaknya?" }),
       request(app).get(`/api/v1/stories/${id}/fact-check`),
-      request(app).post(`/api/v1/bookmarks/${id}`).set(auth),
+      request(app).get(`/api/v1/stories/${id}/fact-check`).set(other),
+      request(app).post(`/api/v1/stories/${id}/fact-check`).set(other),
+      request(app).post(`/api/v1/bookmarks/${id}`).set(other),
     ]);
-    for (const res of responses) {
+    for (const res of hidden) {
       expect(res.status).toBe(404);
     }
     expect(await prisma.readingHistory.count()).toBe(0);
     expect(await prisma.bookmark.count()).toBe(0);
+    expect(await prisma.dailyQuota.count()).toBe(0);
+
+    const detail = await request(app).get(`/api/v1/stories/${id}`).set(owner);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data).toMatchObject({
+      id,
+      topic: null,
+      customTopic: "banjir jakarta",
+      digestDate: "2026-12-16",
+    });
+    expect(
+      (await request(app).get(`/api/v1/stories/${id}/chat`).set(owner)).status,
+    ).toBe(200);
+    expect(
+      (await request(app).get(`/api/v1/stories/${id}/fact-check`).set(owner))
+        .status,
+    ).toBe(200);
+    const bookmarked = await request(app)
+      .post(`/api/v1/bookmarks/${id}`)
+      .set(owner);
+    expect(bookmarked.status).toBeLessThan(300);
+
+    const bookmarks = await request(app).get("/api/v1/bookmarks").set(owner);
+    expect(bookmarks.body.data.items.map((s: { id: string }) => s.id)).toEqual([
+      id,
+    ]);
+    expect(bookmarks.body.data.items[0].customTopic).toBe("banjir jakarta");
+    const history = await request(app).get("/api/v1/history").set(owner);
+    expect(history.body.data.items.map((s: { id: string }) => s.id)).toEqual([
+      id,
+    ]);
+    const otherBookmarks = await request(app)
+      .get("/api/v1/bookmarks")
+      .set(other);
+    expect(otherBookmarks.body.data.items).toEqual([]);
   });
 
   it("enforces exactly-one ownership and per-owner URL uniqueness", async () => {

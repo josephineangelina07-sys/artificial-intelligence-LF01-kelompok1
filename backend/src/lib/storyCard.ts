@@ -47,6 +47,25 @@ export function storyDateOf(story: {
   return date;
 }
 
+/**
+ * Which Stories a reader may open: every Digest Story, plus the Stories of
+ * their own unexpired Custom Digests (ADR-0015). Everyone else gets 404.
+ */
+export function visibleStoryWhere(
+  userId: string | undefined,
+  now: Date,
+): Prisma.StoryWhereInput {
+  if (!userId) {
+    return { customDigestId: null };
+  }
+  return {
+    OR: [
+      { customDigestId: null },
+      { customDigest: { userId, expiresAt: { gt: now } } },
+    ],
+  };
+}
+
 /** Prisma selection for the Story card shown in Digest, bookmark and history lists. */
 export const STORY_CARD_SELECT = {
   id: true,

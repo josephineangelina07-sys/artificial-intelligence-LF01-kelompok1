@@ -13,6 +13,7 @@ import {
   STORY_CARD_SELECT,
   storyDateOf,
   toStoryCard,
+  visibleStoryWhere,
 } from "../lib/storyCard.js";
 
 export interface StoriesRouterDeps {
@@ -81,6 +82,7 @@ const STORY_DETAIL_SELECT = {
   whatsNew: true,
   updatedAt: true,
   digest: { select: { digestDate: true } },
+  customDigest: { select: { dateWib: true, subject: true } },
   topic: { select: { id: true, slug: true, name: true } },
   previousStory: { select: STORY_LINK_SELECT },
   nextStory: { select: STORY_LINK_SELECT },
@@ -394,8 +396,8 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
   router.get("/:id", deps.optionalAuth, async (req, res) => {
     const id = requireStoryIdParam(req.params["id"]);
 
-    const story = await deps.prisma.story.findUnique({
-      where: { id, customDigestId: null },
+    const story = await deps.prisma.story.findFirst({
+      where: { id, ...visibleStoryWhere(req.authUser?.id, deps.now()) },
       select: STORY_DETAIL_SELECT,
     });
 
@@ -429,6 +431,7 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
         previousStory: toStoryLink(story.previousStory),
         nextStory: toStoryLink(story.nextStory),
         topic: story.topic,
+        customTopic: story.customDigest?.subject ?? null,
         sourceCount: story.sourceCount,
         imageUrl:
           story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ??

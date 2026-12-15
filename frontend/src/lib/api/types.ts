@@ -148,7 +148,10 @@ export interface StoryDetail {
   whatsNew: string | null;
   previousStory: StoryLinkRef | null;
   nextStory: StoryLinkRef | null;
-  topic: TopicRef;
+  /** Null for a Story in the reader's own Custom Digest. */
+  topic: TopicRef | null;
+  /** The Custom Topic subject for a Custom Digest Story; null otherwise. */
+  customTopic: string | null;
   sourceCount: number;
   imageUrl: string | null;
   sourceArticles: SourceArticle[];

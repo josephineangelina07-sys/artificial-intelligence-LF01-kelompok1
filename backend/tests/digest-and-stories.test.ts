@@ -745,6 +745,7 @@ describe("Daily Digest and Story Read HTTP seam", () => {
           slug: "ekonomi",
           name: "Ekonomi",
         },
+        customTopic: null,
         sourceCount: 2,
         imageUrl: null,
         sourceArticles: [

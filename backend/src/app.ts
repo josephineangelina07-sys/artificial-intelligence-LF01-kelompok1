@@ -310,7 +310,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     "/api/v1/bookmarks",
     requireAuth,
-    createBookmarksRouter({ prisma: deps.prisma }),
+    createBookmarksRouter({ prisma: deps.prisma, now }),
   );
 
   app.use(

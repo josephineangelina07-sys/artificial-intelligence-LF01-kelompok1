@@ -9,10 +9,12 @@ import {
   resolvePaging,
   STORY_CARD_SELECT,
   toStoryCard,
+  visibleStoryWhere,
 } from "../lib/storyCard.js";
 
 export interface BookmarksRouterDeps {
   prisma: PrismaClient;
+  now: () => Date;
 }
 
 const listBookmarksQuerySchema = z.object({
@@ -33,12 +35,14 @@ function isPrismaUniqueViolation(err: unknown): boolean {
 async function requireStoryId(
   prisma: PrismaClient,
   rawStoryId: unknown,
+  userId: string,
+  now: Date,
 ): Promise<string> {
   if (typeof rawStoryId !== "string" || rawStoryId.trim() === "") {
     throw new AppError(404, "NOT_FOUND", "Story not found");
   }
-  const story = await prisma.story.findUnique({
-    where: { id: rawStoryId, customDigestId: null },
+  const story = await prisma.story.findFirst({
+    where: { id: rawStoryId, ...visibleStoryWhere(userId, now) },
     select: { id: true },
   });
   if (!story) {
@@ -95,7 +99,12 @@ export function createBookmarksRouter(deps: BookmarksRouterDeps): Router {
 
   router.post("/:storyId", async (req, res) => {
     const userId = req.authUser!.id;
-    const storyId = await requireStoryId(deps.prisma, req.params["storyId"]);
+    const storyId = await requireStoryId(
+      deps.prisma,
+      req.params["storyId"],
+      userId,
+      deps.now(),
+    );
 
     const existing = await deps.prisma.bookmark.findUnique({
       where: { userId_storyId: { userId, storyId } },
@@ -139,7 +148,12 @@ export function createBookmarksRouter(deps: BookmarksRouterDeps): Router {
 
   router.delete("/:storyId", async (req, res) => {
     const userId = req.authUser!.id;
-    const storyId = await requireStoryId(deps.prisma, req.params["storyId"]);
+    const storyId = await requireStoryId(
+      deps.prisma,
+      req.params["storyId"],
+      userId,
+      deps.now(),
+    );
 
     const { count } = await deps.prisma.bookmark.deleteMany({
       where: { userId, storyId },
