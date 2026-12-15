@@ -22,3 +22,7 @@
 - [ ] README roadmap: replace "Standalone fact-checks (`/fact-checks`)" with a ticked "Shared fact-checks on Story pages (`/fact-checks`)". In `docs/architecture.md`, update the "Fact-Check Standalone" row.
 - [ ] HTTP tests: filtering, ordering, pagination, `PENDING` excluded, and **Guest** access.
 - [ ] `npm run check` passes in `backend/`; `npm run check` and `npm test` pass in `frontend/`.
+
+## Comments
+
+**2026-12-15:** ADR-0014 and `../../fact-check-confidence/spec.md` replace the verdict with an **Assessment** (Didukung sumber, Diperdebatkan, Dibantah sumber, Belum jelas) plus a banded **Confidence** (Tinggi, Sedang, Rendah, never a percentage). Build this ticket after `fact-check-confidence/02`, using that vocabulary and its display helpers. Filter and label by **Assessment** only, never by Confidence, and never show "Terkonfirmasi" or "terverifikasi". Every acceptance criterion that mentions `verdict` reads as `assessment`.

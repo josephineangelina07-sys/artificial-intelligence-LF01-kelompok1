@@ -49,8 +49,24 @@ The per-**User** daily allowance of **ChatThread** questions and **FactCheck** r
 _Avoid_: Rate limit (for business-tier allowance), credit
 
 **FactCheck**:
-A shared check of one **Story**'s central claims against independent web sources, giving a verdict, a short explanation and cited evidence. Each **Story** has at most one current **FactCheck**; it is run once by a **User** who spends their **DailyQuota** and is credited as its **Checker**, and is then visible to every **User** and **Guest**. It is removed together with its **Story**.
-_Avoid_: Verification, hoax check, verdict (the verdict is one part of a **FactCheck**)
+A shared check of one **Story**'s central claims against **Independent Source**s, giving an **Assessment** with a **Confidence**, a short explanation and cited evidence. It never declares a claim true or false: it reports what independent sources say and how much weight that deserves. Each **Story** has at most one current **FactCheck**; it is run once by a **User** who spends their **DailyQuota** and is credited as its **Checker**, and is then visible to every **User** and **Guest**. It is removed together with its **Story**.
+_Avoid_: Verification, hoax check, verdict
+
+**Assessment**:
+The direction of a **FactCheck**: whether **Independent Source**s support, dispute or contradict the **Story**'s central claim, or are unclear about it.
+_Avoid_: Verdict, ruling, verified/unverified
+
+**Confidence**:
+How much weight a **FactCheck**'s **Assessment** deserves, given how many **Independent Source**s agree, how reliable they are, and whether any disagree. It is never a guarantee of truth.
+_Avoid_: Accuracy, truth score, certainty
+
+**Independent Source**:
+A web site, other than any **Publisher** covering the **Story**, used as evidence in a **FactCheck**. Each site counts once however many of its pages agree.
+_Avoid_: Reference, external article, citation
+
+**Source Tier**:
+How much an **Independent Source** is trusted to be free of local pressure: Tier 1 for audited fact-checkers and foreign wire services, Tier 2 for press-council-verified Indonesian newsrooms, and Unknown for everything else, including government sites. Unknown sources still count, but cannot by themselves give a high **Confidence**.
+_Avoid_: Credibility score, trust rank, whitelist
 
 **Checker**:
 The **User** credited on a **FactCheck** for running it, shown by display name or a neutral fallback, never by email.
