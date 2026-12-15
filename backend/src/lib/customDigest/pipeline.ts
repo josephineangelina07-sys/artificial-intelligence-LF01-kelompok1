@@ -108,16 +108,40 @@ export async function failCustomDigest(
   return true;
 }
 
+/**
+ * Fails and refunds in-progress Custom Digests whose lease has run out (the
+ * process running them stopped). Scoped to one User when given.
+ */
+export async function failAbandonedCustomDigests(
+  deps: Pick<RunCustomDigestDeps, "prisma" | "logger" | "now">,
+  userId?: string,
+): Promise<number> {
+  const stale = await deps.prisma.customDigest.findMany({
+    where: {
+      ...(userId ? { userId } : {}),
+      status: { in: [...IN_PROGRESS] },
+      leaseExpiresAt: { lt: deps.now() },
+    },
+    select: { id: true },
+  });
+  let failed = 0;
+  for (const row of stale) {
+    if (await failCustomDigest(deps, row.id, "ABANDONED")) {
+      failed += 1;
+    }
+  }
+  return failed;
+}
+
 async function moveTo(
   prisma: PrismaClient,
   customDigestId: string,
   from: (typeof IN_PROGRESS)[number],
-  to: "COLLECTING" | "SYNTHESISING" | "READY",
-  finishedAt?: Date,
+  to: "COLLECTING" | "SYNTHESISING",
 ): Promise<void> {
   const moved = await prisma.customDigest.updateMany({
     where: { id: customDigestId, status: from },
-    data: { status: to, ...(finishedAt ? { finishedAt } : {}) },
+    data: { status: to },
   });
   if (moved.count !== 1) {
     // Abandoned and failed by someone else meanwhile: stop quietly.
@@ -243,11 +267,16 @@ type ValidatedStory = Extract<
   { ok: true }
 >["stories"][number];
 
-async function persistStories(
+/**
+ * Writes the Stories and marks the Custom Digest READY in one transaction,
+ * so a run that was meanwhile failed as abandoned writes nothing.
+ */
+async function persistStoriesAndFinish(
   prisma: PrismaClient,
   customDigestId: string,
   stories: readonly ValidatedStory[],
   articlesById: ReadonlyMap<string, { sourceName: string }>,
+  finishedAt: Date,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     for (const story of stories) {
@@ -274,6 +303,13 @@ async function persistStories(
         where: { id: { in: story.uniqueSourceArticleIds }, customDigestId },
         data: { storyId: createdStory.id },
       });
+    }
+    const finished = await tx.customDigest.updateMany({
+      where: { id: customDigestId, status: "SYNTHESISING" },
+      data: { status: "READY", finishedAt },
+    });
+    if (finished.count !== 1) {
+      throw new CustomDigestFailure("ABANDONED");
     }
   });
 }
@@ -353,13 +389,11 @@ export async function runCustomDigest(
     }
 
     const stories = validated.stories.slice(0, deps.config.maxStories);
-    await persistStories(deps.prisma, customDigestId, stories, articlesById);
-
-    await moveTo(
+    await persistStoriesAndFinish(
       deps.prisma,
       customDigestId,
-      "SYNTHESISING",
-      "READY",
+      stories,
+      articlesById,
       deps.now(),
     );
     deps.logger.info("Custom Digest ready", {
@@ -377,7 +411,13 @@ export async function runCustomDigest(
       });
     }
     try {
-      await failCustomDigest(deps, customDigestId, reason);
+      const failedHere = await failCustomDigest(deps, customDigestId, reason);
+      if (!failedHere) {
+        // Failed as abandoned while running: drop anything written since.
+        await deps.prisma.sourceArticle.deleteMany({
+          where: { customDigestId, customDigest: { status: "FAILED" } },
+        });
+      }
     } catch (failErr: unknown) {
       deps.logger.error("Failed to fail Custom Digest", {
         customDigestId,

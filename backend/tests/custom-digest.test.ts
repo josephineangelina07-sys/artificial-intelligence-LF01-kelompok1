@@ -137,9 +137,13 @@ describe("Custom Digest HTTP seam (POST/GET /api/v1/custom-digests)", () => {
     overrides: {
       results?: readonly WebSearchResult[];
       searchError?: boolean;
-      synthesize?: (articles: readonly SynthesisArticleInput[]) => string;
+      synthesize?: (
+        articles: readonly SynthesisArticleInput[],
+      ) => string | Promise<string>;
       synthesizeError?: boolean;
       now?: Date;
+      /** Read on every call; overrides `now`. */
+      clock?: { now: Date };
       app?: Partial<AppDeps>;
     } = {},
   ) {
@@ -172,7 +176,7 @@ describe("Custom Digest HTTP seam (POST/GET /api/v1/custom-digests)", () => {
         if (overrides.synthesizeError) {
           throw new Error("llm down");
         }
-        return (overrides.synthesize ?? storyPerArticle)(articles);
+        return await (overrides.synthesize ?? storyPerArticle)(articles);
       },
     };
     const app = createApp({
@@ -181,7 +185,7 @@ describe("Custom Digest HTTP seam (POST/GET /api/v1/custom-digests)", () => {
       authVerifier,
       dailyQuotaLimit: 15,
       unlimitedQuotaEmails: new Set(["dev@example.com"]),
-      now: () => now,
+      now: () => overrides.clock?.now ?? now,
       webSearcher,
       articleExtractor,
       customTopicSynthesizer,
@@ -468,4 +472,200 @@ describe("Custom Digest HTTP seam (POST/GET /api/v1/custom-digests)", () => {
       expect(await prisma.sourceArticle.count()).toBe(0);
     },
   );
+
+  function gate() {
+    let release!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    return { opened, release, waiting, reached };
+  }
+
+  it("refuses a second request while one is in progress, without charging", async () => {
+    const g = gate();
+    const { app } = buildApp({
+      synthesize: async (articles) => {
+        g.reached();
+        await g.opened;
+        return storyPerArticle(articles);
+      },
+    });
+    const first = await request(app)
+      .post("/api/v1/custom-digests")
+      .set(A)
+      .send({ subject: SUBJECT });
+    expect(first.status).toBe(202);
+    await g.waiting;
+
+    const second = await request(app)
+      .post("/api/v1/custom-digests")
+      .set(A)
+      .send({ subject: "IHSG" });
+    expect(second.status).toBe(409);
+    expect(second.body.error.details.customDigest.id).toBe(
+      first.body.data.customDigest.id,
+    );
+    expect(await usedUnits(userAId)).toBe(5);
+
+    // Another User is not blocked.
+    const other = await request(app)
+      .post("/api/v1/custom-digests")
+      .set(B)
+      .send({ subject: SUBJECT });
+    expect(other.status).toBe(202);
+
+    g.release();
+    await waitForFinished(app, first.body.data.customDigest.id);
+    await waitForFinished(app, other.body.data.customDigest.id, B);
+    const third = await request(app)
+      .post("/api/v1/custom-digests")
+      .set(A)
+      .send({ subject: "IHSG" });
+    expect(third.status).toBe(202);
+    await waitForFinished(app, third.body.data.customDigest.id);
+  });
+
+  it("charges only one of two simultaneous requests", async () => {
+    const g = gate();
+    const { app } = buildApp({
+      synthesize: async (articles) => {
+        await g.opened;
+        return storyPerArticle(articles);
+      },
+    });
+    const responses = await Promise.all([
+      request(app)
+        .post("/api/v1/custom-digests")
+        .set(A)
+        .send({ subject: "a1" }),
+      request(app)
+        .post("/api/v1/custom-digests")
+        .set(A)
+        .send({ subject: "a2" }),
+      request(app)
+        .post("/api/v1/custom-digests")
+        .set(A)
+        .send({ subject: "a3" }),
+    ]);
+    expect(responses.map((r) => r.status).sort()).toEqual([202, 409, 409]);
+    expect(await usedUnits(userAId)).toBe(5);
+    expect(await prisma.customDigest.count()).toBe(1);
+
+    g.release();
+    const accepted = responses.find((r) => r.status === 202)!;
+    await waitForFinished(app, accepted.body.data.customDigest.id);
+  });
+
+  it("fails and refunds a request whose runner stopped, once its lease runs out", async () => {
+    await prisma.user.create({ data: { id: userAId, email: "a@example.com" } });
+    await prisma.dailyQuota.create({
+      data: { userId: userAId, dateWib: "2026-12-16", usedCount: 5 },
+    });
+    const stale = await prisma.customDigest.create({
+      data: {
+        userId: userAId,
+        subject: SUBJECT,
+        dateWib: "2026-12-16",
+        requestedAt: new Date(fixedNow.getTime() - HOUR_MS),
+        status: "COLLECTING",
+        unitsCharged: 5,
+        leaseExpiresAt: new Date(fixedNow.getTime() - 1),
+        expiresAt: new Date(fixedNow.getTime() + 30 * 24 * HOUR_MS),
+      },
+    });
+    const { app } = buildApp();
+
+    const list = await request(app).get("/api/v1/custom-digests").set(A);
+    expect(list.body.data.items[0]).toMatchObject({
+      id: stale.id,
+      status: "FAILED",
+      failureReason: "ABANDONED",
+      refunded: true,
+    });
+    expect(list.body.data.quota.used).toBe(0);
+    // Reading it again refunds nothing more.
+    await request(app).get(`/api/v1/custom-digests/${stale.id}`).set(A);
+    expect(await usedUnits(userAId)).toBe(0);
+
+    const next = await request(app)
+      .post("/api/v1/custom-digests")
+      .set(A)
+      .send({ subject: SUBJECT });
+    expect(next.status).toBe(202);
+    await waitForFinished(app, next.body.data.customDigest.id);
+  });
+
+  it("keeps a run that was failed as abandoned empty, refunded once", async () => {
+    const g = gate();
+    const { app } = buildApp({
+      synthesize: async (articles) => {
+        g.reached();
+        await g.opened;
+        return storyPerArticle(articles);
+      },
+    });
+    const post = await request(app)
+      .post("/api/v1/custom-digests")
+      .set(A)
+      .send({ subject: SUBJECT });
+    const id = post.body.data.customDigest.id as string;
+    await g.waiting;
+
+    await prisma.customDigest.update({
+      where: { id },
+      data: { leaseExpiresAt: new Date(fixedNow.getTime() - 1) },
+    });
+    const swept = await request(app).get(`/api/v1/custom-digests/${id}`).set(A);
+    expect(swept.body.data).toMatchObject({
+      status: "FAILED",
+      failureReason: "ABANDONED",
+    });
+
+    g.release();
+    await vi.waitFor(
+      async () => {
+        expect(await prisma.sourceArticle.count()).toBe(0);
+      },
+      { timeout: 5_000, interval: 25 },
+    );
+    const after = await request(app).get(`/api/v1/custom-digests/${id}`).set(A);
+    expect(after.body.data).toMatchObject({ status: "FAILED", stories: [] });
+    expect(await prisma.story.count()).toBe(0);
+    expect(await usedUnits(userAId)).toBe(0);
+  });
+
+  it("refunds onto the day of the request when the run fails after midnight", async () => {
+    // 23:58 WIB on 2026-12-16.
+    const clock = { now: new Date("2026-12-16T16:58:00.000Z") };
+    const g = gate();
+    const { app } = buildApp({
+      clock,
+      synthesize: async () => {
+        g.reached();
+        await g.opened;
+        throw new Error("llm down");
+      },
+    });
+    const post = await request(app)
+      .post("/api/v1/custom-digests")
+      .set(A)
+      .send({ subject: SUBJECT });
+    await g.waiting;
+    clock.now = new Date("2026-12-16T17:05:00.000Z"); // 00:05 WIB, 12-17
+    expect(await usedUnits(userAId, "2026-12-16")).toBe(5);
+
+    g.release();
+    const done = await waitForFinished(app, post.body.data.customDigest.id);
+    expect(done.body.data).toMatchObject({
+      status: "FAILED",
+      date: "2026-12-16",
+      refunded: true,
+    });
+    expect(await usedUnits(userAId, "2026-12-16")).toBe(0);
+    expect(await usedUnits(userAId, "2026-12-17")).toBe(0);
+  });
 });

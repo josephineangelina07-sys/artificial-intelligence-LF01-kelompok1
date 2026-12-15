@@ -287,6 +287,8 @@ enum CustomDigestFailureReason {
 // The private Stories one paid Custom Topic request produced for its User on
 // one WIB date (ADR-0015). Hidden once `expiresAt` passes and deleted, with
 // its Stories and SourceArticles, by the internal ingest trigger.
+// `CustomDigest_one_in_progress_per_user_key` (partial unique index, raw SQL)
+// allows at most one REQUESTED/COLLECTING/SYNTHESISING row per User.
 model CustomDigest {
   id             String                     @id @default(uuid())
   userId         String                     @db.Uuid

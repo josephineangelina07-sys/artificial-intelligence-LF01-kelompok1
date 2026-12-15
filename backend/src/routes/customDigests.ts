@@ -9,6 +9,7 @@ import {
   type CustomDigestConfig,
 } from "../lib/customDigest/config.js";
 import {
+  failAbandonedCustomDigests,
   runCustomDigest,
   type RunCustomDigestDeps,
 } from "../lib/customDigest/pipeline.js";
@@ -21,6 +22,7 @@ import {
   getUserQuotaStatus,
   getWibDateString,
   hasUnlimitedQuota,
+  refundDailyQuota,
   reserveDailyQuota,
 } from "../lib/quota.js";
 import {
@@ -30,6 +32,16 @@ import {
 } from "../lib/storyCard.js";
 
 const DAY_MS = 24 * 60 * 60_000;
+const IN_PROGRESS = ["REQUESTED", "COLLECTING", "SYNTHESISING"] as const;
+
+function isPrismaUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    err.code === "P2002"
+  );
+}
 const MAX_LISTED = 100;
 
 export interface CustomDigestsRouterDeps {
@@ -110,8 +122,17 @@ export function createCustomDigestsRouter(
       hasUnlimitedQuota(deps.unlimitedQuotaEmails, email),
     );
 
+  // A request whose runner stopped is failed and refunded on the owner's
+  // next read, so it never blocks them for longer than its lease.
+  const sweep = (userId: string) =>
+    failAbandonedCustomDigests(
+      { prisma: deps.prisma, logger: deps.logger, now: deps.now },
+      userId,
+    );
+
   router.get("/", async (req, res) => {
     const authUser = req.authUser!;
+    await sweep(authUser.id);
     const [rows, quota] = await Promise.all([
       deps.prisma.customDigest.findMany({
         where: { userId: authUser.id, expiresAt: { gt: deps.now() } },
@@ -134,6 +155,7 @@ export function createCustomDigestsRouter(
   router.get("/:id", async (req, res) => {
     const authUser = req.authUser!;
     const id = req.params["id"];
+    await sweep(authUser.id);
     const row = await deps.prisma.customDigest.findFirst({
       where: { id, userId: authUser.id, expiresAt: { gt: deps.now() } },
       select: {
@@ -183,6 +205,26 @@ export function createCustomDigestsRouter(
       );
     }
     const { subject } = parsed.data;
+    await sweep(authUser.id);
+
+    const conflict = async () => {
+      const running = await deps.prisma.customDigest.findFirst({
+        where: { userId: authUser.id, status: { in: [...IN_PROGRESS] } },
+        select: CUSTOM_DIGEST_SELECT,
+      });
+      return new AppError(
+        409,
+        "CONFLICT",
+        "A Custom Digest is already in progress",
+        running ? { customDigest: toCustomDigestSummary(running) } : undefined,
+      );
+    };
+    const inProgress = await deps.prisma.customDigest.count({
+      where: { userId: authUser.id, status: { in: [...IN_PROGRESS] } },
+    });
+    if (inProgress > 0) {
+      throw await conflict();
+    }
     const requestedAt = deps.now();
 
     const unlimited = hasUnlimitedQuota(
@@ -214,22 +256,39 @@ export function createCustomDigestsRouter(
       unitsCharged = deps.config.quotaCost;
     }
 
-    const created = await deps.prisma.customDigest.create({
-      data: {
-        userId: authUser.id,
-        subject,
-        dateWib: getWibDateString(requestedAt),
-        requestedAt,
-        unitsCharged,
-        leaseExpiresAt: new Date(
-          requestedAt.getTime() + CUSTOM_DIGEST_LEASE_MS,
-        ),
-        expiresAt: new Date(
-          requestedAt.getTime() + deps.config.retentionDays * DAY_MS,
-        ),
-      },
-      select: CUSTOM_DIGEST_SELECT,
-    });
+    let created;
+    try {
+      created = await deps.prisma.customDigest.create({
+        data: {
+          userId: authUser.id,
+          subject,
+          dateWib: getWibDateString(requestedAt),
+          requestedAt,
+          unitsCharged,
+          leaseExpiresAt: new Date(
+            requestedAt.getTime() + CUSTOM_DIGEST_LEASE_MS,
+          ),
+          expiresAt: new Date(
+            requestedAt.getTime() + deps.config.retentionDays * DAY_MS,
+          ),
+        },
+        select: CUSTOM_DIGEST_SELECT,
+      });
+    } catch (err: unknown) {
+      if (unitsCharged > 0) {
+        await refundDailyQuota(
+          deps.prisma,
+          authUser.id,
+          getWibDateString(requestedAt),
+          unitsCharged,
+        );
+      }
+      // Lost a race with a simultaneous request (one in progress per User).
+      if (isPrismaUniqueViolation(err)) {
+        throw await conflict();
+      }
+      throw err;
+    }
     deps.logger.info("Custom Digest requested", {
       userId: authUser.id,
       customDigestId: created.id,
