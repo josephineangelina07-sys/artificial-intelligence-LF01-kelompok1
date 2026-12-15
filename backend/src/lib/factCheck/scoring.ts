@@ -168,6 +168,26 @@ export function scoreFactCheck(sites: readonly ScoredSite[]): FactCheckScore {
     return { assessment: "DISPUTED", confidence, countedSites };
   }
 
+  // Unknown-tier sites never outvote a Tier 1 or 2 site: when only one side
+  // has one, that side sets the direction. The other side still counts as
+  // dissent, so it stays visible and caps the Confidence.
+  if (supporting.some(isTier1Or2)) {
+    return {
+      assessment: "SUPPORTED",
+      confidence: confidenceOf(supporting, contradicting),
+      countedSites,
+    };
+  }
+  if (contradicting.some(isTier1Or2)) {
+    return {
+      assessment: "CONTRADICTED",
+      confidence: confidenceOf(contradicting, supporting),
+      countedSites,
+    };
+  }
+
+  // Neither side has a Tier 1 or 2 site: weight decides, and Confidence
+  // can only be LOW.
   if (supportingWeight > contradictingWeight) {
     return {
       assessment: "SUPPORTED",

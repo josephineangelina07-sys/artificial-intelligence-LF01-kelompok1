@@ -113,7 +113,8 @@ The words "terverifikasi" and "verified" disappear from the UI.
 - **Assessment:**
   - No counted site → `UNCLEAR`.
   - Both sides have at least one Tier 1 or Tier 2 site → `DISPUTED`.
-  - Otherwise, the side with the greater total weight decides: `SUPPORTED` or `CONTRADICTED`.
+  - Only one side has a Tier 1 or Tier 2 site → that side decides (`SUPPORTED` or `CONTRADICTED`). Unknown-tier sites never outvote a Tier 1 or 2 site; they still count as dissent. *(Added 2026-12-15 after the build.)*
+  - Neither side has one → the side with the greater total weight decides.
   - Equal weights → `UNCLEAR`. Evidence is still shown.
 - **Confidence** is computed for the winning side. The opposite side counts as dissent.
   - `HIGH`: at least 3 agreeing sites, at least 1 of them Tier 1, and no dissenting site.

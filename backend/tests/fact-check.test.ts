@@ -853,10 +853,45 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       ]);
     });
 
+    it("never lets Unknown-tier sites outvote a Tier 1 site: they stay visible as dissent and cap Confidence", async () => {
+      const { returned, evidence } = await runCheck(
+        pages(REUTERS, blog(1), blog(2), blog(3), blog(4)),
+        {
+          [blog(1)]: "CONTRADICTS",
+          [blog(2)]: "CONTRADICTS",
+          [blog(3)]: "CONTRADICTS",
+          [blog(4)]: "CONTRADICTS",
+        },
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+      });
+      expect(evidence).toEqual([
+        item(blog(1), "CONTRADICTS", "UNKNOWN"),
+        item(blog(2), "CONTRADICTS", "UNKNOWN"),
+        item(blog(3), "CONTRADICTS", "UNKNOWN"),
+        item(blog(4), "CONTRADICTS", "UNKNOWN"),
+        item(REUTERS, "SUPPORTS", "TIER_1"),
+      ]);
+    });
+
+    it("lets a Tier 2 side set the direction against Unknown-tier sites with more weight", async () => {
+      const { returned } = await runCheck(pages(KOMPAS, blog(1), blog(2)), {
+        [KOMPAS]: "CONTRADICTS",
+      });
+
+      expect(returned).toMatchObject({
+        assessment: "CONTRADICTED",
+        confidence: "LOW",
+      });
+    });
+
     it("gives UNCLEAR with no Confidence on equal weights, still showing the evidence and calling explain", async () => {
       const { returned, evidence, factChecker } = await runCheck(
-        pages(KOMPAS, blog(1), blog(2)),
-        { [blog(1)]: "CONTRADICTS", [blog(2)]: "CONTRADICTS" },
+        pages(blog(1), blog(2)),
+        { [blog(2)]: "CONTRADICTS" },
       );
 
       expect(returned).toMatchObject({
@@ -864,9 +899,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         confidence: null,
       });
       expect(evidence).toEqual([
-        item(blog(1), "CONTRADICTS", "UNKNOWN"),
         item(blog(2), "CONTRADICTS", "UNKNOWN"),
-        item(KOMPAS, "SUPPORTS", "TIER_2"),
+        item(blog(1), "SUPPORTS", "UNKNOWN"),
       ]);
       expect(factChecker.explain.mock.calls[0][0]).toMatchObject({
         assessment: "UNCLEAR",
