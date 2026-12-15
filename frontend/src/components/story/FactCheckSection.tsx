@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Loader2, ShieldCheck, X } from "lucide-react";
+import {
+  ChevronDown,
+  ExternalLink,
+  Loader2,
+  ShieldCheck,
+  Split,
+  X,
+} from "lucide-react";
 import {
   ApiError,
   getStoryFactCheck,
@@ -20,12 +27,16 @@ import {
   FACT_CHECK_POLL_INTERVAL_MS,
   FACT_CHECK_SECTION_ID,
   formatCheckerLine,
+  formatFactCheckDissent,
+  formatFactCheckReason,
   formatPreviousStoryFactCheckText,
   isFactCheckPendingResponse,
+  splitShownEvidence,
 } from "@/lib/factCheck";
 import { broadcastQuota } from "@/lib/quotaSync";
 import { formatWibTime } from "@/lib/wib";
 import { AssessmentBadge } from "./AssessmentBadge";
+import { EvidenceChips } from "./EvidenceChips";
 
 type LoadState = "loading" | "ready" | "hidden";
 type RunState =
@@ -328,13 +339,43 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
   );
 }
 
+/** Evidence cards shown before "show more"; contradicting ones never hide. */
+const EVIDENCE_LIMIT = 6;
+
 function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
-  const evidence = factCheck.evidence.slice(0, 5);
+  const [showAll, setShowAll] = useState(false);
+  const { shown, hidden } = splitShownEvidence(
+    factCheck.evidence,
+    EVIDENCE_LIMIT,
+  );
+  const evidence = showAll ? factCheck.evidence : shown;
+  const reason = formatFactCheckReason(factCheck.assessment, factCheck.evidence);
+  const dissent = formatFactCheckDissent(
+    factCheck.assessment,
+    factCheck.evidence,
+  );
 
   return (
     <div className="mt-4">
       <div className="rounded-card border border-line bg-card p-5 shadow-[var(--shadow-card)]">
         <AssessmentBadge summary={factCheck} />
+
+        {reason || dissent ? (
+          <div className="mt-2.5 space-y-1 text-[14px] leading-5">
+            {reason ? <p className="text-ink-soft">{reason}</p> : null}
+            {dissent ? (
+              <p className="flex items-start gap-1.5 font-medium text-ink">
+                <Split
+                  size={16}
+                  strokeWidth={1.7}
+                  className="mt-0.5 shrink-0 text-ink-soft"
+                  aria-hidden="true"
+                />
+                <span>{dissent}</span>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <p className="mt-4 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
           Klaim yang diperiksa
@@ -368,6 +409,7 @@ function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
                       <span className="mt-1 block truncate text-[12.5px] text-ink-soft">
                         {item.siteName}
                       </span>
+                      <EvidenceChips item={item} />
                     </span>
                     <ExternalLink
                       size={14}
@@ -380,6 +422,24 @@ function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
                 </li>
               ))}
             </ul>
+            {hidden.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                aria-expanded={showAll}
+                className="mt-2.5 inline-flex h-11 items-center gap-1.5 rounded-full px-1 text-[14px] font-semibold text-ink-soft underline decoration-line-strong underline-offset-[3px] transition-colors hover:text-ink hover:decoration-current"
+              >
+                {showAll
+                  ? "Tampilkan lebih sedikit"
+                  : `Tampilkan ${hidden.length} sumber lainnya`}
+                <ChevronDown
+                  size={16}
+                  strokeWidth={1.7}
+                  className={showAll ? "rotate-180" : undefined}
+                  aria-hidden="true"
+                />
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

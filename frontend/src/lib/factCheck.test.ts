@@ -8,11 +8,21 @@ import {
   formatAssessmentPillLabel,
   formatAssessmentPillText,
   formatConfidenceText,
+  formatFactCheckDissent,
+  formatFactCheckReason,
   formatPreviousStoryFactCheckText,
   getAssessmentDisplay,
   getConfidenceLabel,
+  getEvidenceStanceDisplay,
+  getSourceTierLabel,
   isFactCheckPendingResponse,
+  splitShownEvidence,
 } from "./factCheck.ts";
+import type {
+  FactCheckEvidence,
+  FactCheckEvidenceStance,
+  SourceTier,
+} from "./api/types.ts";
 
 const ASSESSMENTS = [
   "SUPPORTED",
@@ -238,5 +248,331 @@ describe("Assessment pill and Storyline link helpers", () => {
       }),
       "Cerita sebelumnya sudah dicek: Belum jelas",
     );
+  });
+});
+
+let siteSeq = 0;
+function site(
+  stance: FactCheckEvidenceStance,
+  tier: SourceTier,
+  isFactChecker = false,
+): FactCheckEvidence {
+  siteSeq += 1;
+  return {
+    title: `Artikel ${siteSeq}`,
+    url: `https://situs-${siteSeq}.example/a`,
+    siteName: `situs-${siteSeq}.example`,
+    stance,
+    tier,
+    isFactChecker,
+  };
+}
+const factChecker = (stance: FactCheckEvidenceStance) =>
+  site(stance, "TIER_1", true);
+const international = (stance: FactCheckEvidenceStance) =>
+  site(stance, "TIER_1");
+const newsroom = (stance: FactCheckEvidenceStance) => site(stance, "TIER_2");
+const unknown = (stance: FactCheckEvidenceStance) => site(stance, "UNKNOWN");
+
+describe("formatFactCheckReason", () => {
+  it("counts agreeing sites and names the fact-checkers among them", () => {
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [
+        factChecker("SUPPORTS"),
+        newsroom("SUPPORTS"),
+        newsroom("SUPPORTS"),
+        unknown("SUPPORTS"),
+      ]),
+      "4 situs independen sepakat, termasuk 1 pemeriksa fakta",
+    );
+  });
+
+  it("names foreign wire services and outlets, alone or with fact-checkers", () => {
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [
+        international("SUPPORTS"),
+        newsroom("SUPPORTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      "3 situs independen sepakat, termasuk 1 media internasional",
+    );
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [
+        factChecker("SUPPORTS"),
+        factChecker("SUPPORTS"),
+        international("SUPPORTS"),
+        international("SUPPORTS"),
+        international("SUPPORTS"),
+      ]),
+      "5 situs independen sepakat, termasuk 2 pemeriksa fakta dan 3 media internasional",
+    );
+  });
+
+  it("adds nothing when only Tier 2 and Unknown sites agree", () => {
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [
+        newsroom("SUPPORTS"),
+        unknown("SUPPORTS"),
+      ]),
+      "2 situs independen sepakat",
+    );
+  });
+
+  it("counts only the agreeing side, not the dissent", () => {
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [
+        factChecker("CONTRADICTS"),
+        international("SUPPORTS"),
+        newsroom("SUPPORTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      "3 situs independen sepakat, termasuk 1 media internasional",
+    );
+  });
+
+  it("names the kind of site when only one agrees", () => {
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [factChecker("SUPPORTS")]),
+      "Didukung 1 situs independen (pemeriksa fakta)",
+    );
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [newsroom("SUPPORTS")]),
+      "Didukung 1 situs independen (media terverifikasi Dewan Pers)",
+    );
+    assert.equal(
+      formatFactCheckReason("CONTRADICTED", [international("CONTRADICTS")]),
+      "Dibantah 1 situs independen (media internasional)",
+    );
+  });
+
+  it("flags support that rests only on Unknown sites", () => {
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [unknown("SUPPORTS")]),
+      "Hanya didukung situs yang belum dikenal",
+    );
+    assert.equal(
+      formatFactCheckReason("SUPPORTED", [
+        unknown("SUPPORTS"),
+        unknown("SUPPORTS"),
+        unknown("SUPPORTS"),
+        newsroom("CONTRADICTS"),
+      ]),
+      "Hanya didukung situs yang belum dikenal",
+    );
+    assert.equal(
+      formatFactCheckReason("CONTRADICTED", [
+        unknown("CONTRADICTS"),
+        unknown("CONTRADICTS"),
+      ]),
+      "Hanya dibantah situs yang belum dikenal",
+    );
+  });
+
+  it("treats the contradicting sites as the agreeing side on Dibantah sumber", () => {
+    assert.equal(
+      formatFactCheckReason("CONTRADICTED", [
+        factChecker("CONTRADICTS"),
+        newsroom("CONTRADICTS"),
+        unknown("CONTRADICTS"),
+        unknown("SUPPORTS"),
+      ]),
+      "3 situs independen sepakat membantah, termasuk 1 pemeriksa fakta",
+    );
+  });
+
+  it("counts both sides on Diperdebatkan", () => {
+    assert.equal(
+      formatFactCheckReason("DISPUTED", [
+        newsroom("CONTRADICTS"),
+        factChecker("SUPPORTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      "3 situs independen berbeda pendapat, termasuk 1 pemeriksa fakta",
+    );
+    assert.equal(
+      formatFactCheckReason("DISPUTED", [
+        newsroom("CONTRADICTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      "2 situs independen berbeda pendapat",
+    );
+  });
+
+  it("gives no reason for Belum jelas, even with evidence", () => {
+    assert.equal(formatFactCheckReason("UNCLEAR", []), null);
+    assert.equal(
+      formatFactCheckReason("UNCLEAR", [
+        newsroom("SUPPORTS"),
+        newsroom("CONTRADICTS"),
+      ]),
+      null,
+    );
+  });
+
+  it("gives no reason when no site backs the Assessment", () => {
+    assert.equal(formatFactCheckReason("SUPPORTED", []), null);
+    assert.equal(
+      formatFactCheckReason("CONTRADICTED", [newsroom("SUPPORTS")]),
+      null,
+    );
+  });
+});
+
+describe("formatFactCheckDissent", () => {
+  it("counts the contradicting sites on Didukung sumber", () => {
+    assert.equal(
+      formatFactCheckDissent("SUPPORTED", [
+        unknown("CONTRADICTS"),
+        factChecker("SUPPORTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      "1 sumber membantah",
+    );
+    assert.equal(
+      formatFactCheckDissent("SUPPORTED", [
+        unknown("CONTRADICTS"),
+        unknown("CONTRADICTS"),
+        international("SUPPORTS"),
+        newsroom("SUPPORTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      "2 sumber membantah",
+    );
+  });
+
+  it("counts the supporting sites on Dibantah sumber", () => {
+    assert.equal(
+      formatFactCheckDissent("CONTRADICTED", [
+        factChecker("CONTRADICTS"),
+        newsroom("CONTRADICTS"),
+        unknown("SUPPORTS"),
+      ]),
+      "1 sumber mendukung",
+    );
+    assert.equal(
+      formatFactCheckDissent("CONTRADICTED", [
+        factChecker("CONTRADICTS"),
+        unknown("SUPPORTS"),
+        unknown("SUPPORTS"),
+        unknown("SUPPORTS"),
+      ]),
+      "3 sumber mendukung",
+    );
+  });
+
+  it("shows both sides on Diperdebatkan", () => {
+    assert.equal(
+      formatFactCheckDissent("DISPUTED", [
+        newsroom("CONTRADICTS"),
+        factChecker("SUPPORTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      "2 sumber mendukung, 1 sumber membantah",
+    );
+  });
+
+  it("returns nothing when nobody dissents", () => {
+    assert.equal(
+      formatFactCheckDissent("SUPPORTED", [
+        factChecker("SUPPORTS"),
+        newsroom("SUPPORTS"),
+      ]),
+      null,
+    );
+    assert.equal(
+      formatFactCheckDissent("CONTRADICTED", [newsroom("CONTRADICTS")]),
+      null,
+    );
+    assert.equal(formatFactCheckDissent("SUPPORTED", []), null);
+    assert.equal(formatFactCheckDissent("DISPUTED", []), null);
+  });
+
+  it("returns nothing for Belum jelas", () => {
+    assert.equal(
+      formatFactCheckDissent("UNCLEAR", [
+        newsroom("SUPPORTS"),
+        newsroom("CONTRADICTS"),
+      ]),
+      null,
+    );
+  });
+
+  it("never writes a percentage in either line", () => {
+    const evidence = [
+      unknown("CONTRADICTS"),
+      factChecker("SUPPORTS"),
+      international("SUPPORTS"),
+      newsroom("SUPPORTS"),
+    ];
+    for (const assessment of ASSESSMENTS) {
+      const text = [
+        formatFactCheckReason(assessment, evidence) ?? "",
+        formatFactCheckDissent(assessment, evidence) ?? "",
+      ].join(" ");
+      assert.doesNotMatch(text, /%|persen/i);
+    }
+  });
+});
+
+describe("evidence chips", () => {
+  it("labels the stance in words with a distinct icon", () => {
+    assert.deepEqual(getEvidenceStanceDisplay("SUPPORTS"), {
+      label: "Mendukung",
+      tone: "positive",
+      icon: "check",
+    });
+    assert.deepEqual(getEvidenceStanceDisplay("CONTRADICTS"), {
+      label: "Membantah",
+      tone: "negative",
+      icon: "alert",
+    });
+  });
+
+  it("labels each Source Tier, fact-checkers first", () => {
+    assert.equal(getSourceTierLabel(factChecker("SUPPORTS")), "Pemeriksa fakta");
+    assert.equal(
+      getSourceTierLabel(international("SUPPORTS")),
+      "Media internasional",
+    );
+    assert.equal(
+      getSourceTierLabel(newsroom("SUPPORTS")),
+      "Media terverifikasi Dewan Pers",
+    );
+    assert.equal(getSourceTierLabel(unknown("SUPPORTS")), "Belum dikenal");
+  });
+});
+
+describe("splitShownEvidence", () => {
+  it("keeps API order and hides only supporting sites past the limit", () => {
+    const evidence = [
+      unknown("CONTRADICTS"),
+      factChecker("SUPPORTS"),
+      newsroom("SUPPORTS"),
+      newsroom("SUPPORTS"),
+    ];
+    const { shown, hidden } = splitShownEvidence(evidence, 3);
+    assert.deepEqual(shown, evidence.slice(0, 3));
+    assert.deepEqual(hidden, evidence.slice(3));
+  });
+
+  it("always shows every contradicting site, even past the limit", () => {
+    const evidence = [
+      unknown("CONTRADICTS"),
+      unknown("CONTRADICTS"),
+      newsroom("CONTRADICTS"),
+      factChecker("SUPPORTS"),
+    ];
+    const { shown, hidden } = splitShownEvidence(evidence, 2);
+    assert.deepEqual(shown, evidence.slice(0, 3));
+    assert.deepEqual(hidden, evidence.slice(3));
+  });
+
+  it("hides nothing when the evidence fits", () => {
+    const evidence = [newsroom("SUPPORTS")];
+    assert.deepEqual(splitShownEvidence(evidence, 6), {
+      shown: evidence,
+      hidden: [],
+    });
+    assert.deepEqual(splitShownEvidence([], 6), { shown: [], hidden: [] });
   });
 });

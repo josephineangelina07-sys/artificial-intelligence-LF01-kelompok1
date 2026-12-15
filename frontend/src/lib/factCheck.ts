@@ -2,6 +2,8 @@ import type {
   FactCheck,
   FactCheckAssessment,
   FactCheckConfidence,
+  FactCheckEvidence,
+  FactCheckEvidenceStance,
   FactCheckPendingResult,
   FactCheckRunResult,
   FactCheckSummary,
@@ -104,6 +106,157 @@ export function formatAssessmentPillText(summary: FactCheckSummary): string {
   const short = getAssessmentDisplay(summary.assessment).shortLabel;
   const confidence = shownConfidence(summary);
   return confidence ? `${short} · ${getConfidenceLabel(confidence)}` : short;
+}
+
+// ---- Reason line, dissent line and evidence chips ----
+//
+// Formatted here from `evidence` (one item per counted Independent Source),
+// so the wording lives in one place. Counts only, never a percentage.
+// Indonesian nouns don't inflect after a numeral ("1 situs", "4 situs").
+
+/** The stance the winning side of an Assessment takes; null when none wins. */
+function agreeingStance(
+  assessment: FactCheckAssessment,
+): FactCheckEvidenceStance | null {
+  if (assessment === "SUPPORTED") return "SUPPORTS";
+  if (assessment === "CONTRADICTED") return "CONTRADICTS";
+  return null;
+}
+
+function countStance(
+  evidence: readonly FactCheckEvidence[],
+  stance: FactCheckEvidenceStance,
+): number {
+  return evidence.filter((item) => item.stance === stance).length;
+}
+
+/** Tier 1 site that isn't a fact-checker: foreign wire services and outlets. */
+function isInternationalOutlet(item: FactCheckEvidence): boolean {
+  return item.tier === "TIER_1" && !item.isFactChecker;
+}
+
+/** What kind of site an Independent Source is, mid-sentence. */
+function sourceKind(item: FactCheckEvidence): string {
+  if (item.isFactChecker) return "pemeriksa fakta";
+  if (item.tier === "TIER_1") return "media internasional";
+  if (item.tier === "TIER_2") return "media terverifikasi Dewan Pers";
+  return "belum dikenal";
+}
+
+/** Tier chip text, e.g. "Pemeriksa fakta" or "Belum dikenal". */
+export function getSourceTierLabel(item: FactCheckEvidence): string {
+  return capitalize(sourceKind(item));
+}
+
+export interface EvidenceStanceDisplay {
+  label: string;
+  tone: Extract<FactCheckTone, "positive" | "negative">;
+  icon: Extract<FactCheckIcon, "check" | "alert">;
+}
+
+/** Stance chip: "Mendukung" or "Membantah", with a tone and an icon. */
+export function getEvidenceStanceDisplay(
+  stance: FactCheckEvidenceStance,
+): EvidenceStanceDisplay {
+  return stance === "CONTRADICTS"
+    ? { label: "Membantah", tone: "negative", icon: "alert" }
+    : { label: "Mendukung", tone: "positive", icon: "check" };
+}
+
+/** ", termasuk 1 pemeriksa fakta dan 2 media internasional", or "". */
+function formatNotableSources(sites: readonly FactCheckEvidence[]): string {
+  const factCheckers = sites.filter((item) => item.isFactChecker).length;
+  const international = sites.filter(isInternationalOutlet).length;
+  const parts = [
+    factCheckers > 0 ? `${factCheckers} pemeriksa fakta` : null,
+    international > 0 ? `${international} media internasional` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? `, termasuk ${parts.join(" dan ")}` : "";
+}
+
+/**
+ * One-line reason for the Confidence, e.g.
+ * "4 situs independen sepakat, termasuk 1 pemeriksa fakta". Null for
+ * UNCLEAR (which has no Confidence) and when no site backs the Assessment.
+ */
+export function formatFactCheckReason(
+  assessment: FactCheckAssessment,
+  evidence: readonly FactCheckEvidence[],
+): string | null {
+  if (assessment === "UNCLEAR" || evidence.length === 0) return null;
+
+  if (assessment === "DISPUTED") {
+    return `${evidence.length} situs independen berbeda pendapat${formatNotableSources(evidence)}`;
+  }
+
+  const stance = agreeingStance(assessment);
+  const agreeing = evidence.filter((item) => item.stance === stance);
+  if (agreeing.length === 0) return null;
+  const verb = assessment === "SUPPORTED" ? "didukung" : "dibantah";
+
+  if (agreeing.every((item) => item.tier === "UNKNOWN")) {
+    return `Hanya ${verb} situs yang belum dikenal`;
+  }
+
+  if (agreeing.length === 1) {
+    return `${capitalize(verb)} 1 situs independen (${sourceKind(agreeing[0])})`;
+  }
+
+  const action = assessment === "SUPPORTED" ? "sepakat" : "sepakat membantah";
+  return `${agreeing.length} situs independen ${action}${formatNotableSources(agreeing)}`;
+}
+
+/**
+ * The losing side, e.g. "1 sumber membantah", or "1 sumber mendukung" on a
+ * CONTRADICTED result; both sides on DISPUTED. Null when nobody dissents.
+ */
+export function formatFactCheckDissent(
+  assessment: FactCheckAssessment,
+  evidence: readonly FactCheckEvidence[],
+): string | null {
+  const supports = countStance(evidence, "SUPPORTS");
+  const contradicts = countStance(evidence, "CONTRADICTS");
+
+  if (assessment === "DISPUTED") {
+    if (supports === 0 && contradicts === 0) return null;
+    return `${supports} sumber mendukung, ${contradicts} sumber membantah`;
+  }
+  if (assessment === "SUPPORTED") {
+    return contradicts > 0 ? `${contradicts} sumber membantah` : null;
+  }
+  if (assessment === "CONTRADICTED") {
+    return supports > 0 ? `${supports} sumber mendukung` : null;
+  }
+  return null;
+}
+
+/**
+ * Evidence cards to show before "show more": every contradicting source
+ * (never cut), then supporting ones up to `limit`, in API order.
+ */
+export function splitShownEvidence(
+  evidence: readonly FactCheckEvidence[],
+  limit: number,
+): { shown: FactCheckEvidence[]; hidden: FactCheckEvidence[] } {
+  const contradicting = countStance(evidence, "CONTRADICTS");
+  let supportingRoom = Math.max(0, limit - contradicting);
+  const shown: FactCheckEvidence[] = [];
+  const hidden: FactCheckEvidence[] = [];
+  for (const item of evidence) {
+    if (item.stance === "CONTRADICTS") {
+      shown.push(item);
+    } else if (supportingRoom > 0) {
+      shown.push(item);
+      supportingRoom -= 1;
+    } else {
+      hidden.push(item);
+    }
+  }
+  return { shown, hidden };
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Anchor id of the FactCheck section on the Story page. */
