@@ -8,8 +8,12 @@ A daily news aggregation and AI Q&A web application that summarizes multi-source
 The collection of curated **Story** items published for a single calendar date in WIB (`Asia/Jakarta`).
 _Avoid_: Feed, daily list, batch
 
+**Custom Digest**:
+The private collection of **Story** items that one paid **Custom Topic** request produced for its **User** on a single WIB date. A **User** may have several for the same subject and date, one per request. It is never part of the **Digest**, never joins a **Storyline**, and is removed with everything in it 30 days after it was made.
+_Avoid_: Custom feed, search result, snapshot
+
 **Story**:
-A single news event under exactly one **Topic** synthesized from one or more **SourceArticle** records, containing a summary, an **Editorial Brief**, and perspective comparison across **Publisher**s. Multi-source coverage counts distinct **Publisher**s; later articles on the same event within the same **Digest** and **Topic** update the **Story** in place, while cross-day continuations form a **Storyline**.
+A single news event under exactly one **Topic**, or within one **Custom Digest**, synthesized from one or more **SourceArticle** records, containing a summary, an **Editorial Brief**, and perspective comparison across **Publisher**s. Multi-source coverage counts distinct **Publisher**s; later articles on the same event within the same **Digest** and **Topic** update the **Story** in place, while cross-day continuations form a **Storyline**. A **Story** in a **Custom Digest**, and everything attached to it, is visible only to that **Custom Digest**'s **User**.
 _Avoid_: Article, news item, post
 
 **Editorial Brief**:
@@ -17,7 +21,7 @@ A structured narrative breakdown of a **Story** comprising short thematic highli
 _Avoid_: Bullet list, key points list
 
 **SourceArticle**:
-An original news article ingested into a **Digest** from a single **Publisher** that may be linked to a **Story** as evidence and attribution, while unassigned or overflow articles remain in the **Digest** without a **Story**.
+An original news article ingested into one **Digest** or one **Custom Digest** from a single **Publisher**; the same article may appear in both that may be linked to a **Story** as evidence and attribution, while unassigned or overflow articles remain in the **Digest** without a **Story**.
 _Avoid_: Raw news, scraped page, story
 
 **Publisher**:
@@ -27,6 +31,10 @@ _Avoid_: Source, outlet, media
 **Topic**:
 One of the 8 canonical news categories (`nasional`, `ekonomi`, `teknologi`, `internasional`, `olahraga`, `hiburan`, `gaya-hidup`, `otomotif`) used to organize **Story** items and user preferences.
 _Avoid_: Category, tag, channel
+
+**Custom Topic**:
+A short free-text subject (e.g. "banjir Jakarta", "IHSG") that one **User** asks NewsBit to cover for a single WIB date, paid from their **DailyQuota**. Unlike a **Topic** it is not one of the canonical categories, is private to the **User** who asked, and never carries over to the next day.
+_Avoid_: Custom category, keyword, search, subscription
 
 **User**:
 An authenticated NewsBit reader who stores **Topic** preferences, saves **Bookmark**s, tracks **ReadingHistory**, owns **ChatThread** conversations, and consumes **DailyQuota**.
@@ -45,11 +53,11 @@ A single user or assistant turn inside a **ChatThread**, where assistant replies
 _Avoid_: Prompt, reply, bubble
 
 **DailyQuota**:
-The per-**User** daily allowance of **ChatThread** questions and **FactCheck** runs, reset at 00:00 WIB. A **FactCheck** run costs more units than a chat question. Reserved units are refunded if the work fails or is aborted before a result is delivered. Developer accounts named by the operator are exempt and have no limit.
+The per-**User** daily allowance of **ChatThread** questions, **FactCheck** runs and **Custom Topic** requests, reset at 00:00 WIB. A **FactCheck** run costs more units than a chat question, and a **Custom Topic** request costs more than a **FactCheck**. Reserved units are refunded if the work fails or is aborted before a result is delivered. Developer accounts named by the operator are exempt and have no limit.
 _Avoid_: Rate limit (for business-tier allowance), credit
 
 **FactCheck**:
-A shared check of one **Story**'s central claims against **Independent Source**s, giving an **Assessment** with a **Confidence**, a short explanation and cited evidence. It never declares a claim true or false: it reports what independent sources say and how much weight that deserves. Each **Story** has at most one current **FactCheck**; it is run once by a **User** who spends their **DailyQuota** and is credited as its **Checker**, and is then visible to every **User** and **Guest**. It is removed together with its **Story**.
+A shared check of one **Story**'s central claims against **Independent Source**s, giving an **Assessment** with a **Confidence**, a short explanation and cited evidence. It never declares a claim true or false: it reports what independent sources say and how much weight that deserves. Each **Story** has at most one current **FactCheck**; it is run once by a **User** who spends their **DailyQuota** and is credited as its **Checker**, and is then visible to every **User** and **Guest**, except on a **Story** in a **Custom Digest**, where only its **User** sees it. It is removed together with its **Story**.
 _Avoid_: Verification, hoax check, verdict
 
 **Assessment**:
