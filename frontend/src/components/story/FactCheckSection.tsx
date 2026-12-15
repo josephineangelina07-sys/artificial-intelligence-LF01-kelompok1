@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -71,13 +73,27 @@ type RunState =
   | { kind: "rate-limited"; quota: Quota | null };
 
 const LOGIN_REASON_RUN = "Masuk ke NewsBit untuk menjalankan cek fakta.";
-const LOGIN_REASON_RECHECK = "Masuk ke NewsBit untuk memeriksa ulang cek fakta.";
+const LOGIN_REASON_RECHECK =
+  "Masuk ke NewsBit untuk memeriksa ulang cek fakta.";
 
 interface FactCheckSectionProps {
   storyId: string;
+  /**
+   * A Story in the reader's own Custom Digest: the result is private to them,
+   * so the copy never promises it to other readers.
+   */
+  isPrivate?: boolean;
 }
 
-export function FactCheckSection({ storyId }: FactCheckSectionProps) {
+const FactCheckPrivateContext = createContext(false);
+
+const PUBLIC_RESULT_TEXT = "bisa dilihat semua pembaca.";
+const PRIVATE_RESULT_TEXT = "hanya bisa kamu lihat.";
+
+export function FactCheckSection({
+  storyId,
+  isPrivate = false,
+}: FactCheckSectionProps) {
   const { status, accessToken, runWithAuth, openLoginPrompt } = useAuth();
   const [load, setLoad] = useState<LoadState>("loading");
   const [factCheck, setFactCheck] = useState<FactCheck | null>(null);
@@ -284,158 +300,162 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
   });
 
   return (
-    <section
-      id={FACT_CHECK_SECTION_ID}
-      aria-labelledby="cek-fakta-heading"
-      className="mt-8 scroll-mt-20 border-t border-line pt-7"
-    >
-      <h2
-        id="cek-fakta-heading"
-        className="font-display text-[22px] font-semibold leading-[30px] tracking-[-0.015em] text-ink"
+    <FactCheckPrivateContext.Provider value={isPrivate}>
+      <section
+        id={FACT_CHECK_SECTION_ID}
+        aria-labelledby="cek-fakta-heading"
+        className="mt-8 scroll-mt-20 border-t border-line pt-7"
       >
-        Cek Fakta
-      </h2>
+        <h2
+          id="cek-fakta-heading"
+          className="font-display text-[22px] font-semibold leading-[30px] tracking-[-0.015em] text-ink"
+        >
+          Cek Fakta
+        </h2>
 
-      {load === "loading" ? (
-        <div
-          aria-hidden="true"
-          className="mt-4 h-28 rounded-card bg-line/60 motion-safe:animate-pulse"
-        />
-      ) : factCheck ? (
-        <>
-          <div aria-live="polite" role="status" className="mt-4 empty:hidden">
-            {rechecking ? (
-              <p className="flex max-w-[60ch] items-start gap-2 rounded-card bg-bubble-agent px-4 py-3 text-[14px] leading-5 text-ink">
+        {load === "loading" ? (
+          <div
+            aria-hidden="true"
+            className="mt-4 h-28 rounded-card bg-line/60 motion-safe:animate-pulse"
+          />
+        ) : factCheck ? (
+          <>
+            <div aria-live="polite" role="status" className="mt-4 empty:hidden">
+              {rechecking ? (
+                <p className="flex max-w-[60ch] items-start gap-2 rounded-card bg-bubble-agent px-4 py-3 text-[14px] leading-5 text-ink">
+                  <Loader2
+                    size={16}
+                    strokeWidth={1.7}
+                    className="mt-0.5 shrink-0 text-ink-soft motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>{formatRecheckProgressText(!running)}</span>
+                </p>
+              ) : null}
+            </div>
+            <FactCheckCard
+              factCheck={factCheck}
+              stale={shouldShowStaleNote(recheck)}
+              busy={rechecking}
+            />
+            <RecheckOffer
+              offer={recheckOffer}
+              availableAt={recheck.availableAt}
+              running={running}
+              quota={quota}
+              quotaCost={quotaCost}
+              affordable={affordable}
+              shortfall={shortfall}
+              triggerRef={triggerRef}
+              onPress={handlePress}
+            />
+          </>
+        ) : (
+          <div className="mt-3">
+            {pending ? (
+              <p
+                role="status"
+                className="flex max-w-[60ch] items-center gap-2 text-[15px] leading-6 text-ink-soft"
+              >
                 <Loader2
                   size={16}
                   strokeWidth={1.7}
-                  className="mt-0.5 shrink-0 text-ink-soft motion-safe:animate-spin"
+                  className="shrink-0 motion-safe:animate-spin"
                   aria-hidden="true"
                 />
-                <span>{formatRecheckProgressText(!running)}</span>
+                <span>Sedang diperiksa oleh pembaca lain…</span>
               </p>
+            ) : (
+              <p className="max-w-[60ch] text-[15px] leading-6 text-ink-soft">
+                Periksa klaim utama berita ini terhadap sumber web lain.
+                Hasilnya {isPrivate ? PRIVATE_RESULT_TEXT : PUBLIC_RESULT_TEXT}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                ref={triggerRef}
+                type="button"
+                onClick={handlePress}
+                disabled={running || pending || !affordable}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {running ? (
+                  <Loader2
+                    size={18}
+                    strokeWidth={1.7}
+                    className="motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ShieldCheck size={18} strokeWidth={1.7} aria-hidden="true" />
+                )}
+                <span>{running ? "Memeriksa…" : "Cek fakta"}</span>
+              </button>
+              {quota ? <QuotaBadge quota={quota} cost={quotaCost} /> : null}
+            </div>
+            {shortfall && !pending ? (
+              <QuotaShortfallNote text={shortfall} />
             ) : null}
           </div>
-          <FactCheckCard
-            factCheck={factCheck}
-            stale={shouldShowStaleNote(recheck)}
-            busy={rechecking}
-          />
-          <RecheckOffer
-            offer={recheckOffer}
-            availableAt={recheck.availableAt}
-            running={running}
-            quota={quota}
-            quotaCost={quotaCost}
-            affordable={affordable}
-            shortfall={shortfall}
-            triggerRef={triggerRef}
-            onPress={handlePress}
-          />
-        </>
-      ) : (
-        <div className="mt-3">
-          {pending ? (
-            <p
-              role="status"
-              className="flex max-w-[60ch] items-center gap-2 text-[15px] leading-6 text-ink-soft"
-            >
-              <Loader2
-                size={16}
-                strokeWidth={1.7}
-                className="shrink-0 motion-safe:animate-spin"
-                aria-hidden="true"
-              />
-              <span>Sedang diperiksa oleh pembaca lain…</span>
-            </p>
-          ) : (
-            <p className="max-w-[60ch] text-[15px] leading-6 text-ink-soft">
-              Periksa klaim utama berita ini terhadap sumber web lain. Hasilnya
-              bisa dilihat semua pembaca.
-            </p>
-          )}
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button
-              ref={triggerRef}
-              type="button"
-              onClick={handlePress}
-              disabled={running || pending || !affordable}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {running ? (
-                <Loader2
-                  size={18}
-                  strokeWidth={1.7}
-                  className="motion-safe:animate-spin"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ShieldCheck size={18} strokeWidth={1.7} aria-hidden="true" />
-              )}
-              <span>{running ? "Memeriksa…" : "Cek fakta"}</span>
-            </button>
-            {quota ? <QuotaBadge quota={quota} cost={quotaCost} /> : null}
-          </div>
-          {shortfall && !pending ? <QuotaShortfallNote text={shortfall} /> : null}
-        </div>
-      )}
+        )}
 
-      {load === "ready" && previousStoryFactCheck ? (
-        <p className="mt-3 px-1 text-[13px] leading-5 text-ink-soft">
-          <Link
-            href={buildFactCheckUrl(previousStoryFactCheck.storyId)}
-            className="underline decoration-line-strong underline-offset-[3px] transition-colors hover:text-ink hover:decoration-current"
-          >
-            {formatPreviousStoryFactCheckText(previousStoryFactCheck)}
-          </Link>
-        </p>
-      ) : null}
-
-      <div aria-live="polite" role="status" className="mt-3 empty:hidden">
-        {running && !factCheck ? (
-          <p className="text-sm text-ink-soft">
-            Memeriksa fakta… ini bisa memakan waktu 10–20 detik.
+        {load === "ready" && previousStoryFactCheck ? (
+          <p className="mt-3 px-1 text-[13px] leading-5 text-ink-soft">
+            <Link
+              href={buildFactCheckUrl(previousStoryFactCheck.storyId)}
+              className="underline decoration-line-strong underline-offset-[3px] transition-colors hover:text-ink hover:decoration-current"
+            >
+              {formatPreviousStoryFactCheckText(previousStoryFactCheck)}
+            </Link>
           </p>
         ) : null}
-      </div>
 
-      {run.kind === "error" ? (
-        <div
-          role="alert"
-          className="mt-3 flex flex-col gap-3 rounded-card border border-accent/35 bg-card p-4 text-sm text-ink sm:flex-row sm:items-center sm:justify-between"
-        >
-          <p className="leading-5">{run.message}</p>
-          <button
-            type="button"
-            onClick={() => void startRun()}
-            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-ink"
-          >
-            Coba lagi
-          </button>
+        <div aria-live="polite" role="status" className="mt-3 empty:hidden">
+          {running && !factCheck ? (
+            <p className="text-sm text-ink-soft">
+              Memeriksa fakta… ini bisa memakan waktu 10–20 detik.
+            </p>
+          ) : null}
         </div>
-      ) : null}
 
-      {rateLimitedText ? (
-        <p
-          role="alert"
-          className="mt-3 rounded-card border border-accent/35 bg-card p-4 text-sm leading-5 text-ink"
-        >
-          {rateLimitedText}
-        </p>
-      ) : null}
+        {run.kind === "error" ? (
+          <div
+            role="alert"
+            className="mt-3 flex flex-col gap-3 rounded-card border border-accent/35 bg-card p-4 text-sm text-ink sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="leading-5">{run.message}</p>
+            <button
+              type="button"
+              onClick={() => void startRun()}
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-ink"
+            >
+              Coba lagi
+            </button>
+          </div>
+        ) : null}
 
-      <ConfirmDialog
-        open={confirmOpen}
-        recheck={factCheck !== null}
-        quotaCost={quotaCost}
-        unlimited={isQuotaUnlimited(quota)}
-        onCancel={() => {
-          setConfirmOpen(false);
-          triggerRef.current?.focus();
-        }}
-        onConfirm={() => void startRun()}
-      />
-    </section>
+        {rateLimitedText ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-card border border-accent/35 bg-card p-4 text-sm leading-5 text-ink"
+          >
+            {rateLimitedText}
+          </p>
+        ) : null}
+
+        <ConfirmDialog
+          open={confirmOpen}
+          recheck={factCheck !== null}
+          quotaCost={quotaCost}
+          unlimited={isQuotaUnlimited(quota)}
+          onCancel={() => {
+            setConfirmOpen(false);
+            triggerRef.current?.focus();
+          }}
+          onConfirm={() => void startRun()}
+        />
+      </section>
+    </FactCheckPrivateContext.Provider>
   );
 }
 
@@ -457,7 +477,10 @@ function FactCheckCard({ factCheck, stale, busy }: FactCheckCardProps) {
     EVIDENCE_LIMIT,
   );
   const evidence = showAll ? factCheck.evidence : shown;
-  const reason = formatFactCheckReason(factCheck.assessment, factCheck.evidence);
+  const reason = formatFactCheckReason(
+    factCheck.assessment,
+    factCheck.evidence,
+  );
   const dissent = formatFactCheckDissent(
     factCheck.assessment,
     factCheck.evidence,
@@ -585,7 +608,12 @@ interface RecheckOfferProps {
 }
 
 /** "Periksa ulang", a Guest's sign-in link, or the weak-result cooldown hint. */
-function RecheckOffer({
+function RecheckOffer(props: RecheckOfferProps) {
+  const isPrivate = useContext(FactCheckPrivateContext);
+  return <RecheckOfferBody {...props} isPrivate={isPrivate} />;
+}
+
+function RecheckOfferBody({
   offer,
   availableAt,
   running,
@@ -595,7 +623,8 @@ function RecheckOffer({
   shortfall,
   triggerRef,
   onPress,
-}: RecheckOfferProps) {
+  isPrivate,
+}: RecheckOfferProps & { isPrivate: boolean }) {
   if (offer === "button") {
     return (
       <div className="mt-4">
@@ -625,8 +654,8 @@ function RecheckOffer({
           <QuotaShortfallNote text={shortfall} />
         ) : affordable ? (
           <p className="mt-2 max-w-[60ch] px-1 text-[13px] leading-5 text-ink-soft">
-            {formatFactCheckCostLine(quota, quotaCost)}. Hasil baru bisa
-            dilihat semua pembaca.
+            {formatFactCheckCostLine(quota, quotaCost)}. Hasil baru{" "}
+            {isPrivate ? PRIVATE_RESULT_TEXT : PUBLIC_RESULT_TEXT}
           </p>
         ) : null}
       </div>
@@ -656,7 +685,12 @@ function RecheckOffer({
   if (!hint) return null;
   return (
     <p className="mt-1.5 flex items-center gap-1.5 px-1 text-[12px] leading-4 text-ink-soft/80">
-      <Clock size={13} strokeWidth={1.7} className="shrink-0" aria-hidden="true" />
+      <Clock
+        size={13}
+        strokeWidth={1.7}
+        className="shrink-0"
+        aria-hidden="true"
+      />
       <span>{hint}</span>
     </p>
   );
@@ -694,13 +728,19 @@ function ConfirmDialog(props: ConfirmDialogProps) {
   return <ConfirmModal {...props} />;
 }
 
-function ConfirmModal({
+function ConfirmModal(props: ConfirmDialogProps) {
+  const isPrivate = useContext(FactCheckPrivateContext);
+  return <ConfirmModalBody {...props} isPrivate={isPrivate} />;
+}
+
+function ConfirmModalBody({
   recheck,
   quotaCost,
   unlimited,
   onCancel,
   onConfirm,
-}: Omit<ConfirmDialogProps, "open">) {
+  isPrivate,
+}: Omit<ConfirmDialogProps, "open"> & { isPrivate: boolean }) {
   const titleId = useId();
   const descId = useId();
   const confirmRef = useRef<HTMLButtonElement | null>(null);
@@ -757,19 +797,27 @@ function ConfirmModal({
             <X size={20} strokeWidth={1.7} />
           </button>
         </div>
-        <div id={descId} className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft">
+        <div
+          id={descId}
+          className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft"
+        >
           {recheck ? (
             <>
               <p>{formatConfirmCostText(quotaCost, true, unlimited)}</p>
               <p>
-                Hasil baru menggantikan hasil saat ini dan bisa dilihat semua
-                pembaca. Nama kamu akan tampil sebagai pemeriksa.
+                {isPrivate
+                  ? `Hasil baru menggantikan hasil saat ini dan ${PRIVATE_RESULT_TEXT}`
+                  : `Hasil baru menggantikan hasil saat ini dan ${PUBLIC_RESULT_TEXT} Nama kamu akan tampil sebagai pemeriksa.`}
               </p>
             </>
           ) : (
             <>
               <p>{formatConfirmCostText(quotaCost, false, unlimited)}</p>
-              <p>Nama kamu akan tampil sebagai pemeriksa.</p>
+              <p>
+                {isPrivate
+                  ? `Hasilnya ${PRIVATE_RESULT_TEXT}`
+                  : "Nama kamu akan tampil sebagai pemeriksa."}
+              </p>
             </>
           )}
         </div>

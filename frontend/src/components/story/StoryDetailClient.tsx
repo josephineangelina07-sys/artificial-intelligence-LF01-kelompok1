@@ -12,7 +12,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
-import { isChatDeepLinkParam } from "@/lib/storyCard";
+import { isChatDeepLinkParam, resolveCardTopic } from "@/lib/storyCard";
 import {
   estimateReadingSeconds,
   getHeroPhotoAttribution,
@@ -130,7 +130,9 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
       isBookmarked: current.isBookmarked,
       onOptimistic: (nextValue) => {
         setState((prev) =>
-          prev.story ? { ...prev, story: { ...prev.story, isBookmarked: nextValue } } : prev,
+          prev.story
+            ? { ...prev, story: { ...prev.story, isBookmarked: nextValue } }
+            : prev,
         );
       },
     });
@@ -139,7 +141,8 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const isLoading = status === "loading" || state.loadedKey !== fetchKey;
   const story = state.story;
   const hasStoryline =
-    story !== null && (story.previousStory !== null || story.nextStory !== null);
+    story !== null &&
+    (story.previousStory !== null || story.nextStory !== null);
   const resolvedBrief = story ? resolveStoryBrief(story) : null;
   const readingTime = story ? estimateReadingSeconds(story) : null;
   const heroCaptionSource = story ? getHeroPhotoAttribution(story) : null;
@@ -243,7 +246,9 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
               </h1>
 
               <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                <span className="text-accent">{story.topic.name}</span>
+                <span className="text-accent">
+                  {resolveCardTopic(story).name}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{formatWibShortDate(story.digestDate)}</span>
                 <span aria-hidden="true">·</span>
@@ -278,7 +283,10 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
                 <EditorialBriefSection brief={resolvedBrief} />
               ) : null}
 
-              <FactCheckSection storyId={story.id} />
+              <FactCheckSection
+                storyId={story.id}
+                isPrivate={story.topic === null}
+              />
 
               <SourcePressSection
                 articles={story.sourceArticles}

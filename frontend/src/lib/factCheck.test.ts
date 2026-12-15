@@ -84,7 +84,10 @@ describe("getAssessmentDisplay", () => {
   it("never claims a check is verified or confirmed", () => {
     for (const a of ASSESSMENTS) {
       const { label, shortLabel } = getAssessmentDisplay(a);
-      assert.doesNotMatch(`${label} ${shortLabel}`, /terverifikasi|terkonfirmasi/i);
+      assert.doesNotMatch(
+        `${label} ${shortLabel}`,
+        /terverifikasi|terkonfirmasi/i,
+      );
     }
   });
 });
@@ -155,7 +158,10 @@ describe("extractConflictFactCheck", () => {
 
   it("reads quotaCost, falling back to the default", () => {
     const base = { factCheck: null, pending: false };
-    assert.equal(extractConflictFactCheck({ ...base, quotaCost: 5 }).quotaCost, 5);
+    assert.equal(
+      extractConflictFactCheck({ ...base, quotaCost: 5 }).quotaCost,
+      5,
+    );
     assert.equal(extractConflictFactCheck(base).quotaCost, 3);
     assert.equal(extractConflictFactCheck(undefined).quotaCost, 3);
   });
@@ -184,12 +190,15 @@ describe("extractConflictFactCheck", () => {
       recheck: RECHECK_NOT_ALLOWED,
       quotaCost: DEFAULT_FACT_CHECK_QUOTA_COST,
     });
-    assert.deepEqual(extractConflictFactCheck({ factCheck: null, pending: true }), {
-      factCheck: null,
-      pending: true,
-      recheck: RECHECK_NOT_ALLOWED,
-      quotaCost: DEFAULT_FACT_CHECK_QUOTA_COST,
-    });
+    assert.deepEqual(
+      extractConflictFactCheck({ factCheck: null, pending: true }),
+      {
+        factCheck: null,
+        pending: true,
+        recheck: RECHECK_NOT_ALLOWED,
+        quotaCost: DEFAULT_FACT_CHECK_QUOTA_COST,
+      },
+    );
   });
 });
 
@@ -218,9 +227,18 @@ function recheck(
 
 describe("shouldShowStaleNote", () => {
   it("shows only when the Story was updated after the check", () => {
-    assert.equal(shouldShowStaleNote(recheck(true, "STORY_UPDATED", null)), true);
-    assert.equal(shouldShowStaleNote(recheck(true, "STORY_UPDATED", FUTURE)), true);
-    assert.equal(shouldShowStaleNote(recheck(true, "WEAK_RESULT", PAST)), false);
+    assert.equal(
+      shouldShowStaleNote(recheck(true, "STORY_UPDATED", null)),
+      true,
+    );
+    assert.equal(
+      shouldShowStaleNote(recheck(true, "STORY_UPDATED", FUTURE)),
+      true,
+    );
+    assert.equal(
+      shouldShowStaleNote(recheck(true, "WEAK_RESULT", PAST)),
+      false,
+    );
     assert.equal(shouldShowStaleNote(RECHECK_NOT_ALLOWED), false);
     assert.equal(STALE_FACT_CHECK_NOTE, "Diperiksa sebelum pembaruan terakhir");
   });
@@ -231,18 +249,36 @@ describe("getRecheckOffer", () => {
   const guest = { signedIn: false, pending: false, now: NOW };
 
   it("offers the button to a signed-in reader when allowed", () => {
-    assert.equal(getRecheckOffer(recheck(true, "STORY_UPDATED", null), signedIn), "button");
-    assert.equal(getRecheckOffer(recheck(true, "WEAK_RESULT", PAST), signedIn), "button");
+    assert.equal(
+      getRecheckOffer(recheck(true, "STORY_UPDATED", null), signedIn),
+      "button",
+    );
+    assert.equal(
+      getRecheckOffer(recheck(true, "WEAK_RESULT", PAST), signedIn),
+      "button",
+    );
   });
 
   it("offers a Guest the sign-in link instead of the button", () => {
-    assert.equal(getRecheckOffer(recheck(true, "STORY_UPDATED", null), guest), "sign-in");
-    assert.equal(getRecheckOffer(recheck(true, "WEAK_RESULT", PAST), guest), "sign-in");
+    assert.equal(
+      getRecheckOffer(recheck(true, "STORY_UPDATED", null), guest),
+      "sign-in",
+    );
+    assert.equal(
+      getRecheckOffer(recheck(true, "WEAK_RESULT", PAST), guest),
+      "sign-in",
+    );
   });
 
   it("shows the cooldown hint for a weak result before availableAt", () => {
-    assert.equal(getRecheckOffer(recheck(false, null, FUTURE), signedIn), "cooldown");
-    assert.equal(getRecheckOffer(recheck(false, null, FUTURE), guest), "cooldown");
+    assert.equal(
+      getRecheckOffer(recheck(false, null, FUTURE), signedIn),
+      "cooldown",
+    );
+    assert.equal(
+      getRecheckOffer(recheck(false, null, FUTURE), guest),
+      "cooldown",
+    );
   });
 
   it("offers nothing for Sedang or Tinggi on an unchanged Story", () => {
@@ -256,16 +292,25 @@ describe("getRecheckOffer", () => {
       getRecheckOffer(recheck(false, null, NOW.toISOString()), signedIn),
       "none",
     );
-    assert.equal(getRecheckOffer(recheck(false, null, "nope"), signedIn), "none");
+    assert.equal(
+      getRecheckOffer(recheck(false, null, "nope"), signedIn),
+      "none",
+    );
   });
 
   it("offers nothing while a run is pending", () => {
     assert.equal(
-      getRecheckOffer(recheck(true, "STORY_UPDATED", null), { ...signedIn, pending: true }),
+      getRecheckOffer(recheck(true, "STORY_UPDATED", null), {
+        ...signedIn,
+        pending: true,
+      }),
       "none",
     );
     assert.equal(
-      getRecheckOffer(recheck(false, null, FUTURE), { ...signedIn, pending: true }),
+      getRecheckOffer(recheck(false, null, FUTURE), {
+        ...signedIn,
+        pending: true,
+      }),
       "none",
     );
   });
@@ -278,7 +323,10 @@ describe("formatRecheckProgressText", () => {
       formatRecheckProgressText(true),
       /^Sedang diperiksa ulang oleh pembaca lain\./,
     );
-    for (const text of [formatRecheckProgressText(false), formatRecheckProgressText(true)]) {
+    for (const text of [
+      formatRecheckProgressText(false),
+      formatRecheckProgressText(true),
+    ]) {
       assert.match(text, /Hasil di bawah tetap tampil/);
     }
   });
@@ -341,11 +389,17 @@ describe("Assessment pill and Storyline link helpers", () => {
       "Didukung · Tinggi",
     );
     assert.equal(
-      formatAssessmentPillText({ assessment: "DISPUTED", confidence: "MEDIUM" }),
+      formatAssessmentPillText({
+        assessment: "DISPUTED",
+        confidence: "MEDIUM",
+      }),
       "Diperdebatkan · Sedang",
     );
     assert.equal(
-      formatAssessmentPillText({ assessment: "CONTRADICTED", confidence: "LOW" }),
+      formatAssessmentPillText({
+        assessment: "CONTRADICTED",
+        confidence: "LOW",
+      }),
       "Dibantah · Rendah",
     );
     assert.equal(
@@ -356,11 +410,17 @@ describe("Assessment pill and Storyline link helpers", () => {
 
   it("names both parts in the pill's accessible name", () => {
     assert.equal(
-      formatAssessmentPillLabel({ assessment: "SUPPORTED", confidence: "HIGH" }),
+      formatAssessmentPillLabel({
+        assessment: "SUPPORTED",
+        confidence: "HIGH",
+      }),
       "Cek fakta: Didukung sumber, keyakinan tinggi",
     );
     assert.equal(
-      formatAssessmentPillLabel({ assessment: "CONTRADICTED", confidence: "MEDIUM" }),
+      formatAssessmentPillLabel({
+        assessment: "CONTRADICTED",
+        confidence: "MEDIUM",
+      }),
       "Cek fakta: Dibantah sumber, keyakinan sedang",
     );
     assert.equal(
@@ -687,7 +747,10 @@ describe("evidence chips", () => {
   });
 
   it("labels each Source Tier, fact-checkers first", () => {
-    assert.equal(getSourceTierLabel(factChecker("SUPPORTS")), "Pemeriksa fakta");
+    assert.equal(
+      getSourceTierLabel(factChecker("SUPPORTS")),
+      "Pemeriksa fakta",
+    );
     assert.equal(
       getSourceTierLabel(international("SUPPORTS")),
       "Media internasional",
@@ -772,9 +835,18 @@ describe("quota cost", () => {
   });
 
   it("an unlimited quota can always afford a run, even at 0 remaining", () => {
-    assert.equal(canAffordFactCheck({ remaining: 15, unlimited: true }, 3), true);
-    assert.equal(canAffordFactCheck({ remaining: 0, unlimited: true }, 3), true);
-    assert.equal(canAffordFactCheck({ remaining: 2, unlimited: false }, 3), false);
+    assert.equal(
+      canAffordFactCheck({ remaining: 15, unlimited: true }, 3),
+      true,
+    );
+    assert.equal(
+      canAffordFactCheck({ remaining: 0, unlimited: true }, 3),
+      true,
+    );
+    assert.equal(
+      canAffordFactCheck({ remaining: 2, unlimited: false }, 3),
+      false,
+    );
   });
 
   it("never shows an unlimited quota a shortfall or habis message", () => {

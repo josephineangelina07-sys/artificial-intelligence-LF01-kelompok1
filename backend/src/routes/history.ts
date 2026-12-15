@@ -9,11 +9,13 @@ import {
   resolvePaging,
   STORY_CARD_SELECT,
   toStoryCard,
+  visibleStoryWhere,
 } from "../lib/storyCard.js";
 import { isValidCalendarDate, WIB_OFFSET_MS } from "../lib/wib.js";
 
 export interface HistoryRouterDeps {
   prisma: PrismaClient;
+  now: () => Date;
 }
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -59,6 +61,8 @@ export function createHistoryRouter(deps: HistoryRouterDeps): Router {
     const { page, limit, skip } = resolvePaging(parsed.data);
     const where: Prisma.ReadingHistoryWhereInput = {
       userId,
+      // An expired Custom Digest's Stories vanish before they are deleted.
+      story: visibleStoryWhere(userId, deps.now()),
       ...(parsed.data.date !== undefined
         ? { lastReadAt: wibDayRange(parsed.data.date) }
         : {}),

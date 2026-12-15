@@ -8,6 +8,7 @@ import {
   buildStoryChatUrl,
   formatPublisherSummary,
   resolveStorylineUpdateText,
+  resolveCardTopic,
 } from "@/lib/storyCard";
 import { formatWibTime } from "@/lib/wib";
 import { AssessmentBadgeLink } from "@/components/story/AssessmentBadge";
@@ -150,8 +151,8 @@ export function MobileStoryDeck({
               <div className="relative">
                 <StoryThumbnail
                   imageUrl={story.imageUrl}
-                  topicSlug={story.topic.slug}
-                  topicName={story.topic.name}
+                  topicSlug={resolveCardTopic(story).slug}
+                  topicName={resolveCardTopic(story).name}
                   aspectClass="aspect-[16/10]"
                   priority={idx === 0}
                 />
@@ -167,7 +168,9 @@ export function MobileStoryDeck({
 
               <div className="flex flex-1 flex-col p-4">
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em]">
-                  <span className="text-accent">{story.topic.name}</span>
+                  <span className="text-accent">
+                    {resolveCardTopic(story).name}
+                  </span>
                   {publishers.totalCount >= 2 ? (
                     <span className="text-ink-soft">
                       · {publishers.totalCount} sumber
@@ -239,7 +242,11 @@ export function MobileStoryDeck({
                         href={buildStoryChatUrl(story.id)}
                         className="relative z-10 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-accent/30 bg-paper px-3 py-1 font-sans text-[12.5px] font-semibold text-accent transition-colors hover:border-accent hover:bg-accent hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                       >
-                        <MessageSquare size={13} strokeWidth={1.8} aria-hidden="true" />
+                        <MessageSquare
+                          size={13}
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
                         <span>Tanya AI</span>
                       </Link>
                     </div>

@@ -87,7 +87,10 @@ export interface StoryCard {
   summary: string;
   whatsNew: string | null;
   continuesFrom: StoryContinuationRef | null;
-  topic: TopicRef;
+  /** Null for a Story in the reader's own Custom Digest. */
+  topic: TopicRef | null;
+  /** The Custom Topic subject for a Custom Digest Story; null otherwise. */
+  customTopic: string | null;
   sourceCount: number;
   sourceNames: string[];
   imageUrl: string | null;
@@ -145,7 +148,10 @@ export interface StoryDetail {
   whatsNew: string | null;
   previousStory: StoryLinkRef | null;
   nextStory: StoryLinkRef | null;
-  topic: TopicRef;
+  /** Null for a Story in the reader's own Custom Digest. */
+  topic: TopicRef | null;
+  /** The Custom Topic subject for a Custom Digest Story; null otherwise. */
+  customTopic: string | null;
   sourceCount: number;
   imageUrl: string | null;
   sourceArticles: SourceArticle[];
@@ -242,10 +248,7 @@ export type ChatStreamEvent =
 // ---- FactCheck ----
 
 export type FactCheckAssessment =
-  | "SUPPORTED"
-  | "DISPUTED"
-  | "CONTRADICTED"
-  | "UNCLEAR";
+  "SUPPORTED" | "DISPUTED" | "CONTRADICTED" | "UNCLEAR";
 
 /** Banded, never a percentage. */
 export type FactCheckConfidence = "HIGH" | "MEDIUM" | "LOW";
@@ -336,4 +339,48 @@ export interface FactCheckConflictDetails {
 /** `202`: another reader holds the claim; nothing was charged. Poll GET. */
 export interface FactCheckPendingResult {
   status: "PENDING";
+}
+
+// ---- Custom Digests (private, paid Custom Topic requests) ----
+
+export type CustomDigestStatus =
+  "REQUESTED" | "COLLECTING" | "SYNTHESISING" | "READY" | "FAILED";
+
+export type CustomDigestFailureReason =
+  "NO_ARTICLES" | "SEARCH_FAILED" | "SYNTHESIS_FAILED" | "ABANDONED";
+
+/** One paid Custom Topic request and its result, visible only to its User. */
+export interface CustomDigestSummary {
+  id: string;
+  /** The Custom Topic subject, as normalized by the server. */
+  subject: string;
+  /** `YYYY-MM-DD` WIB date of the request. */
+  date: string;
+  requestedAt: string;
+  status: CustomDigestStatus;
+  failureReason: CustomDigestFailureReason | null;
+  /** 0 for developer accounts. */
+  unitsCharged: number;
+  refunded: boolean;
+  /** When it is deleted, with everything in it. */
+  expiresAt: string;
+  storyCount: number;
+}
+
+export interface CustomDigestDetail extends CustomDigestSummary {
+  stories: StoryCard[];
+}
+
+export interface CustomDigestList {
+  items: CustomDigestSummary[];
+  /** DailyQuota units one request costs. */
+  quotaCost: number;
+  /** False when the backend has no web search key. */
+  available: boolean;
+  quota: Quota;
+}
+
+export interface CustomDigestRequestResult {
+  customDigest: CustomDigestSummary;
+  quota: Quota;
 }

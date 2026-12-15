@@ -23,6 +23,7 @@ import type { StanceLabeller } from "../lib/factCheck/stanceLabeller.js";
 import type { WebSearcher } from "../lib/factCheck/tavily.js";
 import { AppError, ok } from "../lib/envelope.js";
 import { parseStoredStoryBrief } from "../lib/ingest/synthesizer.js";
+import { visibleStoryWhere } from "../lib/storyCard.js";
 import type { Logger } from "../lib/logger.js";
 import {
   getUserQuotaStatus,
@@ -269,9 +270,9 @@ export function createStoryFactCheckRouter(
 ): Router {
   const router = Router();
 
-  async function requireStory(storyId: string) {
-    const story = await deps.prisma.story.findUnique({
-      where: { id: storyId },
+  async function requireStory(storyId: string, userId: string) {
+    const story = await deps.prisma.story.findFirst({
+      where: { id: storyId, ...visibleStoryWhere(userId, deps.now()) },
       select: FACT_CHECK_STORY_SELECT,
     });
     if (!story) {
@@ -531,8 +532,11 @@ export function createStoryFactCheckRouter(
 
   router.get("/:id/fact-check", deps.optionalAuth, async (req, res) => {
     const storyId = parseStoryIdParam(req.params["id"]);
-    const story = await deps.prisma.story.findUnique({
-      where: { id: storyId },
+    const story = await deps.prisma.story.findFirst({
+      where: {
+        id: storyId,
+        ...visibleStoryWhere(req.authUser?.id, deps.now()),
+      },
       select: {
         id: true,
         updatedAt: true,
@@ -564,7 +568,10 @@ export function createStoryFactCheckRouter(
       );
     }
 
-    const story = await requireStory(parseStoryIdParam(req.params["id"]));
+    const story = await requireStory(
+      parseStoryIdParam(req.params["id"]),
+      authUser.id,
+    );
     const startedAtMs = Date.now();
 
     const claim = await claimStory(story, authUser.id);

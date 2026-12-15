@@ -62,7 +62,11 @@ export function SkeletonCard({ variant = "default" }: SkeletonCardProps) {
   }
 
   const paddingClass =
-    variant === "featured" ? "p-[18px]" : variant === "compact" ? "p-3.5" : "p-4";
+    variant === "featured"
+      ? "p-[18px]"
+      : variant === "compact"
+        ? "p-3.5"
+        : "p-4";
 
   return (
     <div

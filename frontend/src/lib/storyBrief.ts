@@ -79,10 +79,16 @@ function countWords(text: string | null | undefined): number {
  * Estimates a calm reading duration label in Indonesian (~200 wpm) for Story detail.
  */
 export function estimateReadingSeconds(
-  story: Pick<StoryDetail, "title" | "summary" | "brief" | "keyPoints" | "whatsNew">,
+  story: Pick<
+    StoryDetail,
+    "title" | "summary" | "brief" | "keyPoints" | "whatsNew"
+  >,
 ): string {
   const brief = resolveStoryBrief(story);
-  let words = countWords(story.title) + countWords(story.summary) + countWords(story.whatsNew);
+  let words =
+    countWords(story.title) +
+    countWords(story.summary) +
+    countWords(story.whatsNew);
   for (const h of brief.highlights) {
     words += countWords(h.heading) + countWords(h.body);
   }

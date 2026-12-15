@@ -29,9 +29,7 @@ export function SavedTabs({ activeTab, onChange }: SavedTabsProps) {
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
             className={`inline-flex h-10 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors ${
-              isActive
-                ? "bg-ink text-card"
-                : "text-ink-soft hover:text-ink"
+              isActive ? "bg-ink text-card" : "text-ink-soft hover:text-ink"
             }`}
           >
             {tab.label}

@@ -30,7 +30,10 @@ describe("resolveStoryBrief", () => {
         body: "Pelanggan nonsubsidi tidak mengalami kenaikan tarif pada kuartal ini.",
       },
     ]);
-    assert.equal(resolved.whyItMatters, "Membantu menjaga daya beli masyarakat.");
+    assert.equal(
+      resolved.whyItMatters,
+      "Membantu menjaga daya beli masyarakat.",
+    );
     assert.deepEqual(resolved.suggestedQuestions, [
       "Golongan mana saja yang terdampak?",
     ]);

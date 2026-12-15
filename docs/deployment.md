@@ -162,6 +162,10 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `OPENROUTER_FACT_CHECK_PROVIDER_IGNORE` | Empty (default: no provider excluded). Comma-separated OpenRouter provider slugs never used for the fact-check LLM calls, for example `novita`; sent as `provider.ignore`. Same format and fail-fast rule as `OPENROUTER_FACT_CHECK_PROVIDER_ORDER`. Does not affect ingest or chat. |
 | `FACT_CHECK_RECHECK_COOLDOWN_HOURS` | `6` (default). Hours after a Belum jelas (`UNCLEAR`) or Rendah (`LOW`) FactCheck before any signed-in User may re-check it. A Story updated in place can be re-checked at once. Must be a positive integer; the backend refuses to start otherwise. |
 | `FACT_CHECK_QUOTA_COST` | `3` (default). **DailyQuota** units one FactCheck run costs, for a first run and a re-check alike. A run is refused with 429 unless the **User** has that many units left, and a failed run refunds all of them. Chat questions still cost 1. Must be a positive integer; the backend refuses to start otherwise. |
+| `CUSTOM_DIGEST_QUOTA_COST` | `5` (default). **DailyQuota** units one **Custom Topic** request costs (ADR-0015). Refunded in full if the request fails or finds no articles. Needs `TAVILY_API_KEY`; without it the feature is off (503). Must be a positive integer; the backend refuses to start otherwise. |
+| `CUSTOM_DIGEST_MAX_ARTICLES` | `20` (default and maximum, Tavily's limit). Most articles one **Custom Digest** collects. Positive integer. |
+| `CUSTOM_DIGEST_MAX_STORIES` | `5` (default). Most **Story** items one **Custom Digest** holds. Positive integer. |
+| `CUSTOM_DIGEST_RETENTION_DAYS` | `30` (default). Days a **Custom Digest** is kept. Expired ones are hidden at once and deleted, with their Stories, chats, bookmarks and FactChecks, the next time the internal ingest trigger runs. Positive integer. |
 | `ENABLE_IN_PROCESS_CRON` | `false`. The GitHub Actions workflow [daily-ingest.yml](../.github/workflows/daily-ingest.yml) triggers every IngestRun; the server must not also schedule one. |
 | `RATE_LIMIT_PUBLIC_PER_MINUTE` | `120` (default). |
 | `RATE_LIMIT_INGEST_PER_MINUTE` | `6` (default). |

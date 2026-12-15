@@ -1270,12 +1270,14 @@ describe("Tavily WebSearcher adapter", () => {
         url: "https://www.Kompas.com/berita/1",
         snippet: "Isi satu",
         siteName: "kompas.com",
+        publishedAt: null,
       },
       {
         title: "https://tempo.co/x",
         url: "https://tempo.co/x",
         snippet: "Isi dua",
         siteName: "tempo.co",
+        publishedAt: null,
       },
     ]);
     const [url, init] = fetchStub.mock.calls[0];
@@ -1288,6 +1290,42 @@ describe("Tavily WebSearcher adapter", () => {
       query: "bi rate",
       include_answer: false,
     });
+  });
+
+  it("searches recent news with a day window and reads publish dates", async () => {
+    const fetchStub = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        results: [
+          {
+            title: "Banjir",
+            url: "https://news.detik.com/berita/1",
+            content: "Isi",
+            published_date: "Wed, 16 Dec 2026 02:00:00 GMT",
+          },
+          {
+            title: "Tanpa tanggal",
+            url: "https://news.detik.com/berita/2",
+            content: "Isi",
+            published_date: "bukan tanggal",
+          },
+        ],
+      }),
+    );
+    const searcher = createTavilyWebSearcher("k", fetchStub);
+
+    const results = await searcher.search("banjir", {
+      topic: "news",
+      days: 1,
+      maxResults: 50,
+    });
+
+    expect(results.map((r) => r.publishedAt)).toEqual([
+      new Date("2026-12-16T02:00:00.000Z"),
+      null,
+    ]);
+    const body = JSON.parse(fetchStub.mock.calls[0]?.[1]?.body as string);
+    expect(body).toMatchObject({ topic: "news", days: 1, max_results: 20 });
+    expect(body).not.toHaveProperty("country");
   });
 
   it("sends include_domains and exclude_domains only when they are non-empty", async () => {

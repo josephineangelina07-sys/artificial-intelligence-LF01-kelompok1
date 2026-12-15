@@ -9,7 +9,10 @@ interface QuotaCardProps {
 }
 
 export function QuotaCard({ quota }: QuotaCardProps) {
-  const ratio = Math.min(100, Math.round((quota.used / Math.max(1, quota.limit)) * 100));
+  const ratio = Math.min(
+    100,
+    Math.round((quota.used / Math.max(1, quota.limit)) * 100),
+  );
   const resetTime = formatWibTime(quota.resetsAt) || "00:00 WIB";
   const unlimited = isQuotaUnlimited(quota);
 

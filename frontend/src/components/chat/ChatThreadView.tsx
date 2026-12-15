@@ -41,8 +41,7 @@ export function ChatThreadView({
     state.rateLimitedResetsAt !== null ||
     (state.quota !== null && !hasQuotaFor(state.quota));
 
-  const lastMessageContent =
-    state.messages[state.messages.length - 1]?.content;
+  const lastMessageContent = state.messages[state.messages.length - 1]?.content;
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -129,10 +128,10 @@ export function ChatThreadView({
               hanya bersumber dari artikel di cerita ini.
             </p>
             <div className="flex flex-col gap-2">
-              {((suggestedQuestions && suggestedQuestions.length > 0
+              {(suggestedQuestions && suggestedQuestions.length > 0
                 ? suggestedQuestions
                 : DEFAULT_STARTER_PROMPTS
-              )).map((prompt) => (
+              ).map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
@@ -191,7 +190,10 @@ export function ChatThreadView({
           </div>
         ) : null}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="flex items-center gap-2">
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="flex items-center gap-2"
+        >
           <label htmlFor={`chat-input-${storyId}`} className="sr-only">
             Tanya soal berita ini
           </label>
@@ -200,7 +202,11 @@ export function ChatThreadView({
             type="text"
             value={input}
             maxLength={2000}
-            disabled={state.isStreaming || isQuotaExhausted || status !== "authenticated"}
+            disabled={
+              state.isStreaming ||
+              isQuotaExhausted ||
+              status !== "authenticated"
+            }
             onChange={(e) => setInput(e.target.value)}
             placeholder="Tanya soal berita ini"
             className="h-12 min-w-0 flex-1 rounded-full border border-line-strong bg-paper px-4 text-[15px] text-ink placeholder:text-ink-soft focus:border-accent focus:ring-2 focus:ring-accent/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-55"
@@ -212,7 +218,12 @@ export function ChatThreadView({
               onClick={stopStreaming}
               className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-sm font-semibold text-card transition-opacity hover:opacity-90"
             >
-              <Square size={14} strokeWidth={1.7} fill="currentColor" aria-hidden="true" />
+              <Square
+                size={14}
+                strokeWidth={1.7}
+                fill="currentColor"
+                aria-hidden="true"
+              />
               <span>Hentikan</span>
             </button>
           ) : (

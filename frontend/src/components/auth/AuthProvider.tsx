@@ -456,7 +456,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token =
       accessTokenRef.current ??
       (supabase
-        ? (await supabase.auth.getSession()).data.session?.access_token ?? null
+        ? ((await supabase.auth.getSession()).data.session?.access_token ??
+          null)
         : null);
     if (!token) {
       clearSessionState();

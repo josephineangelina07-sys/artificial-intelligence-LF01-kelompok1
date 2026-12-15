@@ -12,6 +12,7 @@ import {
   startIngestRun,
 } from "../lib/ingest/pipeline.js";
 import type { Logger } from "../lib/logger.js";
+import { runCustomDigestHousekeeping } from "../lib/customDigest/pipeline.js";
 
 export interface InternalRouterDeps {
   prisma: PrismaClient;
@@ -92,6 +93,10 @@ export function createInternalRouter(deps: InternalRouterDeps): Router {
         z.flattenError(parsedBody.error),
       );
     }
+
+    // Custom Digest retention rides on the ingest trigger (ADR-0015); it
+    // never fails the ingest.
+    await runCustomDigestHousekeeping(deps);
 
     let started: Awaited<ReturnType<typeof startIngestRun>>;
     try {

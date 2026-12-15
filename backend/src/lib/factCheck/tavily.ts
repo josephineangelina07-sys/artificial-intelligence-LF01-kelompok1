@@ -5,12 +5,15 @@ export const TAVILY_REQUEST_TIMEOUT_MS = 10_000;
 // Fetched wider than the evidence cap so dropping the Story's own
 // SourceArticles still leaves candidates.
 export const TAVILY_MAX_RESULTS = 10;
+export const TAVILY_MAX_RESULTS_LIMIT = 20;
 
 export interface WebSearchResult {
   title: string;
   url: string;
   snippet: string;
   siteName: string;
+  /** When the page was published, if the search reports it (news topic only). */
+  publishedAt?: Date | null;
 }
 
 export interface WebSearchOptions {
@@ -19,6 +22,15 @@ export interface WebSearchOptions {
   includeDomains?: readonly string[];
   /** Registrable domains the results must not come from. */
   excludeDomains?: readonly string[];
+  /**
+   * `news` searches recent news and reports publish dates; default `general`
+   * (biased to Indonesia).
+   */
+  topic?: "general" | "news";
+  /** With the `news` topic: only results from the last N days. */
+  days?: number;
+  /** Default `TAVILY_MAX_RESULTS`; Tavily allows at most 20. */
+  maxResults?: number;
 }
 
 export interface WebSearcher {
@@ -31,9 +43,18 @@ const tavilyResponseSchema = z.object({
       title: z.string().nullish(),
       url: z.string(),
       content: z.string().nullish(),
+      published_date: z.string().nullish(),
     }),
   ),
 });
+
+function parsePublishedDate(raw: string | null | undefined): Date | null {
+  if (!raw) {
+    return null;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
 
 function deriveSiteName(url: URL): string {
   return url.hostname.toLowerCase().replace(/^www\./, "");
@@ -60,9 +81,16 @@ export function createTavilyWebSearcher(
           query,
           search_depth: "basic",
           // `country` is only honoured with the `general` topic.
-          topic: "general",
-          country: "indonesia",
-          max_results: TAVILY_MAX_RESULTS,
+          ...(options.topic === "news"
+            ? {
+                topic: "news",
+                ...(options.days !== undefined ? { days: options.days } : {}),
+              }
+            : { topic: "general", country: "indonesia" }),
+          max_results: Math.min(
+            options.maxResults ?? TAVILY_MAX_RESULTS,
+            TAVILY_MAX_RESULTS_LIMIT,
+          ),
           include_answer: false,
           include_raw_content: false,
           ...(options.includeDomains?.length
@@ -99,6 +127,7 @@ export function createTavilyWebSearcher(
           url: item.url,
           snippet: item.content?.trim() ?? "",
           siteName: deriveSiteName(url),
+          publishedAt: parsePublishedDate(item.published_date),
         });
       }
       return results;
