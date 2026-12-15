@@ -154,7 +154,8 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `INGEST_MAX_ARTICLES_PER_TOPIC` | `20` (default). |
 | `INGEST_MAX_GENERAL_ARTICLES` | `60` (default). |
 | `TAVILY_API_KEY` | Tavily web search key (<https://app.tavily.com>). Leave empty to switch Story fact-checks off. |
-| `FACT_CHECK_MAX_TOKENS` | `1024` (default). `max_tokens` for the fact-check LLM calls. |
+| `FACT_CHECK_MAX_TOKENS` | `1024` (default). `max_tokens` for the fact-check claim and explanation LLM calls. Does not cap the stance call. Must be a positive integer; the backend refuses to start otherwise. |
+| `FACT_CHECK_STANCE_MAX_TOKENS` | `4096` (default). `max_tokens` for the fact-check stance-labelling call, which labels up to 12 sites and needs more room than the other calls. An output cut off at this limit, or one that is not valid JSON or does not match the schema, is retried once; a second failure fails the run and refunds the **DailyQuota**. Must be a positive integer; the backend refuses to start otherwise. |
 | `FACT_CHECK_RECHECK_COOLDOWN_HOURS` | `6` (default). Hours after a Belum jelas (`UNCLEAR`) or Rendah (`LOW`) FactCheck before any signed-in User may re-check it. A Story updated in place can be re-checked at once. Must be a positive integer; the backend refuses to start otherwise. |
 | `FACT_CHECK_QUOTA_COST` | `3` (default). **DailyQuota** units one FactCheck run costs, for a first run and a re-check alike. A run is refused with 429 unless the **User** has that many units left, and a failed run refunds all of them. Chat questions still cost 1. Must be a positive integer; the backend refuses to start otherwise. |
 | `ENABLE_IN_PROCESS_CRON` | `false`. The GitHub Actions workflow [daily-ingest.yml](../.github/workflows/daily-ingest.yml) triggers every IngestRun; the server must not also schedule one. |

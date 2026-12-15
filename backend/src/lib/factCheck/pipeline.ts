@@ -5,11 +5,12 @@ import {
   FACT_CHECK_NO_EVIDENCE_EXPLANATION,
   FACT_CHECK_SCORING,
 } from "./config.js";
-import type {
-  ExplainResult,
-  FactChecker,
-  FactCheckLlmUsage,
-  FactCheckStoryInput,
+import {
+  sumFactCheckUsage,
+  type ExplainResult,
+  type FactChecker,
+  type FactCheckLlmUsage,
+  type FactCheckStoryInput,
 } from "./openrouter.js";
 import {
   scoreFactCheck,
@@ -74,31 +75,6 @@ export interface FactCheckPipelineInput {
   webSearcher: WebSearcher;
   logger: Logger;
   signal: AbortSignal;
-}
-
-function sumUsage(
-  usages: ReadonlyArray<FactCheckLlmUsage | undefined>,
-): FactCheckLlmUsage | null {
-  const present = usages.filter(
-    (usage): usage is FactCheckLlmUsage => usage !== undefined,
-  );
-  if (present.length === 0) {
-    return null;
-  }
-  const total: FactCheckLlmUsage = {
-    promptTokens: 0,
-    completionTokens: 0,
-    totalTokens: 0,
-  };
-  for (const usage of present) {
-    total.promptTokens += usage.promptTokens;
-    total.completionTokens += usage.completionTokens;
-    total.totalTokens += usage.totalTokens;
-    if (usage.cost !== undefined) {
-      total.cost = (total.cost ?? 0) + usage.cost;
-    }
-  }
-  return total;
 }
 
 function emptySiteCounts(): FactCheckSiteCounts {
@@ -331,6 +307,6 @@ export async function runFactCheckPipeline(
     droppedOwnSourceCount,
     droppedPublisherSiteCount,
     siteCounts,
-    usage: sumUsage([stated.usage, labellerUsage, explained?.usage]),
+    usage: sumFactCheckUsage([stated.usage, labellerUsage, explained?.usage]),
   };
 }

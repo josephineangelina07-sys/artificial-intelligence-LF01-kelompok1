@@ -4,9 +4,12 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   readOpenRouterConfigFromEnv,
 } from "../openrouter.js";
+import { DEFAULT_FACT_CHECK_STANCE_MAX_TOKENS } from "./config.js";
 import {
   createOpenRouterJsonCompleter,
   formatSourceBlocks,
+  sumFactCheckUsage,
+  UnusableCompletionError,
   type FactCheckCallMeta,
 } from "./openrouter.js";
 import type { WebSearchResult } from "./tavily.js";
@@ -88,19 +91,55 @@ export function createOpenRouterStanceLabeller(
   model: string = DEFAULT_OPENROUTER_MODEL,
   options: { maxTokens?: number; logger?: Logger } = {},
 ): StanceLabeller {
-  const completeJson = createOpenRouterJsonCompleter(apiKey, model, options);
+  const completeJson = createOpenRouterJsonCompleter(apiKey, model, {
+    maxTokens: options.maxTokens ?? DEFAULT_FACT_CHECK_STANCE_MAX_TOKENS,
+    logger: options.logger,
+  });
+
+  /**
+   * Retries once when the output arrived but is unusable (truncated, not
+   * JSON, off-schema): the model sometimes runs away on a single attempt.
+   * Network, HTTP and abort errors are not retried.
+   */
+  async function completeStances(
+    input: StanceLabelInput,
+    signal: AbortSignal | undefined,
+  ) {
+    const request = {
+      operation: "factCheckStance",
+      systemInstruction: STANCE_SYSTEM_INSTRUCTION,
+      userMessage: buildStanceUserMessage(input),
+      schemaName: "fact_check_stances",
+      schema: STANCE_RESPONSE_SCHEMA,
+      parser: stanceResponseSchema,
+      signal,
+    } as const;
+
+    try {
+      return await completeJson(request);
+    } catch (err: unknown) {
+      if (!(err instanceof UnusableCompletionError)) {
+        throw err;
+      }
+      options.logger?.warn("Stance labeller output unusable; retrying once", {
+        model,
+        reason: err.reason,
+        sourceCount: input.sources.length,
+        ...(err.usage ?? {}),
+      });
+      signal?.throwIfAborted();
+      const retried = await completeJson(request);
+      const usage = sumFactCheckUsage([err.usage, retried.usage]);
+      return { ...retried, ...(usage ? { usage } : {}) };
+    }
+  }
 
   return {
     async label(input, callOptions) {
-      const { value, ...meta } = await completeJson({
-        operation: "factCheckStance",
-        systemInstruction: STANCE_SYSTEM_INSTRUCTION,
-        userMessage: buildStanceUserMessage(input),
-        schemaName: "fact_check_stances",
-        schema: STANCE_RESPONSE_SCHEMA,
-        parser: stanceResponseSchema,
-        signal: callOptions.signal,
-      });
+      const { value, ...meta } = await completeStances(
+        input,
+        callOptions.signal,
+      );
 
       // Missing or out-of-range indices count as IRRELEVANT; on a repeated
       // index the first label wins.

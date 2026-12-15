@@ -13,6 +13,7 @@ import {
   parseFactCheckMaxTokens,
   parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
+  parseFactCheckStanceMaxTokens,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
 import {
@@ -85,6 +86,11 @@ export interface AppDeps {
   factCheckRecheckCooldownHours?: number;
   /** Unset reads `FACT_CHECK_QUOTA_COST`. */
   factCheckQuotaCost?: number;
+  /**
+   * `max_tokens` for the default stance labeller; unset reads
+   * `FACT_CHECK_STANCE_MAX_TOKENS`. Ignored when `stanceLabeller` is given.
+   */
+  factCheckStanceMaxTokens?: number;
   now?: () => Date;
   ingestSecret?: string;
   feedRegistry?: readonly FeedConfig[];
@@ -253,9 +259,11 @@ export function createApp(deps: AppDeps): Express {
       stanceLabeller:
         deps.stanceLabeller ??
         createDefaultStanceLabeller({
-          maxTokens: parseFactCheckMaxTokens(
-            process.env["FACT_CHECK_MAX_TOKENS"],
-          ),
+          maxTokens:
+            deps.factCheckStanceMaxTokens ??
+            parseFactCheckStanceMaxTokens(
+              process.env["FACT_CHECK_STANCE_MAX_TOKENS"],
+            ),
           logger,
         }),
       webSearcher,

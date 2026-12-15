@@ -1,4 +1,10 @@
+/** `max_tokens` for the claim and explain calls. */
 export const DEFAULT_FACT_CHECK_MAX_TOKENS = 1_024;
+/**
+ * `max_tokens` for the stance call. It labels up to 12 sites and its hidden
+ * reasoning alone can pass 1,024 tokens, so it gets its own budget.
+ */
+export const DEFAULT_FACT_CHECK_STANCE_MAX_TOKENS = 4_096;
 
 /** Hours after an UNCLEAR or LOW result before it may be re-checked (ADR-0014). */
 export const DEFAULT_FACT_CHECK_RECHECK_COOLDOWN_HOURS = 6;
@@ -53,6 +59,14 @@ export function parseFactCheckMaxTokens(raw: string | undefined): number {
     raw,
     DEFAULT_FACT_CHECK_MAX_TOKENS,
     "FACT_CHECK_MAX_TOKENS",
+  );
+}
+
+export function parseFactCheckStanceMaxTokens(raw: string | undefined): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_FACT_CHECK_STANCE_MAX_TOKENS,
+    "FACT_CHECK_STANCE_MAX_TOKENS",
   );
 }
 

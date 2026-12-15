@@ -27,6 +27,7 @@ import {
   parseFactCheckMaxTokens,
   parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
+  parseFactCheckStanceMaxTokens,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
 import {
@@ -159,6 +160,10 @@ const factCheckMaxTokens = parseEnvOrExit(
   "FACT_CHECK_MAX_TOKENS",
   parseFactCheckMaxTokens,
 );
+const factCheckStanceMaxTokens = parseEnvOrExit(
+  "FACT_CHECK_STANCE_MAX_TOKENS",
+  parseFactCheckStanceMaxTokens,
+);
 const factCheckRecheckCooldownHours = parseEnvOrExit(
   "FACT_CHECK_RECHECK_COOLDOWN_HOURS",
   parseFactCheckRecheckCooldownHours,
@@ -208,7 +213,7 @@ if (!openRouterConfig) {
   stanceLabeller = createOpenRouterStanceLabeller(
     openRouterConfig.apiKey,
     openRouterConfig.model,
-    { maxTokens: factCheckMaxTokens, logger },
+    { maxTokens: factCheckStanceMaxTokens, logger },
   );
 }
 
@@ -227,6 +232,7 @@ const app = createApp({
   unlimitedQuotaEmails,
   factCheckRecheckCooldownHours,
   factCheckQuotaCost,
+  factCheckStanceMaxTokens,
   ingestSecret,
   feedRegistry,
   rssFetcher,

@@ -206,8 +206,66 @@ function toFactCheckUsage(
   return usage ? extractOpenRouterUsageFields(usage) : undefined;
 }
 
+/** Sums the token counts and cost of several calls; `null` when none reported usage. */
+export function sumFactCheckUsage(
+  usages: ReadonlyArray<FactCheckLlmUsage | undefined>,
+): FactCheckLlmUsage | null {
+  const present = usages.filter(
+    (usage): usage is FactCheckLlmUsage => usage !== undefined,
+  );
+  if (present.length === 0) {
+    return null;
+  }
+  const total: FactCheckLlmUsage = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+  };
+  for (const usage of present) {
+    total.promptTokens += usage.promptTokens;
+    total.completionTokens += usage.completionTokens;
+    total.totalTokens += usage.totalTokens;
+    if (usage.cost !== undefined) {
+      total.cost = (total.cost ?? 0) + usage.cost;
+    }
+  }
+  return total;
+}
+
+export type FactCheckOperation =
+  "factCheckClaim" | "factCheckStance" | "factCheckExplain";
+
+/**
+ * Why a completion that did arrive cannot be used: it hit `max_tokens`
+ * (`length`), is not JSON, or does not match the schema.
+ */
+export type UnusableCompletionReason =
+  "length" | "invalid_json" | "schema_mismatch";
+
+/**
+ * The provider answered, but the output is unusable. Deliberately carries no
+ * model content, so it is safe to log.
+ */
+export class UnusableCompletionError extends Error {
+  readonly operation: FactCheckOperation;
+  readonly reason: UnusableCompletionReason;
+  readonly usage: FactCheckLlmUsage | undefined;
+
+  constructor(
+    operation: FactCheckOperation,
+    reason: UnusableCompletionReason,
+    usage: FactCheckLlmUsage | undefined,
+  ) {
+    super(`OpenRouter ${operation} output is unusable: ${reason}`);
+    this.name = "UnusableCompletionError";
+    this.operation = operation;
+    this.reason = reason;
+    this.usage = usage;
+  }
+}
+
 export interface OpenRouterJsonRequest<T> {
-  operation: "factCheckClaim" | "factCheckStance" | "factCheckExplain";
+  operation: FactCheckOperation;
   systemInstruction: string;
   userMessage: string;
   schemaName: string;
@@ -265,10 +323,30 @@ export function createOpenRouterJsonCompleter(
       });
     }
 
-    const content = extractChatMessageContent(response);
-    // Malformed JSON or a schema mismatch throws, and the run is refunded.
-    const value = request.parser.parse(JSON.parse(content));
-    return { value, model, ...(usage ? { usage } : {}) };
+    // Truncated, malformed or off-schema output throws; unless the caller
+    // retries, the run fails and is refunded.
+    if (response.choices.at(0)?.finish_reason === "length") {
+      throw new UnusableCompletionError(request.operation, "length", usage);
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(extractChatMessageContent(response));
+    } catch {
+      throw new UnusableCompletionError(
+        request.operation,
+        "invalid_json",
+        usage,
+      );
+    }
+    const parsed = request.parser.safeParse(json);
+    if (!parsed.success) {
+      throw new UnusableCompletionError(
+        request.operation,
+        "schema_mismatch",
+        usage,
+      );
+    }
+    return { value: parsed.data, model, ...(usage ? { usage } : {}) };
   };
 }
 
