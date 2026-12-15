@@ -16,10 +16,17 @@ export function EvidenceChips({ item }: { item: FactCheckEvidence }) {
   return (
     <span className="mt-2 flex flex-wrap gap-1.5">
       <span className={`${CHIP} font-semibold ${TONE_CLASSES[stance.tone]}`}>
-        <Icon size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+        <Icon
+          size={12}
+          strokeWidth={2}
+          className="shrink-0"
+          aria-hidden="true"
+        />
         {stance.label}
       </span>
-      <span className={`${CHIP} border-line-strong bg-card font-medium text-ink-soft`}>
+      <span
+        className={`${CHIP} border-line-strong bg-card font-medium text-ink-soft`}
+      >
         <span className="truncate">{getSourceTierLabel(item)}</span>
       </span>
     </span>

@@ -21,7 +21,11 @@ import {
   getTodayWibDate,
   isValidWibDateString,
 } from "@/lib/wib";
-import { EmptyState, ErrorBanner, SkeletonCard } from "../feedback/SystemStates";
+import {
+  EmptyState,
+  ErrorBanner,
+  SkeletonCard,
+} from "../feedback/SystemStates";
 import { DigestDatePicker } from "./DigestDatePicker";
 import { LoadMoreButton } from "./LoadMoreButton";
 import { MobileStoryDeck } from "./MobileStoryDeck";
@@ -247,7 +251,9 @@ export function HomeFeedClient() {
           setFeed((prev) => ({
             ...prev,
             items: prev.items.map((item) =>
-              item.id === story.id ? { ...item, isBookmarked: nextValue } : item,
+              item.id === story.id
+                ? { ...item, isBookmarked: nextValue }
+                : item,
             ),
           }));
         },
@@ -399,7 +405,9 @@ export function HomeFeedClient() {
             title="Belum ada rangkuman untuk tanggal ini"
             description="Pilih tanggal edisi lain atau tampilkan semua topik berita."
             actionLabel={
-              selectedDate !== null ? "Kembali ke hari ini" : "Lihat semua topik"
+              selectedDate !== null
+                ? "Kembali ke hari ini"
+                : "Lihat semua topik"
             }
             onAction={() => {
               if (selectedDate !== null) {

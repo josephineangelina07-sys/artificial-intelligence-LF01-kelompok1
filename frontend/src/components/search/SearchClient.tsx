@@ -213,7 +213,9 @@ export function SearchClient() {
           setState((prev) => ({
             ...prev,
             items: prev.items.map((item) =>
-              item.id === story.id ? { ...item, isBookmarked: nextValue } : item,
+              item.id === story.id
+                ? { ...item, isBookmarked: nextValue }
+                : item,
             ),
           }));
         },

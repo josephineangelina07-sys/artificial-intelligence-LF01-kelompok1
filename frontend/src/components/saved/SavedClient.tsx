@@ -208,8 +208,7 @@ export function SavedClient() {
   async function handleGuestLogin() {
     setSigningIn(true);
     setAuthError(null);
-    const nextPath =
-      activeTab === "history" ? "/saved?tab=history" : "/saved";
+    const nextPath = activeTab === "history" ? "/saved?tab=history" : "/saved";
     const res = await signInWithGoogle(nextPath);
     if (res.error) {
       setAuthError(res.error);
@@ -375,7 +374,9 @@ export function SavedClient() {
                       : "Belum ada riwayat baca"
                   }
                   description="Berita yang kamu buka akan tercatat otomatis di sini."
-                  actionLabel={selectedDate ? "Reset tanggal" : "Baca berita hari ini"}
+                  actionLabel={
+                    selectedDate ? "Reset tanggal" : "Baca berita hari ini"
+                  }
                   actionHref={selectedDate ? undefined : "/"}
                   onAction={
                     selectedDate
@@ -399,7 +400,9 @@ export function SavedClient() {
                           showDate
                           timestampLabel={`Disimpan ${formatWibTime(item.bookmarkedAt)}`}
                           bookmarkPending={pendingIds.has(item.id)}
-                          onToggleBookmark={() => handleToggleBookmarkItem(item)}
+                          onToggleBookmark={() =>
+                            handleToggleBookmarkItem(item)
+                          }
                         />
                       ))
                     : state.history.map((item) => (
@@ -410,7 +413,9 @@ export function SavedClient() {
                           showDate
                           timestampLabel={`Dibaca ${formatWibTime(item.lastReadAt)}`}
                           bookmarkPending={pendingIds.has(item.id)}
-                          onToggleBookmark={() => handleToggleBookmarkItem(item)}
+                          onToggleBookmark={() =>
+                            handleToggleBookmarkItem(item)
+                          }
                         />
                       ))}
                 </div>

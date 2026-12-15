@@ -1,5 +1,19 @@
-import type { StoryContinuationRef } from "./api/types.ts";
+import type { StoryContinuationRef, TopicSlug } from "./api/types.ts";
 import { formatWibShortDate } from "./wib.ts";
+
+/**
+ * The label a Story card shows: its Topic, or the Custom Topic subject for a
+ * Story in the reader's own Custom Digest (slug null).
+ */
+export function resolveCardTopic(story: {
+  topic: { slug: TopicSlug; name: string } | null;
+  customTopic?: string | null;
+}): { slug: TopicSlug | null; name: string } {
+  if (story.topic) {
+    return { slug: story.topic.slug, name: story.topic.name };
+  }
+  return { slug: null, name: story.customTopic ?? "Topik Kustom" };
+}
 
 export interface PublisherSummary {
   visibleNames: string[];

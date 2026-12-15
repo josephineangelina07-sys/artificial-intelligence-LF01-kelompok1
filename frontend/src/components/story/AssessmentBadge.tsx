@@ -55,12 +55,7 @@ export function AssessmentBadgeLink({
       aria-label={formatAssessmentPillLabel(summary)}
       className={`relative z-10 inline-flex h-6 max-w-full items-center gap-1 rounded-full border px-2 font-sans text-[11.5px] font-semibold normal-case leading-none tracking-normal transition-colors hover:border-current ${TONE_CLASSES[display.tone]}`}
     >
-      <Icon
-        size={12}
-        strokeWidth={2}
-        className="shrink-0"
-        aria-hidden="true"
-      />
+      <Icon size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
       <span className="truncate">{formatAssessmentPillText(summary)}</span>
     </Link>
   );

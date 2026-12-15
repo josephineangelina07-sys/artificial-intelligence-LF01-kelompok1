@@ -130,7 +130,9 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
       isBookmarked: current.isBookmarked,
       onOptimistic: (nextValue) => {
         setState((prev) =>
-          prev.story ? { ...prev, story: { ...prev.story, isBookmarked: nextValue } } : prev,
+          prev.story
+            ? { ...prev, story: { ...prev.story, isBookmarked: nextValue } }
+            : prev,
         );
       },
     });
@@ -139,7 +141,8 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const isLoading = status === "loading" || state.loadedKey !== fetchKey;
   const story = state.story;
   const hasStoryline =
-    story !== null && (story.previousStory !== null || story.nextStory !== null);
+    story !== null &&
+    (story.previousStory !== null || story.nextStory !== null);
   const resolvedBrief = story ? resolveStoryBrief(story) : null;
   const readingTime = story ? estimateReadingSeconds(story) : null;
   const heroCaptionSource = story ? getHeroPhotoAttribution(story) : null;

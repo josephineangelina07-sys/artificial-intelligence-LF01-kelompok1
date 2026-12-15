@@ -71,7 +71,8 @@ type RunState =
   | { kind: "rate-limited"; quota: Quota | null };
 
 const LOGIN_REASON_RUN = "Masuk ke NewsBit untuk menjalankan cek fakta.";
-const LOGIN_REASON_RECHECK = "Masuk ke NewsBit untuk memeriksa ulang cek fakta.";
+const LOGIN_REASON_RECHECK =
+  "Masuk ke NewsBit untuk memeriksa ulang cek fakta.";
 
 interface FactCheckSectionProps {
   storyId: string;
@@ -376,7 +377,9 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
             </button>
             {quota ? <QuotaBadge quota={quota} cost={quotaCost} /> : null}
           </div>
-          {shortfall && !pending ? <QuotaShortfallNote text={shortfall} /> : null}
+          {shortfall && !pending ? (
+            <QuotaShortfallNote text={shortfall} />
+          ) : null}
         </div>
       )}
 
@@ -457,7 +460,10 @@ function FactCheckCard({ factCheck, stale, busy }: FactCheckCardProps) {
     EVIDENCE_LIMIT,
   );
   const evidence = showAll ? factCheck.evidence : shown;
-  const reason = formatFactCheckReason(factCheck.assessment, factCheck.evidence);
+  const reason = formatFactCheckReason(
+    factCheck.assessment,
+    factCheck.evidence,
+  );
   const dissent = formatFactCheckDissent(
     factCheck.assessment,
     factCheck.evidence,
@@ -625,8 +631,8 @@ function RecheckOffer({
           <QuotaShortfallNote text={shortfall} />
         ) : affordable ? (
           <p className="mt-2 max-w-[60ch] px-1 text-[13px] leading-5 text-ink-soft">
-            {formatFactCheckCostLine(quota, quotaCost)}. Hasil baru bisa
-            dilihat semua pembaca.
+            {formatFactCheckCostLine(quota, quotaCost)}. Hasil baru bisa dilihat
+            semua pembaca.
           </p>
         ) : null}
       </div>
@@ -656,7 +662,12 @@ function RecheckOffer({
   if (!hint) return null;
   return (
     <p className="mt-1.5 flex items-center gap-1.5 px-1 text-[12px] leading-4 text-ink-soft/80">
-      <Clock size={13} strokeWidth={1.7} className="shrink-0" aria-hidden="true" />
+      <Clock
+        size={13}
+        strokeWidth={1.7}
+        className="shrink-0"
+        aria-hidden="true"
+      />
       <span>{hint}</span>
     </p>
   );
@@ -757,7 +768,10 @@ function ConfirmModal({
             <X size={20} strokeWidth={1.7} />
           </button>
         </div>
-        <div id={descId} className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft">
+        <div
+          id={descId}
+          className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft"
+        >
           {recheck ? (
             <>
               <p>{formatConfirmCostText(quotaCost, true, unlimited)}</p>

@@ -13,11 +13,9 @@ export function ServiceWorkerRegistrar() {
     if (!("serviceWorker" in navigator)) return;
 
     const register = () => {
-      navigator.serviceWorker
-        .register("/sw.js", { scope: "/" })
-        .catch(() => {
-          // Registration failing only means no branded offline page.
-        });
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+        // Registration failing only means no branded offline page.
+      });
     };
 
     if (document.readyState === "complete") {

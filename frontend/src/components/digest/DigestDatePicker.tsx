@@ -32,7 +32,8 @@ export function DigestDatePicker({
   const listboxId = useId();
 
   const todayWib = getTodayWibDate();
-  const activeDate = selectedDate ?? digestDate ?? availableDates[0] ?? todayWib;
+  const activeDate =
+    selectedDate ?? digestDate ?? availableDates[0] ?? todayWib;
   const isToday = activeDate === todayWib;
 
   const dateOptions = Array.from(

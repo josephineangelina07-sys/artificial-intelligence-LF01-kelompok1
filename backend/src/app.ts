@@ -73,6 +73,15 @@ import { createInternalRouter } from "./routes/internal.js";
 import { createHistoryRouter } from "./routes/history.js";
 import { createStoriesRouter } from "./routes/stories.js";
 import { createUsersRouter } from "./routes/users.js";
+import { createCustomDigestsRouter } from "./routes/customDigests.js";
+import {
+  readCustomDigestConfigFromEnv,
+  type CustomDigestConfig,
+} from "./lib/customDigest/config.js";
+import {
+  createDefaultCustomTopicSynthesizer,
+  type CustomTopicSynthesizer,
+} from "./lib/ingest/openrouter.js";
 
 export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
 
@@ -102,6 +111,9 @@ export interface AppDeps {
   rssFetcher?: RssFetcher;
   articleExtractor?: ArticleExtractor;
   storySynthesizer?: StorySynthesizer;
+  customTopicSynthesizer?: CustomTopicSynthesizer;
+  /** Unset reads the `CUSTOM_DIGEST_*` environment variables. */
+  customDigestConfig?: CustomDigestConfig;
   storyChatAgent?: StoryChatAgent;
   factChecker?: FactChecker;
   stanceLabeller?: StanceLabeller;
@@ -179,6 +191,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/api/v1/bookmarks", publicRateLimiter);
   app.use("/api/v1/history", publicRateLimiter);
   app.use("/api/v1/users", publicRateLimiter);
+  app.use("/api/v1/custom-digests", publicRateLimiter);
   app.post("/api/v1/internal/ingest", ingestRateLimiter);
   app.get("/api/v1/internal/ingest/:runId", publicRateLimiter);
 
@@ -314,6 +327,25 @@ export function createApp(deps: AppDeps): Express {
       dailyQuotaLimit,
       unlimitedQuotaEmails,
       now,
+    }),
+  );
+
+  app.use(
+    "/api/v1/custom-digests",
+    createCustomDigestsRouter({
+      prisma: deps.prisma,
+      logger,
+      requireAuth,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      webSearcher,
+      articleExtractor:
+        deps.articleExtractor ?? createReadabilityArticleExtractor(),
+      customTopicSynthesizer:
+        deps.customTopicSynthesizer ??
+        createDefaultCustomTopicSynthesizer(logger),
+      now,
+      config: deps.customDigestConfig ?? readCustomDigestConfigFromEnv(),
     }),
   );
 

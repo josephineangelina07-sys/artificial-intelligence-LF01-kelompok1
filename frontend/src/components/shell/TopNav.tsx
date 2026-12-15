@@ -15,6 +15,7 @@ interface TopNavProps {
 
 const DESKTOP_TABS: Array<{ id: NavTab; label: string; href: string }> = [
   { id: "home", label: "Beranda", href: "/" },
+  { id: "custom", label: "Topik Kustom", href: "/topik-kustom" },
   { id: "saved", label: "Tersimpan", href: "/saved" },
   { id: "account", label: "Akun", href: "/account" },
 ];
@@ -38,12 +39,13 @@ function TopNavGuestAction() {
 }
 
 export function TopNav({ activeTab, maxWidth = "wide" }: TopNavProps) {
-  const innerMaxWidth =
-    maxWidth === "frontpage" ? "max-w-6xl" : "max-w-5xl";
+  const innerMaxWidth = maxWidth === "frontpage" ? "max-w-6xl" : "max-w-5xl";
 
   return (
     <header className="hidden lg:block sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-xs">
-      <div className={`mx-auto flex h-16 ${innerMaxWidth} items-center justify-between px-6`}>
+      <div
+        className={`mx-auto flex h-16 ${innerMaxWidth} items-center justify-between px-6`}
+      >
         <Link
           href="/"
           className="font-display text-2xl font-bold tracking-[-0.02em] text-ink hover:text-accent transition-colors"

@@ -31,7 +31,10 @@ export function ChatFormattedText({ content }: ChatFormattedTextProps) {
       {blocks.map((block, idx) => {
         if (block.type === "unordered-list") {
           return (
-            <ul key={idx} className="space-y-1.5 pl-4 list-disc marker:text-accent">
+            <ul
+              key={idx}
+              className="space-y-1.5 pl-4 list-disc marker:text-accent"
+            >
               {block.items.map((item, itemIdx) => (
                 <li key={itemIdx}>{renderInlineRuns(item)}</li>
               ))}

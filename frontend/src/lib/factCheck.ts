@@ -10,7 +10,11 @@ import type {
   FactCheckSummary,
   Quota,
 } from "./api/types.ts";
-import { hasQuotaFor, isQuotaUnlimited, UNLIMITED_QUOTA_NOTE } from "./quota.ts";
+import {
+  hasQuotaFor,
+  isQuotaUnlimited,
+  UNLIMITED_QUOTA_NOTE,
+} from "./quota.ts";
 import { formatWibTime } from "./wib.ts";
 
 /** How often the Story page re-reads a FactCheck while it is `pending`. */
@@ -468,7 +472,9 @@ export function formatFactCheckCostLine(
   quota: Pick<Quota, "unlimited"> | null,
   cost: number,
 ): string {
-  return isQuotaUnlimited(quota) ? UNLIMITED_QUOTA_NOTE : formatQuotaCostText(cost);
+  return isQuotaUnlimited(quota)
+    ? UNLIMITED_QUOTA_NOTE
+    : formatQuotaCostText(cost);
 }
 
 /**
@@ -490,7 +496,7 @@ export function formatConfirmCostText(
  * unlimited quota (developer account) can always pay.
  */
 export function canAffordFactCheck(
-  quota: Pick<Quota, "remaining"> & Partial<Pick<Quota, "unlimited">> | null,
+  quota: (Pick<Quota, "remaining"> & Partial<Pick<Quota, "unlimited">>) | null,
   cost: number,
 ): boolean {
   return quota === null || hasQuotaFor(quota, cost);
@@ -504,12 +510,14 @@ export function canAffordFactCheck(
  */
 export function formatQuotaShortfallText(
   quota:
-    | (Pick<Quota, "remaining" | "resetsAt"> & Partial<Pick<Quota, "unlimited">>)
+    | (Pick<Quota, "remaining" | "resetsAt"> &
+        Partial<Pick<Quota, "unlimited">>)
     | null,
   cost: number,
 ): string | null {
   if (isQuotaUnlimited(quota)) return null;
-  const reset = (quota?.resetsAt && formatWibTime(quota.resetsAt)) || "00:00 WIB";
+  const reset =
+    (quota?.resetsAt && formatWibTime(quota.resetsAt)) || "00:00 WIB";
   const remaining = quota?.remaining ?? 0;
   if (remaining <= 0) return `Kuota harian habis. Reset pukul ${reset}.`;
   return `Cek fakta butuh ${cost} kuota. Sisa kuota kamu ${remaining}, reset pukul ${reset}.`;

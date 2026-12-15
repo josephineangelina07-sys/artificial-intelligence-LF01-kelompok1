@@ -29,10 +29,7 @@ describe("authRedirect", () => {
   it("accepts safe internal relative paths", () => {
     assert.equal(sanitizeNextPath("/"), "/");
     assert.equal(sanitizeNextPath("/stories/abc-123"), "/stories/abc-123");
-    assert.equal(
-      sanitizeNextPath("/saved?tab=history"),
-      "/saved?tab=history",
-    );
+    assert.equal(sanitizeNextPath("/saved?tab=history"), "/saved?tab=history");
     assert.equal(sanitizeNextPath("  /search?q=pajak  "), "/search?q=pajak");
   });
 
@@ -151,14 +148,8 @@ describe("wib helpers", () => {
   });
 
   it("formats UTC timestamps to HH:mm WIB with colon separator", () => {
-    assert.equal(
-      formatWibTime("2026-12-08T18:30:00.000Z"),
-      "01:30 WIB",
-    );
-    assert.equal(
-      formatWibTime("2026-12-09T05:00:00.000Z"),
-      "12:00 WIB",
-    );
+    assert.equal(formatWibTime("2026-12-08T18:30:00.000Z"), "01:30 WIB");
+    assert.equal(formatWibTime("2026-12-09T05:00:00.000Z"), "12:00 WIB");
   });
 
   it("formats full and short Indonesian dates", () => {

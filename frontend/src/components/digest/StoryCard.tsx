@@ -6,6 +6,7 @@ import type { StoryCard as StoryCardType } from "@/lib/api";
 import {
   buildStoryChatUrl,
   formatPublisherSummary,
+  resolveCardTopic,
   resolveStorylineUpdateText,
 } from "@/lib/storyCard";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
@@ -42,6 +43,7 @@ export function StoryCard({
   onToggleBookmark,
 }: StoryCardProps) {
   const HeadingTag = headingAs;
+  const cardTopic = resolveCardTopic(story);
   const maxVisiblePublishers =
     variant === "brief" ? 1 : variant === "grid" ? 2 : 3;
   const publishers = formatPublisherSummary(
@@ -67,12 +69,14 @@ export function StoryCard({
 
   if (variant === "lead") {
     return (
-      <article className={`${CARD_SURFACE_CLASS} flex h-full flex-col overflow-hidden`}>
+      <article
+        className={`${CARD_SURFACE_CLASS} flex h-full flex-col overflow-hidden`}
+      >
         <div className="relative">
           <StoryThumbnail
             imageUrl={story.imageUrl}
-            topicSlug={story.topic.slug}
-            topicName={story.topic.name}
+            topicSlug={cardTopic.slug}
+            topicName={cardTopic.name}
             aspectClass="aspect-[16/9]"
             priority={priority}
           />
@@ -88,7 +92,7 @@ export function StoryCard({
 
         <div className="flex flex-1 flex-col p-5">
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em]">
-            <span className="text-accent">{story.topic.name}</span>
+            <span className="text-accent">{cardTopic.name}</span>
             {publishers.totalCount >= 2 ? (
               <>
                 <span aria-hidden="true" className="text-ink-soft">
@@ -159,11 +163,13 @@ export function StoryCard({
 
   if (variant === "brief") {
     return (
-      <article className={`${CARD_SURFACE_CLASS} flex h-full items-stretch gap-3 p-3.5`}>
+      <article
+        className={`${CARD_SURFACE_CLASS} flex h-full items-stretch gap-3 p-3.5`}
+      >
         <StoryThumbnail
           imageUrl={story.imageUrl}
-          topicSlug={story.topic.slug}
-          topicName={story.topic.name}
+          topicSlug={cardTopic.slug}
+          topicName={cardTopic.name}
           aspectClass="w-[84px] h-[76px] lg:w-[96px] lg:h-[82px]"
           compact
           className="mt-0.5 shrink-0 self-start rounded-[8px]"
@@ -173,7 +179,7 @@ export function StoryCard({
           <div>
             <div className="flex items-center justify-between gap-1">
               <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
-                <span className="truncate">{story.topic.name}</span>
+                <span className="truncate">{cardTopic.name}</span>
               </div>
               <BookmarkButton
                 isBookmarked={story.isBookmarked}
@@ -220,12 +226,14 @@ export function StoryCard({
 
   if (variant === "grid") {
     return (
-      <article className={`${CARD_SURFACE_CLASS} flex h-full flex-col overflow-hidden`}>
+      <article
+        className={`${CARD_SURFACE_CLASS} flex h-full flex-col overflow-hidden`}
+      >
         <div className="relative">
           <StoryThumbnail
             imageUrl={story.imageUrl}
-            topicSlug={story.topic.slug}
-            topicName={story.topic.name}
+            topicSlug={cardTopic.slug}
+            topicName={cardTopic.name}
             aspectClass="aspect-[16/10]"
           />
           <div className="absolute top-2.5 right-2.5 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-card/90 shadow-[var(--shadow-card)]">
@@ -240,7 +248,7 @@ export function StoryCard({
 
         <div className="flex flex-1 flex-col p-4">
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em]">
-            <span className="text-accent">{story.topic.name}</span>
+            <span className="text-accent">{cardTopic.name}</span>
             {publishers.totalCount >= 2 ? (
               <>
                 <span aria-hidden="true" className="text-ink-soft">
@@ -302,7 +310,11 @@ export function StoryCard({
                   href={buildStoryChatUrl(story.id)}
                   className={TANYA_AI_LINK_CLASS}
                 >
-                  <MessageSquare size={13} strokeWidth={1.8} aria-hidden="true" />
+                  <MessageSquare
+                    size={13}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
                   <span>Tanya AI</span>
                 </Link>
               </div>
@@ -333,7 +345,7 @@ export function StoryCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-accent">
-              <span className="truncate">{story.topic.name}</span>
+              <span className="truncate">{cardTopic.name}</span>
               {showDate ? (
                 <>
                   <span aria-hidden="true" className="text-ink-soft">
@@ -382,8 +394,8 @@ export function StoryCard({
         {story.imageUrl ? (
           <StoryThumbnail
             imageUrl={story.imageUrl}
-            topicSlug={story.topic.slug}
-            topicName={story.topic.name}
+            topicSlug={cardTopic.slug}
+            topicName={cardTopic.name}
             aspectClass="w-[76px] h-[76px]"
             compact
             className="mt-1 shrink-0 rounded-[8px]"
