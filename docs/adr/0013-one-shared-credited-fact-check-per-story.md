@@ -1,6 +1,6 @@
 # One shared, credited FactCheck per Story instead of a standalone paste tool
 
-The original API contract planned private fact-checks of pasted text or URLs on a standalone `/fact-checks` tool page. We decided instead that a **FactCheck** belongs to a **Story**. It checks the **Story**'s central claim against independent web sources, the first **User** to run it spends one **DailyQuota** unit and is credited as its **Checker**, and the result is public to every **User** and **Guest**. Others never pay again for the same check, and the feature reads as part of a news site rather than a generic "paste here" tool. `/fact-checks` becomes a read-only browse page of checked **Story** items.
+The original API contract planned private fact-checks of pasted text or URLs on a standalone `/fact-checks` tool page. We decided instead that a **FactCheck** belongs to a **Story**. It checks the **Story**'s central claim against independent web sources, the first **User** to run it spends **DailyQuota** units (3 per run since 2026-12-15, set by `FACT_CHECK_QUOTA_COST`; originally 1) and is credited as its **Checker**, and the result is public to every **User** and **Guest**. Others never pay again for the same check, and the feature reads as part of a news site rather than a generic "paste here" tool. `/fact-checks` becomes a read-only browse page of checked **Story** items.
 
 ## Consequences
 

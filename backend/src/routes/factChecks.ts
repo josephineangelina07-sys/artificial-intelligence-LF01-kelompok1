@@ -24,6 +24,7 @@ import type { Logger } from "../lib/logger.js";
 import {
   getUserQuotaStatus,
   getWibDateString,
+  hasUnlimitedQuota,
   refundDailyQuota,
   reserveDailyQuota,
 } from "../lib/quota.js";
@@ -33,8 +34,11 @@ export interface StoryFactCheckRouterDeps {
   requireAuth: RequestHandler;
   optionalAuth: RequestHandler;
   dailyQuotaLimit: number;
+  unlimitedQuotaEmails: ReadonlySet<string>;
   /** Hours after an UNCLEAR or LOW result before it may be re-checked. */
   recheckCooldownHours: number;
+  /** DailyQuota units one run costs: charged, and refunded, per run. */
+  quotaCost: number;
   now: () => Date;
   factChecker: FactChecker;
   stanceLabeller: StanceLabeller;
@@ -285,6 +289,7 @@ export function createStoryFactCheckRouter(
     return {
       factCheck: record ? toFactCheck(record) : null,
       pending,
+      quotaCost: deps.quotaCost,
       recheck:
         record && !pending
           ? toRecheckStatus(
@@ -392,7 +397,7 @@ export function createStoryFactCheckRouter(
         if (!hasFactCheckResult(current)) {
           // A corrupt COMPLETED row with no assessment counts as no
           // FactCheck. Delete it (compare-and-set on its id) and claim the
-          // Story afresh. Its Checker is not refunded: that unit bought a
+          // Story afresh. Its Checker is not refunded: those units bought a
           // delivered result.
           await deps.prisma.factCheck.deleteMany({
             where: { id: current.id, status: "COMPLETED", assessment: null },
@@ -480,8 +485,10 @@ export function createStoryFactCheckRouter(
   }
 
   /**
-   * Best effort: gives the crashed run's Checker back the unit it reserved.
-   * The unit was reserved on the WIB day the lease started.
+   * Best effort: gives the crashed run's Checker back the units it reserved.
+   * They were reserved on the WIB day the lease started. An unlimited
+   * Checker reserved nothing but is refunded too: the row does not record
+   * that, and the refund is floored at 0.
    */
   async function refundStaleChecker(
     storyId: string,
@@ -499,6 +506,7 @@ export function createStoryFactCheckRouter(
           deps.prisma,
           stale.checkerId,
           getWibDateString(claimedAt),
+          deps.quotaCost,
         );
         staleCheckerRefunded = true;
       } catch (err: unknown) {
@@ -581,7 +589,7 @@ export function createStoryFactCheckRouter(
     const isRecheck = claim.recheckReason !== null;
 
     // A PENDING row whose `checkerId` is set means "this Checker may still
-    // hold a reserved unit": whoever reclaims the expired row refunds it.
+    // hold reserved units": whoever reclaims the expired row refunds them.
     // So a runner that gives up first disowns its claim (compare-and-set
     // `checkerId` to null), and refunds itself only if that succeeded.
     // Otherwise a reclaimer has already refunded it, or will.
@@ -650,26 +658,42 @@ export function createStoryFactCheckRouter(
       return true;
     };
 
-    let reservation: Awaited<ReturnType<typeof reserveDailyQuota>>;
-    try {
-      reservation = await reserveDailyQuota(
-        deps.prisma,
-        authUser.id,
-        deps.dailyQuotaLimit,
-        deps.now(),
-      );
-    } catch (err: unknown) {
-      await releaseClaim();
-      throw err;
-    }
-    if (!reservation.reserved) {
-      await releaseClaim();
-      throw new AppError(
-        429,
-        "RATE_LIMITED",
-        "Daily AI quota exceeded",
-        reservation.quota,
-      );
+    // An unlimited User is never charged, so a failed run refunds nothing.
+    const unlimited = hasUnlimitedQuota(
+      deps.unlimitedQuotaEmails,
+      authUser.email,
+    );
+    let reservedDateWib: string | null = null;
+    if (unlimited) {
+      deps.logger.info("Unlimited DailyQuota used", {
+        userId: authUser.id,
+        storyId: story.id,
+        feature: "factCheck",
+      });
+    } else {
+      let reservation: Awaited<ReturnType<typeof reserveDailyQuota>>;
+      try {
+        reservation = await reserveDailyQuota(
+          deps.prisma,
+          authUser.id,
+          deps.dailyQuotaLimit,
+          deps.now(),
+          deps.quotaCost,
+        );
+      } catch (err: unknown) {
+        await releaseClaim();
+        throw err;
+      }
+      if (!reservation.reserved) {
+        await releaseClaim();
+        throw new AppError(
+          429,
+          "RATE_LIMITED",
+          "Daily AI quota exceeded",
+          reservation.quota,
+        );
+      }
+      reservedDateWib = reservation.dateWib;
     }
 
     let factCheck: NonNullable<ReturnType<typeof toFactCheck>>;
@@ -748,16 +772,21 @@ export function createStoryFactCheckRouter(
       });
 
       // Refund only if the claim was still ours; if it was reclaimed, the
-      // reclaimer has already refunded this unit.
+      // reclaimer has already refunded these units.
       const stillOurs = await releaseClaim();
       try {
-        if (stillOurs) {
-          await refundDailyQuota(deps.prisma, authUser.id, reservation.dateWib);
+        if (stillOurs && reservedDateWib !== null) {
+          await refundDailyQuota(
+            deps.prisma,
+            authUser.id,
+            reservedDateWib,
+            deps.quotaCost,
+          );
         }
       } catch (refundErr: unknown) {
         deps.logger.error("Failed to refund DailyQuota", {
           storyId: story.id,
-          dateWib: reservation.dateWib,
+          dateWib: reservedDateWib,
           errorName:
             refundErr instanceof Error ? refundErr.name : "UnknownError",
         });
@@ -775,6 +804,7 @@ export function createStoryFactCheckRouter(
       authUser.id,
       deps.dailyQuotaLimit,
       deps.now(),
+      unlimited,
     );
     res.status(201).json(ok({ factCheck, quota }));
   });

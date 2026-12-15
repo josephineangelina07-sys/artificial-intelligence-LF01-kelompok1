@@ -8,7 +8,10 @@ import type {
   FactCheckRecheckStatus,
   FactCheckRunResult,
   FactCheckSummary,
+  Quota,
 } from "./api/types.ts";
+import { hasQuotaFor, isQuotaUnlimited, UNLIMITED_QUOTA_NOTE } from "./quota.ts";
+import { formatWibTime } from "./wib.ts";
 
 /** How often the Story page re-reads a FactCheck while it is `pending`. */
 export const FACT_CHECK_POLL_INTERVAL_MS = 3_000;
@@ -405,14 +408,23 @@ export function formatRecheckProgressText(byOtherReader: boolean): string {
     : "Sedang diperiksa ulang, biasanya 10–20 detik. Hasil di bawah tetap tampil sampai hasil baru siap.";
 }
 
-/** Reads `{ factCheck, pending, recheck }` out of a 409 CONFLICT `details`. */
+/**
+ * Reads `{ factCheck, pending, recheck, quotaCost }` out of a 409 CONFLICT
+ * `details`.
+ */
 export function extractConflictFactCheck(details: unknown): {
   factCheck: FactCheck | null;
   pending: boolean;
   recheck: FactCheckRecheckStatus;
+  quotaCost: number;
 } {
   if (!details || typeof details !== "object") {
-    return { factCheck: null, pending: false, recheck: RECHECK_NOT_ALLOWED };
+    return {
+      factCheck: null,
+      pending: false,
+      recheck: RECHECK_NOT_ALLOWED,
+      quotaCost: DEFAULT_FACT_CHECK_QUOTA_COST,
+    };
   }
   const d = details as Record<string, unknown>;
   const fc = d.factCheck;
@@ -424,5 +436,81 @@ export function extractConflictFactCheck(details: unknown): {
     factCheck: valid ? (fc as FactCheck) : null,
     pending: d.pending === true,
     recheck: parseRecheckStatus(d.recheck),
+    quotaCost: parseQuotaCost(d.quotaCost),
   };
+}
+
+// ---- Quota cost ----
+//
+// A run or re-check costs `quotaCost` DailyQuota units (a chat question
+// costs 1). The number always comes from the API; never hard-code it.
+
+/** Used when the API omits `quotaCost` or sends something malformed. */
+export const DEFAULT_FACT_CHECK_QUOTA_COST = 3;
+
+/** A positive whole number of units, or the default. */
+export function parseQuotaCost(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : DEFAULT_FACT_CHECK_QUOTA_COST;
+}
+
+/** "Memakai 3 kuota harian". */
+export function formatQuotaCostText(cost: number): string {
+  return `Memakai ${cost} kuota harian`;
+}
+
+/**
+ * Cost line under the re-check button, without a full stop:
+ * "Memakai 3 kuota harian", or "Tanpa batas kuota (akun developer)".
+ */
+export function formatFactCheckCostLine(
+  quota: Pick<Quota, "unlimited"> | null,
+  cost: number,
+): string {
+  return isQuotaUnlimited(quota) ? UNLIMITED_QUOTA_NOTE : formatQuotaCostText(cost);
+}
+
+/**
+ * Confirm dialog cost line, e.g. "Pemeriksaan ulang ini memakai 3 kuota
+ * harian.", or "Tanpa batas kuota (akun developer)." for an unlimited quota.
+ */
+export function formatConfirmCostText(
+  cost: number,
+  recheck: boolean,
+  unlimited = false,
+): string {
+  if (unlimited) return `${UNLIMITED_QUOTA_NOTE}.`;
+  return `${recheck ? "Pemeriksaan ulang ini" : "Pemeriksaan ini"} memakai ${cost} kuota harian.`;
+}
+
+/**
+ * Whether a reader can pay for a run. An unknown quota (not read yet) is
+ * treated as affordable: the backend still answers 429 if it isn't. An
+ * unlimited quota (developer account) can always pay.
+ */
+export function canAffordFactCheck(
+  quota: Pick<Quota, "remaining"> & Partial<Pick<Quota, "unlimited">> | null,
+  cost: number,
+): boolean {
+  return quota === null || hasQuotaFor(quota, cost);
+}
+
+/**
+ * Why a reader can't run a check now:
+ * "Cek fakta butuh 3 kuota. Sisa kuota kamu 2, reset pukul 00:00 WIB.", or
+ * "Kuota harian habis. Reset pukul 00:00 WIB." when nothing is left.
+ * Null for an unlimited quota, which never falls short.
+ */
+export function formatQuotaShortfallText(
+  quota:
+    | (Pick<Quota, "remaining" | "resetsAt"> & Partial<Pick<Quota, "unlimited">>)
+    | null,
+  cost: number,
+): string | null {
+  if (isQuotaUnlimited(quota)) return null;
+  const reset = (quota?.resetsAt && formatWibTime(quota.resetsAt)) || "00:00 WIB";
+  const remaining = quota?.remaining ?? 0;
+  if (remaining <= 0) return `Kuota harian habis. Reset pukul ${reset}.`;
+  return `Cek fakta butuh ${cost} kuota. Sisa kuota kamu ${remaining}, reset pukul ${reset}.`;
 }

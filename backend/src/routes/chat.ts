@@ -16,6 +16,7 @@ import { AppError, ok } from "../lib/envelope.js";
 import type { Logger } from "../lib/logger.js";
 import {
   getUserQuotaStatus,
+  hasUnlimitedQuota,
   refundDailyQuota,
   reserveDailyQuota,
 } from "../lib/quota.js";
@@ -24,6 +25,7 @@ export interface StoryChatRouterDeps {
   prisma: PrismaClient;
   requireAuth: RequestHandler;
   dailyQuotaLimit: number;
+  unlimitedQuotaEmails: ReadonlySet<string>;
   now: () => Date;
   storyChatAgent: StoryChatAgent;
   logger: Logger;
@@ -216,6 +218,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         authUser.id,
         deps.dailyQuotaLimit,
         deps.now(),
+        hasUnlimitedQuota(deps.unlimitedQuotaEmails, authUser.email),
       ),
     ]);
 
@@ -257,33 +260,48 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
       throw new AppError(404, "NOT_FOUND", "Story not found");
     }
 
-    const reservation = await reserveDailyQuota(
-      deps.prisma,
-      authUser.id,
-      deps.dailyQuotaLimit,
-      deps.now(),
+    // An unlimited User is never charged, so there is nothing to refund.
+    const unlimited = hasUnlimitedQuota(
+      deps.unlimitedQuotaEmails,
+      authUser.email,
     );
-    if (!reservation.reserved) {
-      throw new AppError(
-        429,
-        "RATE_LIMITED",
-        "Daily AI chat quota exceeded",
-        reservation.quota,
+    let reservedDateWib: string | null = null;
+    if (unlimited) {
+      deps.logger.info("Unlimited DailyQuota used", {
+        userId: authUser.id,
+        storyId: story.id,
+        feature: "chat",
+      });
+    } else {
+      const reservation = await reserveDailyQuota(
+        deps.prisma,
+        authUser.id,
+        deps.dailyQuotaLimit,
+        deps.now(),
       );
+      if (!reservation.reserved) {
+        throw new AppError(
+          429,
+          "RATE_LIMITED",
+          "Daily AI chat quota exceeded",
+          reservation.quota,
+        );
+      }
+      reservedDateWib = reservation.dateWib;
     }
 
     let refunded = false;
     const tryRefundQuota = async (): Promise<void> => {
-      if (refunded) {
+      if (refunded || reservedDateWib === null) {
         return;
       }
       refunded = true;
       try {
-        await refundDailyQuota(deps.prisma, authUser.id, reservation.dateWib);
+        await refundDailyQuota(deps.prisma, authUser.id, reservedDateWib);
       } catch (refundErr: unknown) {
         deps.logger.error("Failed to refund DailyQuota", {
           storyId: story.id,
-          dateWib: reservation.dateWib,
+          dateWib: reservedDateWib,
           errorName:
             refundErr instanceof Error ? refundErr.name : "UnknownError",
         });
@@ -420,6 +438,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
         authUser.id,
         deps.dailyQuotaLimit,
         deps.now(),
+        unlimited,
       );
 
       writeSseEvent(res, "message_end", {

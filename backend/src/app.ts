@@ -11,6 +11,7 @@ import {
 import { ok } from "./lib/envelope.js";
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
@@ -49,7 +50,10 @@ import {
   parseMaxGeneralArticles,
 } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
-import { parseDailyQuotaLimit } from "./lib/quota.js";
+import {
+  parseDailyQuotaLimit,
+  parseUnlimitedQuotaEmails,
+} from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
 import {
   createErrorHandler,
@@ -72,8 +76,15 @@ export interface AppDeps {
   logger?: Logger;
   authVerifier?: AuthVerifier;
   dailyQuotaLimit?: number;
+  /**
+   * Users whose verified email is listed skip DailyQuota. Build it with
+   * `parseUnlimitedQuotaEmails`; unset reads `UNLIMITED_QUOTA_EMAILS`.
+   */
+  unlimitedQuotaEmails?: ReadonlySet<string>;
   /** Unset reads `FACT_CHECK_RECHECK_COOLDOWN_HOURS`. */
   factCheckRecheckCooldownHours?: number;
+  /** Unset reads `FACT_CHECK_QUOTA_COST`. */
+  factCheckQuotaCost?: number;
   now?: () => Date;
   ingestSecret?: string;
   feedRegistry?: readonly FeedConfig[];
@@ -102,6 +113,9 @@ export function createApp(deps: AppDeps): Express {
   const dailyQuotaLimit =
     deps.dailyQuotaLimit ??
     parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
+  const unlimitedQuotaEmails =
+    deps.unlimitedQuotaEmails ??
+    parseUnlimitedQuotaEmails(process.env["UNLIMITED_QUOTA_EMAILS"]);
   const resolvedIngestConfig: IngestConfig = {
     ...deps.ingestConfig,
     maxArticlesPerTopic:
@@ -197,6 +211,7 @@ export function createApp(deps: AppDeps): Express {
       prisma: deps.prisma,
       requireAuth,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       now,
       storyChatAgent:
         deps.storyChatAgent ??
@@ -217,11 +232,15 @@ export function createApp(deps: AppDeps): Express {
       requireAuth,
       optionalAuth,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       recheckCooldownHours:
         deps.factCheckRecheckCooldownHours ??
         parseFactCheckRecheckCooldownHours(
           process.env["FACT_CHECK_RECHECK_COOLDOWN_HOURS"],
         ),
+      quotaCost:
+        deps.factCheckQuotaCost ??
+        parseFactCheckQuotaCost(process.env["FACT_CHECK_QUOTA_COST"]),
       now,
       factChecker:
         deps.factChecker ??
@@ -262,6 +281,7 @@ export function createApp(deps: AppDeps): Express {
     createUsersRouter({
       prisma: deps.prisma,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       now,
     }),
   );

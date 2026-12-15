@@ -25,6 +25,7 @@ import {
 } from "./lib/ingest/openrouter.js";
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
@@ -50,7 +51,10 @@ import {
   parseTrustProxy,
   type RateLimitConfig,
 } from "./lib/httpGuards.js";
-import { parseDailyQuotaLimit } from "./lib/quota.js";
+import {
+  parseDailyQuotaLimit,
+  parseUnlimitedQuotaEmails,
+} from "./lib/quota.js";
 
 const logger = createLogger();
 
@@ -77,6 +81,16 @@ try {
     error: formatErrorReason(err),
   });
   process.exit(1);
+}
+
+const unlimitedQuotaEmails = parseUnlimitedQuotaEmails(
+  process.env["UNLIMITED_QUOTA_EMAILS"],
+);
+if (unlimitedQuotaEmails.size > 0) {
+  // Log only the count: the emails themselves are PII.
+  logger.info("Unlimited DailyQuota enabled", {
+    unlimitedQuotaEmailCount: unlimitedQuotaEmails.size,
+  });
 }
 
 const rawPort = process.env["PORT"];
@@ -149,6 +163,10 @@ const factCheckRecheckCooldownHours = parseEnvOrExit(
   "FACT_CHECK_RECHECK_COOLDOWN_HOURS",
   parseFactCheckRecheckCooldownHours,
 );
+const factCheckQuotaCost = parseEnvOrExit(
+  "FACT_CHECK_QUOTA_COST",
+  parseFactCheckQuotaCost,
+);
 const chatMaxWebSearches = parseEnvOrExit(
   "CHAT_MAX_WEB_SEARCHES",
   parseChatMaxWebSearches,
@@ -206,7 +224,9 @@ const app = createApp({
   logger,
   authVerifier,
   dailyQuotaLimit,
+  unlimitedQuotaEmails,
   factCheckRecheckCooldownHours,
+  factCheckQuotaCost,
   ingestSecret,
   feedRegistry,
   rssFetcher,

@@ -159,6 +159,12 @@ export interface Quota {
   remaining: number;
   /** Next 00:00 WIB, as an ISO 8601 UTC string. */
   resetsAt: string;
+  /**
+   * Developer account with no daily limit (`remaining` equals `limit`, never
+   * a 429). Older responses omit it: read a missing value as `false`, e.g.
+   * through `isQuotaUnlimited` in `@/lib/quota`.
+   */
+  unlimited: boolean;
 }
 
 export interface Me {
@@ -308,6 +314,8 @@ export interface FactCheckState {
   previousStoryFactCheck: PreviousStoryFactCheck | null;
   /** False when the backend has no web search key: hide the section. */
   enabled: boolean;
+  /** DailyQuota units one run or re-check costs (3 by default). */
+  quotaCost: number;
 }
 
 export interface FactCheckRunResult {
@@ -320,6 +328,9 @@ export interface FactCheckConflictDetails {
   factCheck: FactCheck | null;
   pending: boolean;
   recheck: FactCheckRecheckStatus;
+  previousStoryFactCheck: PreviousStoryFactCheck | null;
+  enabled: boolean;
+  quotaCost: number;
 }
 
 /** `202`: another reader holds the claim; nothing was charged. Poll GET. */

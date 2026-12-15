@@ -183,6 +183,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 1,
         limit: 2,
         remaining: 1,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 
@@ -202,6 +203,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 2,
         limit: 2,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 
@@ -220,6 +222,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 2,
         limit: 2,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
       expect(meGet.status).toBe(200);
@@ -227,6 +230,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 2,
         limit: 2,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 
@@ -248,6 +252,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
             limit: 2,
             used: 2,
             remaining: 0,
+            unlimited: false,
             resetsAt: "2026-12-03T17:00:00.000Z",
           },
         },
@@ -273,6 +278,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 1,
         limit: 2,
         remaining: 1,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
     });
@@ -318,6 +324,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
             limit: 0,
             used: 0,
             remaining: 0,
+            unlimited: false,
             resetsAt: "2026-12-03T17:00:00.000Z",
           },
         },
@@ -369,6 +376,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
           limit: 1,
           used: 1,
           remaining: 0,
+          unlimited: false,
           resetsAt: "2026-12-03T17:00:00.000Z",
         });
       } finally {
@@ -438,6 +446,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 5,
         limit: 5,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 
@@ -453,6 +462,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
               limit: 5,
               used: 5,
               remaining: 0,
+              unlimited: false,
               resetsAt: "2026-12-03T17:00:00.000Z",
             },
           },
@@ -568,12 +578,14 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 0,
         limit: 1,
         remaining: 1,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
       expect(chatRes.body.data.quota).toEqual({
         used: 0,
         limit: 1,
         remaining: 1,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 
@@ -594,6 +606,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 1,
         limit: 1,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
     });
@@ -828,6 +841,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 1,
         limit: 1,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 
@@ -843,6 +857,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         limit: 1,
         used: 1,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 
@@ -863,6 +878,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 0,
         limit: 1,
         remaining: 1,
+        unlimited: false,
         resetsAt: "2026-12-04T17:00:00.000Z",
       });
       expect(chatAfterRollover.status).toBe(200);
@@ -870,6 +886,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 0,
         limit: 1,
         remaining: 1,
+        unlimited: false,
         resetsAt: "2026-12-04T17:00:00.000Z",
       });
 
@@ -888,6 +905,7 @@ describe("DailyQuota Enforcement, Burst Protection & Refund HTTP seam", () => {
         used: 1,
         limit: 1,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-04T17:00:00.000Z",
       });
 

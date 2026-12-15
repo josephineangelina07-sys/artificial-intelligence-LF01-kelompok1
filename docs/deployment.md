@@ -147,6 +147,7 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `SUPABASE_URL` | Same project URL as `NEXT_PUBLIC_SUPABASE_URL`. |
 | `SUPABASE_ANON_KEY` | Same anon key as `NEXT_PUBLIC_SUPABASE_ANON_KEY`. |
 | `DAILY_QUOTA_LIMIT` | `15` (default), adjust if the Story Chat quota should differ. |
+| `UNLIMITED_QUOTA_EMAILS` | Empty (default: nobody). Comma-separated emails of developer **User**s who skip the **DailyQuota**, for example `dev@example.com,qa@example.com`. Matched case-insensitively against the verified Supabase email after trimming; blank entries are ignored. Their chat questions and FactCheck runs are never charged or refunded, and every QuotaStatus they get reports `unlimited: true`. This lifts NewsBit's own DailyQuota only: their calls still cost OpenRouter and Tavily money and still count toward the per-minute rate limits. The backend logs how many emails are configured, never the emails. |
 | `INGEST_SECRET` | A long random string, for example `openssl rand -hex 32`. Must equal the GitHub secret `INGEST_SECRET` (section 3). |
 | `OPENROUTER_API_KEY` | Your OpenRouter key (<https://openrouter.ai/keys>). |
 | `OPENROUTER_MODEL` | `openai/gpt-oss-120b` (default). |
@@ -155,6 +156,7 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `TAVILY_API_KEY` | Tavily web search key (<https://app.tavily.com>). Leave empty to switch Story fact-checks off. |
 | `FACT_CHECK_MAX_TOKENS` | `1024` (default). `max_tokens` for the fact-check LLM calls. |
 | `FACT_CHECK_RECHECK_COOLDOWN_HOURS` | `6` (default). Hours after a Belum jelas (`UNCLEAR`) or Rendah (`LOW`) FactCheck before any signed-in User may re-check it. A Story updated in place can be re-checked at once. Must be a positive integer; the backend refuses to start otherwise. |
+| `FACT_CHECK_QUOTA_COST` | `3` (default). **DailyQuota** units one FactCheck run costs, for a first run and a re-check alike. A run is refused with 429 unless the **User** has that many units left, and a failed run refunds all of them. Chat questions still cost 1. Must be a positive integer; the backend refuses to start otherwise. |
 | `ENABLE_IN_PROCESS_CRON` | `false`. The GitHub Actions workflow [daily-ingest.yml](../.github/workflows/daily-ingest.yml) triggers every IngestRun; the server must not also schedule one. |
 | `RATE_LIMIT_PUBLIC_PER_MINUTE` | `120` (default). |
 | `RATE_LIMIT_INGEST_PER_MINUTE` | `6` (default). |

@@ -71,7 +71,7 @@ The words "terverifikasi" and "verified" disappear from the UI.
 21. As a **Guest**, I want the Assessment shown with an icon and a label, never by colour alone, so that it stays readable for colour-blind readers.
 22. As a **Guest**, I want the Storyline link to show the previous **Story**'s Assessment and Confidence, so that I can follow how evidence on an ongoing event developed.
 23. As a **Guest**, I want the `/fact-checks` browse page to filter by Assessment only, so that NewsBit never ranks claims by "how true" they are.
-24. As a **User**, I want to run a **FactCheck** exactly as before, spending one **DailyQuota** unit and being credited as the **Checker**, so that the sharing model I know is unchanged.
+24. As a **User**, I want to run a **FactCheck** exactly as before, spending **DailyQuota** units (3 per run since 2026-12-15) and being credited as the **Checker**, so that the sharing model I know is unchanged.
 25. As a **User**, I want the Indonesian explanation to agree with the Assessment and Confidence shown, so that the text and the badge never contradict each other.
 26. As a **User**, I want the explanation to mention dissenting sources when there are any, so that the summary is honest about disagreement.
 27. As a **User**, I want to re-check a **Story** 6 hours after a **Belum jelas** or **Rendah** result, so that weak results on breaking news can improve as coverage grows.

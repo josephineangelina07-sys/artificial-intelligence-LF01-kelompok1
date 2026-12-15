@@ -3,6 +3,9 @@ export const DEFAULT_FACT_CHECK_MAX_TOKENS = 1_024;
 /** Hours after an UNCLEAR or LOW result before it may be re-checked (ADR-0014). */
 export const DEFAULT_FACT_CHECK_RECHECK_COOLDOWN_HOURS = 6;
 
+/** DailyQuota units one FactCheck run (first run or re-check) costs. */
+export const DEFAULT_FACT_CHECK_QUOTA_COST = 3;
+
 /** Total time one FactCheck run may take, claim to stored result. */
 export const FACT_CHECK_TOTAL_BUDGET_MS = 60_000;
 /** How long a PENDING FactCheck belongs to its runner. */
@@ -60,6 +63,14 @@ export function parseFactCheckRecheckCooldownHours(
     raw,
     DEFAULT_FACT_CHECK_RECHECK_COOLDOWN_HOURS,
     "FACT_CHECK_RECHECK_COOLDOWN_HOURS",
+  );
+}
+
+export function parseFactCheckQuotaCost(raw: string | undefined): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_FACT_CHECK_QUOTA_COST,
+    "FACT_CHECK_QUOTA_COST",
   );
 }
 

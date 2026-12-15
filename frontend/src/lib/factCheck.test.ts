@@ -2,7 +2,14 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildFactCheckUrl,
+  canAffordFactCheck,
+  DEFAULT_FACT_CHECK_QUOTA_COST,
   extractConflictFactCheck,
+  formatConfirmCostText,
+  formatFactCheckCostLine,
+  formatQuotaCostText,
+  formatQuotaShortfallText,
+  parseQuotaCost,
   formatCheckerLine,
   formatFactCheckTime,
   formatAssessmentPillLabel,
@@ -146,6 +153,13 @@ describe("extractConflictFactCheck", () => {
     assert.deepEqual(out.recheck, RECHECK_NOT_ALLOWED);
   });
 
+  it("reads quotaCost, falling back to the default", () => {
+    const base = { factCheck: null, pending: false };
+    assert.equal(extractConflictFactCheck({ ...base, quotaCost: 5 }).quotaCost, 5);
+    assert.equal(extractConflictFactCheck(base).quotaCost, 3);
+    assert.equal(extractConflictFactCheck(undefined).quotaCost, 3);
+  });
+
   it("carries an allowed re-check through", () => {
     const out = extractConflictFactCheck({
       factCheck: { assessment: "UNCLEAR", confidence: null },
@@ -168,11 +182,13 @@ describe("extractConflictFactCheck", () => {
       factCheck: null,
       pending: false,
       recheck: RECHECK_NOT_ALLOWED,
+      quotaCost: DEFAULT_FACT_CHECK_QUOTA_COST,
     });
     assert.deepEqual(extractConflictFactCheck({ factCheck: null, pending: true }), {
       factCheck: null,
       pending: true,
       recheck: RECHECK_NOT_ALLOWED,
+      quotaCost: DEFAULT_FACT_CHECK_QUOTA_COST,
     });
   });
 });
@@ -300,7 +316,13 @@ describe("isFactCheckPendingResponse", () => {
           completedAt: "2026-12-14T02:12:00.000Z",
           checker: { displayName: "Orlando" },
         },
-        quota: { used: 1, limit: 15, remaining: 14, resetsAt: "x" },
+        quota: {
+          used: 1,
+          limit: 15,
+          remaining: 14,
+          resetsAt: "x",
+          unlimited: false,
+        },
       }),
       false,
     );
@@ -710,5 +732,100 @@ describe("splitShownEvidence", () => {
       hidden: [],
     });
     assert.deepEqual(splitShownEvidence([], 6), { shown: [], hidden: [] });
+  });
+});
+
+describe("quota cost", () => {
+  // 17:00 UTC is midnight WIB.
+  const RESETS_AT = "2026-12-15T17:00:00.000Z";
+
+  it("parses quotaCost, defaulting to 3 when missing or malformed", () => {
+    assert.equal(DEFAULT_FACT_CHECK_QUOTA_COST, 3);
+    assert.equal(parseQuotaCost(3), 3);
+    assert.equal(parseQuotaCost(5), 5);
+    assert.equal(parseQuotaCost(1), 1);
+    for (const bad of [undefined, null, 0, -2, 2.5, "3", Number.NaN]) {
+      assert.equal(parseQuotaCost(bad), 3);
+    }
+  });
+
+  it("formats the cost line and confirm dialog text from the cost", () => {
+    assert.equal(formatQuotaCostText(3), "Memakai 3 kuota harian");
+    assert.equal(formatQuotaCostText(5), "Memakai 5 kuota harian");
+    assert.equal(
+      formatConfirmCostText(3, false),
+      "Pemeriksaan ini memakai 3 kuota harian.",
+    );
+    assert.equal(
+      formatConfirmCostText(4, true),
+      "Pemeriksaan ulang ini memakai 4 kuota harian.",
+    );
+  });
+
+  it("can afford only with at least the cost left; unknown quota passes", () => {
+    assert.equal(canAffordFactCheck(null, 3), true);
+    assert.equal(canAffordFactCheck({ remaining: 3 }, 3), true);
+    assert.equal(canAffordFactCheck({ remaining: 10 }, 3), true);
+    assert.equal(canAffordFactCheck({ remaining: 2 }, 3), false);
+    assert.equal(canAffordFactCheck({ remaining: 0 }, 3), false);
+    assert.equal(canAffordFactCheck({ remaining: 1 }, 1), true);
+  });
+
+  it("an unlimited quota can always afford a run, even at 0 remaining", () => {
+    assert.equal(canAffordFactCheck({ remaining: 15, unlimited: true }, 3), true);
+    assert.equal(canAffordFactCheck({ remaining: 0, unlimited: true }, 3), true);
+    assert.equal(canAffordFactCheck({ remaining: 2, unlimited: false }, 3), false);
+  });
+
+  it("never shows an unlimited quota a shortfall or habis message", () => {
+    assert.equal(
+      formatQuotaShortfallText(
+        { remaining: 0, resetsAt: RESETS_AT, unlimited: true },
+        3,
+      ),
+      null,
+    );
+  });
+
+  it("swaps the cost line for the developer note on an unlimited quota", () => {
+    assert.equal(formatFactCheckCostLine(null, 3), "Memakai 3 kuota harian");
+    assert.equal(
+      formatFactCheckCostLine({ unlimited: false }, 3),
+      "Memakai 3 kuota harian",
+    );
+    assert.equal(
+      formatFactCheckCostLine({ unlimited: true }, 3),
+      "Tanpa batas kuota (akun developer)",
+    );
+    assert.equal(
+      formatConfirmCostText(3, true, true),
+      "Tanpa batas kuota (akun developer).",
+    );
+  });
+
+  it("explains a shortfall with the remaining units and reset time", () => {
+    assert.equal(
+      formatQuotaShortfallText({ remaining: 2, resetsAt: RESETS_AT }, 3),
+      "Cek fakta butuh 3 kuota. Sisa kuota kamu 2, reset pukul 00:00 WIB.",
+    );
+    assert.equal(
+      formatQuotaShortfallText({ remaining: 1, resetsAt: RESETS_AT }, 5),
+      "Cek fakta butuh 5 kuota. Sisa kuota kamu 1, reset pukul 00:00 WIB.",
+    );
+  });
+
+  it("says habis when nothing is left or the quota is unknown", () => {
+    assert.equal(
+      formatQuotaShortfallText({ remaining: 0, resetsAt: RESETS_AT }, 3),
+      "Kuota harian habis. Reset pukul 00:00 WIB.",
+    );
+    assert.equal(
+      formatQuotaShortfallText(null, 3),
+      "Kuota harian habis. Reset pukul 00:00 WIB.",
+    );
+    assert.equal(
+      formatQuotaShortfallText({ remaining: 2, resetsAt: "not a date" }, 3),
+      "Cek fakta butuh 3 kuota. Sisa kuota kamu 2, reset pukul 00:00 WIB.",
+    );
   });
 });

@@ -1,4 +1,5 @@
 import type { ChatMessage, Citation, Quota } from "./api/types.ts";
+import { hasQuotaFor } from "./quota.ts";
 
 export type InlineRun =
   | { type: "text"; text: string }
@@ -260,7 +261,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         messages: action.messages.map((m) => ({ ...m, status: "saved" })),
         quota: action.quota,
         rateLimitedResetsAt:
-          action.quota.remaining <= 0 ? action.quota.resetsAt : null,
+          hasQuotaFor(action.quota) ? null : action.quota.resetsAt,
       };
 
     case "LOAD_ERROR":
@@ -371,7 +372,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         receivedFirstDelta: false,
         searchingQuery: null,
         rateLimitedResetsAt:
-          action.quota.remaining <= 0 ? action.quota.resetsAt : null,
+          hasQuotaFor(action.quota) ? null : action.quota.resetsAt,
       };
     }
 
@@ -438,7 +439,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         quota: action.quota,
         rateLimitedResetsAt:
-          action.quota.remaining <= 0 ? action.quota.resetsAt : null,
+          hasQuotaFor(action.quota) ? null : action.quota.resetsAt,
       };
 
     default:
@@ -462,6 +463,7 @@ export function extractRateLimitQuota(details: unknown): Quota | null {
       limit: candidate.limit,
       remaining: candidate.remaining,
       resetsAt: candidate.resetsAt,
+      unlimited: candidate.unlimited === true,
     };
   }
   return null;

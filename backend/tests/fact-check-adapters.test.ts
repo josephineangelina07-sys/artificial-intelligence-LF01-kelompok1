@@ -16,6 +16,7 @@ vi.mock("openai", () => ({
 
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
   parseTavilyApiKey,
 } from "../src/lib/factCheck/config.js";
@@ -552,6 +553,19 @@ describe("FactCheck env parsing", () => {
     for (const bad of ["0", "-1", "1.5", "six"]) {
       expect(() => parseFactCheckRecheckCooldownHours(bad)).toThrow(
         /FACT_CHECK_RECHECK_COOLDOWN_HOURS/,
+      );
+    }
+  });
+
+  it("defaults FACT_CHECK_QUOTA_COST to 3 and fails fast on bad values", () => {
+    expect(parseFactCheckQuotaCost(undefined)).toBe(3);
+    expect(parseFactCheckQuotaCost("")).toBe(3);
+    expect(parseFactCheckQuotaCost(" ")).toBe(3);
+    expect(parseFactCheckQuotaCost("1")).toBe(1);
+    expect(parseFactCheckQuotaCost("5")).toBe(5);
+    for (const bad of ["0", "-3", "2.5", "three", "Infinity"]) {
+      expect(() => parseFactCheckQuotaCost(bad)).toThrow(
+        /FACT_CHECK_QUOTA_COST/,
       );
     }
   });

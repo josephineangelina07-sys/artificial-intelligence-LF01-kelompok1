@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { ErrorBanner } from "@/components/feedback/SystemStates";
 import { buildLoginUrl } from "@/lib/authRedirect";
+import { hasQuotaFor } from "@/lib/quota";
 import { buildStoryChatUrl } from "@/lib/storyCard";
 import { formatWibTime } from "@/lib/wib";
 import { ChatMessageBubble } from "./ChatMessageBubble";
@@ -38,7 +39,7 @@ export function ChatThreadView({
   const { state, isLoading, reloadThread, sendMessage, stopStreaming } = chat;
   const isQuotaExhausted =
     state.rateLimitedResetsAt !== null ||
-    (state.quota !== null && state.quota.remaining <= 0);
+    (state.quota !== null && !hasQuotaFor(state.quota));
 
   const lastMessageContent =
     state.messages[state.messages.length - 1]?.content;
