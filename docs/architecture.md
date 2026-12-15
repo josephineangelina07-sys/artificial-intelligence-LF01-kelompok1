@@ -404,7 +404,7 @@ Item berikut pernah dibahas pada tahap proposal atau disiapkan di skema/kontrak,
 
 | Fitur / Komponen | Status Saat Ini | Keterangan |
 | --- | --- | --- |
-| **Fact-Check Standalone (`/fact-checks`)** | Belum dibangun | Tidak ada tabel atau endpoint `/fact-checks`; verifikasi fakta saat ini dilakukan lewat sintesis multi-sumber dan grounded chat per **Story**. |
+| **Custom FactCheck (`/api/v1/fact-checks`, halaman `/cek-fakta`)** | Direncanakan | Cek fakta privat atas URL atau teks tempelan, dibaca lewat Tavily Extract, berbayar **DailyQuota**, disimpan 30 hari ([ADR-0016](adr/0016-private-paid-custom-fact-check-of-url-or-text.md), tiket di `.scratch/custom-fact-check/`). Belum ada tabel atau endpoint; **FactCheck** per **Story** sudah berjalan. |
 | **Web Search Grounding di Story Chat** | Belum dibangun | AI chat murni memakai konteks **Story** + **SourceArticle** di database tanpa pencarian web eksternal. |
 | **Custom `Topic` (`isCustom: true`)** | Belum dibangun | Kolom `Topic.isCustom` ada di Prisma, tetapi API hanya mengekspos dan memvalidasi 8 **Topic** kanonis. |
 | **Pinning `ChatMessage`** | Belum aktif | Respons `GET /api/v1/stories/:id/chat` selalu mengembalikan `isPinned: false` dan belum ada endpoint untuk pin/unpin. |
