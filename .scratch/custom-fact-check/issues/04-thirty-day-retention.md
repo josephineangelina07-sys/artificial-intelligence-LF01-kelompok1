@@ -9,3 +9,8 @@
 - [ ] The existing secret-protected cleanup that purges expired Custom Digests also deletes expired Custom FactChecks
 - [ ] The list and detail reads hide an expired item even before it is purged
 - [ ] The test seeds an expired and a live item and checks both the purge and the reads
+
+## Notes
+
+- The stored page or pasted text is the sensitive part, so purging it on time matters more than for a Custom Digest.
+- If a future `prisma migrate dev` generates a `DROP INDEX "CustomFactCheck_one_pending_per_user_key"` (Prisma does not manage that partial index), delete that line.

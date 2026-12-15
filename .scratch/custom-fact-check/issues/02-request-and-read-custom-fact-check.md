@@ -11,3 +11,9 @@
 - [ ] The background run extracts the page (URL mode), runs `runFactCheckPipeline` with the page's own domain excluded, and stores the result
 - [ ] Logs never contain the URL, text or extracted text
 - [ ] HTTP-level tests with fake extractor, searcher and LLM: auth, validation, URL and text happy paths, own domain excluded, owner-only 404, unlimited quota
+
+## Notes from the ticket 01 migration review
+
+- Wire `PageExtractor` into `app.ts` here (`pageExtractor` dep, `null` switches it off, unset reads `TAVILY_API_KEY`).
+- The service layer must keep `sourceUrl` set for `URL` and null for `TEXT` (the database does not check it).
+- The history list must use an explicit `select` that leaves out `inputText`; never expose `inputText`, `sourceUrl`, `unitsCharged` or `refunded` outside the owner's own reads.

@@ -160,3 +160,54 @@ export function parseTavilyApiKey(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
   return trimmed ? trimmed : undefined;
 }
+
+/**
+ * DailyQuota units one Custom FactCheck costs: the pipeline's
+ * `FACT_CHECK_QUOTA_COST` plus the page extraction (ADR-0016).
+ */
+export const DEFAULT_STANDALONE_FACT_CHECK_QUOTA_COST = 4;
+/** Most characters of pasted or extracted text kept and checked. */
+export const DEFAULT_STANDALONE_FACT_CHECK_MAX_TEXT_CHARS = 15_000;
+/** Fewest characters of text worth checking; a page below this is unreadable. */
+export const STANDALONE_FACT_CHECK_MIN_TEXT_CHARS = 200;
+/** Longest URL accepted. */
+export const STANDALONE_FACT_CHECK_MAX_URL_CHARS = 2_048;
+/** Days a Custom FactCheck, and the text stored with it, is kept. */
+export const DEFAULT_STANDALONE_FACT_CHECK_RETENTION_DAYS = 30;
+/**
+ * Total time one Custom FactCheck run may take: page extraction plus the
+ * pipeline. The run is in the background, so it may exceed a FactCheck's.
+ */
+export const STANDALONE_FACT_CHECK_TOTAL_BUDGET_MS = 90_000;
+/** How long a PENDING Custom FactCheck belongs to its runner. */
+export const STANDALONE_FACT_CHECK_LEASE_MS = 3 * 60_000;
+
+export function parseStandaloneFactCheckQuotaCost(
+  raw: string | undefined,
+): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_STANDALONE_FACT_CHECK_QUOTA_COST,
+    "STANDALONE_FACT_CHECK_QUOTA_COST",
+  );
+}
+
+export function parseStandaloneFactCheckMaxTextChars(
+  raw: string | undefined,
+): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_STANDALONE_FACT_CHECK_MAX_TEXT_CHARS,
+    "STANDALONE_FACT_CHECK_MAX_TEXT_CHARS",
+  );
+}
+
+export function parseStandaloneFactCheckRetentionDays(
+  raw: string | undefined,
+): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_STANDALONE_FACT_CHECK_RETENTION_DAYS,
+    "STANDALONE_FACT_CHECK_RETENTION_DAYS",
+  );
+}
