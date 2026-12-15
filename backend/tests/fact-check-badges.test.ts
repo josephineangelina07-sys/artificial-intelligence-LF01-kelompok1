@@ -4,7 +4,8 @@ import { createApp } from "../src/app.js";
 import { createPrismaClient } from "../src/db/prisma.js";
 import { seedCanonicalTopics } from "../src/db/seedTopics.js";
 import type {
-  FactCheckVerdict,
+  FactCheckAssessment,
+  FactCheckConfidence,
   PrismaClient,
 } from "../src/generated/prisma/client.js";
 import type { WebSearcher } from "../src/lib/factCheck/tavily.js";
@@ -26,7 +27,7 @@ const silentLogger: Logger = {
 
 const fakeWebSearcher: WebSearcher = { search: async () => [] };
 
-describe("FactCheck verdict on Story cards and the Storyline link", () => {
+describe("FactCheck summary on Story cards and the Storyline link", () => {
   let prisma: PrismaClient;
 
   beforeAll(async () => {
@@ -84,7 +85,8 @@ describe("FactCheck verdict on Story cards and the Storyline link", () => {
 
   async function seedCompletedFactCheck(
     storyId: string,
-    verdict: FactCheckVerdict,
+    assessment: FactCheckAssessment,
+    confidence: FactCheckConfidence | null,
   ): Promise<void> {
     await prisma.factCheck.create({
       data: {
@@ -93,8 +95,25 @@ describe("FactCheck verdict on Story cards and the Storyline link", () => {
         leaseExpiresAt: fixedNow,
         storyUpdatedAtChecked: fixedNow,
         claim: "Klaim utama.",
-        verdict,
+        assessment,
+        confidence,
         explanation: "Penjelasan.",
+        completedAt: fixedNow,
+      },
+    });
+  }
+
+  /** A COMPLETED row written by the release before ADR-0014. */
+  async function seedVerdictFactCheck(storyId: string): Promise<void> {
+    await prisma.factCheck.create({
+      data: {
+        storyId,
+        status: "COMPLETED",
+        leaseExpiresAt: fixedNow,
+        storyUpdatedAtChecked: fixedNow,
+        claim: "Klaim lama.",
+        verdict: "VERIFIED",
+        explanation: "Penjelasan lama.",
         completedAt: fixedNow,
       },
     });
@@ -111,52 +130,63 @@ describe("FactCheck verdict on Story cards and the Storyline link", () => {
     });
   }
 
-  function verdictsById(
-    items: { id: string; factCheckVerdict: unknown }[],
+  function summariesById(
+    items: { id: string; factCheckSummary: unknown }[],
   ): Record<string, unknown> {
-    return Object.fromEntries(items.map((i) => [i.id, i.factCheckVerdict]));
+    return Object.fromEntries(items.map((i) => [i.id, i.factCheckSummary]));
   }
 
-  describe("factCheckVerdict on Story cards", () => {
-    async function seedThreeCards() {
+  describe("factCheckSummary on Story cards", () => {
+    async function seedCards() {
       const digestId = await seedDigest("2026-12-14");
       const checked = await seedStory({ digestId, title: "Inflasi Cek Satu" });
-      const pending = await seedStory({ digestId, title: "Inflasi Cek Dua" });
+      const unclear = await seedStory({ digestId, title: "Inflasi Cek Dua" });
+      const pending = await seedStory({ digestId, title: "Inflasi Cek Tiga" });
       const unchecked = await seedStory({
         digestId,
-        title: "Inflasi Cek Tiga",
+        title: "Inflasi Cek Empat",
       });
-      await seedCompletedFactCheck(checked, "MISLEADING");
+      const legacy = await seedStory({ digestId, title: "Inflasi Cek Lima" });
+      await seedCompletedFactCheck(checked, "CONTRADICTED", "MEDIUM");
+      await seedCompletedFactCheck(unclear, "UNCLEAR", null);
       await seedPendingFactCheck(pending);
-      return { checked, pending, unchecked };
+      await seedVerdictFactCheck(legacy);
+      return { checked, unclear, pending, unchecked, legacy };
     }
 
-    it("sets the verdict on digest cards from COMPLETED rows only", async () => {
-      const { checked, pending, unchecked } = await seedThreeCards();
+    function expectedSummaries(ids: Awaited<ReturnType<typeof seedCards>>) {
+      return {
+        [ids.checked]: { assessment: "CONTRADICTED", confidence: "MEDIUM" },
+        [ids.unclear]: { assessment: "UNCLEAR", confidence: null },
+        [ids.pending]: null,
+        [ids.unchecked]: null,
+        [ids.legacy]: null,
+      };
+    }
+
+    it("sets the summary on digest cards from COMPLETED rows with an Assessment only", async () => {
+      const ids = await seedCards();
 
       const res = await request(buildApp()).get(
         "/api/v1/digest?date=2026-12-14",
       );
 
       expect(res.status).toBe(200);
-      expect(verdictsById(res.body.data.items)).toEqual({
-        [checked]: "MISLEADING",
-        [pending]: null,
-        [unchecked]: null,
-      });
+      expect(summariesById(res.body.data.items)).toEqual(
+        expectedSummaries(ids),
+      );
+      expect(res.body.data.items[0]).not.toHaveProperty("factCheckVerdict");
     });
 
-    it("sets the verdict on search cards from COMPLETED rows only", async () => {
-      const { checked, pending, unchecked } = await seedThreeCards();
+    it("sets the summary on search cards from COMPLETED rows with an Assessment only", async () => {
+      const ids = await seedCards();
 
       const res = await request(buildApp()).get("/api/v1/stories?q=inflasi");
 
       expect(res.status).toBe(200);
-      expect(verdictsById(res.body.data.items)).toEqual({
-        [checked]: "MISLEADING",
-        [pending]: null,
-        [unchecked]: null,
-      });
+      expect(summariesById(res.body.data.items)).toEqual(
+        expectedSummaries(ids),
+      );
     });
   });
 
@@ -164,7 +194,7 @@ describe("FactCheck verdict on Story cards and the Storyline link", () => {
     const getFactCheck = (storyId: string) =>
       request(buildApp()).get(`/api/v1/stories/${storyId}/fact-check`);
 
-    it("links the previous Story's COMPLETED verdict on a continuation without inheriting it", async () => {
+    it("links the previous Story's COMPLETED Assessment and Confidence on a continuation without inheriting them", async () => {
       const previous = await seedStory({
         digestId: await seedDigest("2026-12-13"),
         title: "Kemarin",
@@ -174,7 +204,7 @@ describe("FactCheck verdict on Story cards and the Storyline link", () => {
         title: "Hari ini",
         previousStoryId: previous,
       });
-      await seedCompletedFactCheck(previous, "VERIFIED");
+      await seedCompletedFactCheck(previous, "SUPPORTED", "HIGH");
 
       const res = await getFactCheck(current);
 
@@ -182,7 +212,11 @@ describe("FactCheck verdict on Story cards and the Storyline link", () => {
       expect(res.body.data).toMatchObject({
         factCheck: null,
         pending: false,
-        previousStoryFactCheck: { storyId: previous, verdict: "VERIFIED" },
+      });
+      expect(res.body.data.previousStoryFactCheck).toEqual({
+        storyId: previous,
+        assessment: "SUPPORTED",
+        confidence: "HIGH",
       });
     });
 
@@ -191,13 +225,54 @@ describe("FactCheck verdict on Story cards and the Storyline link", () => {
         digestId: await seedDigest("2026-12-14"),
         title: "Awal",
       });
-      await seedCompletedFactCheck(storyId, "VERIFIED");
+      await seedCompletedFactCheck(storyId, "DISPUTED", "LOW");
 
       const res = await getFactCheck(storyId);
 
       expect(res.status).toBe(200);
       expect(res.body.data.previousStoryFactCheck).toBeNull();
-      expect(res.body.data.factCheck.verdict).toBe("VERIFIED");
+      expect(res.body.data.factCheck).toMatchObject({
+        assessment: "DISPUTED",
+        confidence: "LOW",
+      });
+    });
+
+    it("carries a null Confidence for an UNCLEAR previous Story", async () => {
+      const previous = await seedStory({
+        digestId: await seedDigest("2026-12-13"),
+        title: "Kemarin",
+      });
+      const current = await seedStory({
+        digestId: await seedDigest("2026-12-14"),
+        title: "Hari ini",
+        previousStoryId: previous,
+      });
+      await seedCompletedFactCheck(previous, "UNCLEAR", null);
+
+      const res = await getFactCheck(current);
+
+      expect(res.body.data.previousStoryFactCheck).toEqual({
+        storyId: previous,
+        assessment: "UNCLEAR",
+        confidence: null,
+      });
+    });
+
+    it("is null when the previous Story only has a verdict row from the previous release", async () => {
+      const previous = await seedStory({
+        digestId: await seedDigest("2026-12-13"),
+        title: "Kemarin",
+      });
+      const current = await seedStory({
+        digestId: await seedDigest("2026-12-14"),
+        title: "Hari ini",
+        previousStoryId: previous,
+      });
+      await seedVerdictFactCheck(previous);
+
+      const res = await getFactCheck(current);
+
+      expect(res.body.data.previousStoryFactCheck).toBeNull();
     });
 
     it("is null when the previous Story is unchecked or only PENDING", async () => {

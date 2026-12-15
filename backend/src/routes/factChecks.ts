@@ -8,6 +8,8 @@ import {
 } from "../lib/factCheck/config.js";
 import type { FactChecker } from "../lib/factCheck/openrouter.js";
 import { runFactCheckPipeline } from "../lib/factCheck/pipeline.js";
+import { SOURCE_TIERS } from "../lib/factCheck/sourceTiers.js";
+import type { StanceLabeller } from "../lib/factCheck/stanceLabeller.js";
 import type { WebSearcher } from "../lib/factCheck/tavily.js";
 import { AppError, ok } from "../lib/envelope.js";
 import { parseStoredStoryBrief } from "../lib/ingest/synthesizer.js";
@@ -26,8 +28,8 @@ export interface StoryFactCheckRouterDeps {
   dailyQuotaLimit: number;
   now: () => Date;
   factChecker: FactChecker;
+  stanceLabeller: StanceLabeller;
   webSearcher: WebSearcher | null;
-  maxWebResults: number;
   logger: Logger;
 }
 
@@ -48,7 +50,8 @@ const FACT_CHECK_SELECT = {
   status: true,
   leaseExpiresAt: true,
   claim: true,
-  verdict: true,
+  assessment: true,
+  confidence: true,
   explanation: true,
   evidence: true,
   completedAt: true,
@@ -60,14 +63,32 @@ type FactCheckRecord = Prisma.FactCheckGetPayload<{
 }>;
 
 const evidenceSchema = z.array(
-  z.object({ title: z.string(), url: z.string(), siteName: z.string() }),
+  z.object({
+    title: z.string(),
+    url: z.string(),
+    siteName: z.string(),
+    stance: z.enum(["SUPPORTS", "CONTRADICTS"]),
+    tier: z.enum(SOURCE_TIERS),
+    isFactChecker: z.boolean(),
+  }),
 );
+
+/**
+ * A COMPLETED row with a null `assessment` was written by the release before
+ * ADR-0014 (deploy window or rollback): it counts as no FactCheck at all.
+ */
+function hasAssessment(record: {
+  status: FactCheckRecord["status"];
+  assessment: FactCheckRecord["assessment"];
+}): boolean {
+  return record.status === "COMPLETED" && record.assessment !== null;
+}
 
 function toFactCheck(record: FactCheckRecord) {
   if (
     record.status !== "COMPLETED" ||
     record.claim === null ||
-    record.verdict === null ||
+    record.assessment === null ||
     record.explanation === null ||
     record.completedAt === null
   ) {
@@ -78,7 +99,8 @@ function toFactCheck(record: FactCheckRecord) {
     id: record.id,
     storyId: record.storyId,
     claim: record.claim,
-    verdict: record.verdict,
+    assessment: record.assessment,
+    confidence: record.confidence,
     explanation: record.explanation,
     evidence: evidenceSchema.catch([]).parse(record.evidence),
     completedAt: record.completedAt.toISOString(),
@@ -89,10 +111,12 @@ function toFactCheck(record: FactCheckRecord) {
   };
 }
 
-// The predecessor in the Storyline; its verdict is linked, never inherited.
+// The predecessor in the Storyline; its result is linked, never inherited.
 const PREVIOUS_STORY_FACT_CHECK_SELECT = {
   id: true,
-  factCheck: { select: { status: true, verdict: true } },
+  factCheck: {
+    select: { status: true, assessment: true, confidence: true },
+  },
 } satisfies Prisma.StorySelect;
 
 function toPreviousStoryFactCheck(
@@ -104,11 +128,15 @@ function toPreviousStoryFactCheck(
   if (
     !previousStory ||
     factCheck?.status !== "COMPLETED" ||
-    !factCheck.verdict
+    factCheck.assessment === null
   ) {
     return null;
   }
-  return { storyId: previousStory.id, verdict: factCheck.verdict };
+  return {
+    storyId: previousStory.id,
+    assessment: factCheck.assessment,
+    confidence: factCheck.confidence,
+  };
 }
 
 function isPrismaUniqueViolation(err: unknown): boolean {
@@ -234,12 +262,14 @@ export function createStoryFactCheckRouter(
     };
 
     // A lost race re-reads the row once; the winner's claim is then visible.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    // Clearing a row from the previous release takes one more pass.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       const current = await deps.prisma.factCheck.findUnique({
         where: { storyId: story.id },
         select: {
           id: true,
           status: true,
+          assessment: true,
           checkerId: true,
           leaseExpiresAt: true,
         },
@@ -266,7 +296,17 @@ export function createStoryFactCheckRouter(
       }
 
       if (current.status === "COMPLETED") {
-        return { kind: "completed" };
+        if (hasAssessment(current)) {
+          return { kind: "completed" };
+        }
+        // A verdict row from the previous release counts as no FactCheck.
+        // Delete it (compare-and-set on its id and null assessment) and claim
+        // the Story afresh, so the old verdict column is never written. Its
+        // Checker is not refunded: that unit bought a delivered result.
+        await deps.prisma.factCheck.deleteMany({
+          where: { id: current.id, status: "COMPLETED", assessment: null },
+        });
+        continue;
       }
       if (current.leaseExpiresAt.getTime() > now.getTime()) {
         return { kind: "pending" };
@@ -475,8 +515,8 @@ export function createStoryFactCheckRouter(
           },
           ownSourceUrls: story.sourceArticles.map((a) => a.canonicalUrl),
           factChecker: deps.factChecker,
+          stanceLabeller: deps.stanceLabeller,
           webSearcher,
-          maxWebResults: deps.maxWebResults,
           logger: deps.logger,
           signal,
         }),
@@ -489,10 +529,11 @@ export function createStoryFactCheckRouter(
         data: {
           status: "COMPLETED",
           claim: result.claim,
-          verdict: result.verdict,
+          assessment: result.assessment,
+          confidence: result.confidence,
           explanation: result.explanation,
           evidence: result.evidence as unknown as Prisma.InputJsonValue,
-          model: result.model,
+          model: result.models.explainer ?? result.models.claim,
           completedAt: deps.now(),
         },
       });
@@ -512,10 +553,16 @@ export function createStoryFactCheckRouter(
       deps.logger.info("Fact-check completed", {
         factCheckId: completed.id,
         storyId: story.id,
-        verdict: result.verdict,
+        assessment: result.assessment,
+        confidence: result.confidence,
         webResultCount: result.webResultCount,
         evidenceCount: result.evidence.length,
         droppedOwnSourceCount: result.droppedOwnSourceCount,
+        droppedPublisherSiteCount: result.droppedPublisherSiteCount,
+        siteCounts: result.siteCounts,
+        claimModel: result.models.claim,
+        labellerModel: result.models.labeller,
+        explainerModel: result.models.explainer,
         durationMs: Date.now() - startedAtMs,
         ...(result.usage ?? {}),
       });

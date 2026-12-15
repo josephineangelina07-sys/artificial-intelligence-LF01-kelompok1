@@ -1,4 +1,3 @@
-export const DEFAULT_FACT_CHECK_MAX_WEB_RESULTS = 5;
 export const DEFAULT_FACT_CHECK_MAX_TOKENS = 1_024;
 
 /** Total time one FactCheck run may take, claim to stored result. */
@@ -10,7 +9,21 @@ export const FACT_CHECK_LEASE_MS = 2 * 60_000;
 export const FACT_CHECK_FALLBACK_CHECKER_NAME = "Pembaca NewsBit";
 
 export const FACT_CHECK_NO_EVIDENCE_EXPLANATION =
-  "Belum ada sumber web independen yang secara langsung membahas klaim ini, sehingga klaim tersebut belum dapat diverifikasi.";
+  "Belum ada sumber web independen yang secara langsung membahas klaim ini, sehingga arah bukti belum jelas.";
+
+/**
+ * The scoring rule behind every Assessment and Confidence (ADR-0014). Tune
+ * the thresholds and weights here; the scoring code reads nothing else.
+ */
+export const FACT_CHECK_SCORING = {
+  /** Independent Sources (sites) labelled per run; the rest are dropped. */
+  maxSites: 12,
+  /** Weight of one site per Source Tier when the two sides are compared. */
+  tierWeights: { TIER_1: 3, TIER_2: 2, UNKNOWN: 1 },
+  /** HIGH also requires no dissenting site at all. */
+  high: { minAgreeingSites: 3, minTier1Sites: 1 },
+  medium: { minAgreeingSites: 2, minTier1OrTier2Sites: 1 },
+} as const;
 
 export function parsePositiveIntEnv(
   raw: string | undefined,
@@ -27,14 +40,6 @@ export function parsePositiveIntEnv(
   }
 
   return parsed;
-}
-
-export function parseFactCheckMaxWebResults(raw: string | undefined): number {
-  return parsePositiveIntEnv(
-    raw,
-    DEFAULT_FACT_CHECK_MAX_WEB_RESULTS,
-    "FACT_CHECK_MAX_WEB_RESULTS",
-  );
 }
 
 export function parseFactCheckMaxTokens(raw: string | undefined): number {

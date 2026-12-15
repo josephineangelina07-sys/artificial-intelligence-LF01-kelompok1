@@ -11,11 +11,13 @@ Running a check (the button, spending one **DailyQuota** unit, crediting the **C
 
 **Status:** ready-for-agent
 
-- [ ] **Schema migration:**
-  - `FactCheckVerdict` is replaced by `FactCheckAssessment` (`SUPPORTED`, `DISPUTED`, `CONTRADICTED`, `UNCLEAR`) and `FactCheckConfidence` (`HIGH`, `MEDIUM`, `LOW`).
-  - `verdict` is replaced by nullable `assessment` and `confidence`, and the verdict index by `(assessment, completedAt desc)`.
-  - Every existing `FactCheck` row is deleted.
-  - Reviewed by `migration-checker`.
+- [ ] **Schema migration (expand only),** following the `docs/dev-setup.md` rule that a migration must stay compatible with the previous release:
+  - add the enums `FactCheckAssessment` (`SUPPORTED`, `DISPUTED`, `CONTRADICTED`, `UNCLEAR`) and `FactCheckConfidence` (`HIGH`, `MEDIUM`, `LOW`)
+  - add nullable `assessment` and `confidence` columns and an index on `(assessment, completedAt desc)`
+  - delete every existing `FactCheck` row
+  - keep the `verdict` column and `FactCheckVerdict` enum in place, unused by the new code. Ticket 06 drops them in a later release.
+  - reviewed by `migration-checker`
+- [ ] **New code ignores `verdict` completely.** A `COMPLETED` row whose `assessment` is null (for example, written by the previous release during the deploy window or after a rollback) is treated as if no FactCheck existed. Reads show the Story as unchecked, cards show no pill, and a new run may claim the row.
 - [ ] **StanceLabeller interface** with an OpenRouter implementation using strict JSON-schema output. It returns one of `SUPPORTS` / `CONTRADICTS` / `IRRELEVANT` per source index. Missing or out-of-range indices count as `IRRELEVANT` and are logged. It is injected through `createApp` next to `factChecker` and `webSearcher`.
 - [ ] **`FactChecker.judge` is replaced by `explain`.** It takes the claim, the computed Assessment and Confidence, and the labelled sources, and returns an explanation of at most 80 words. It must mention dissent when there is any, and must not contradict the computed result.
 - [ ] **Source Tier list in code**, matching a registrable domain or a host plus path prefix:

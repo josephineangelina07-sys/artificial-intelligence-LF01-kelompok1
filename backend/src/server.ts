@@ -25,13 +25,16 @@ import {
 } from "./lib/ingest/openrouter.js";
 import {
   parseFactCheckMaxTokens,
-  parseFactCheckMaxWebResults,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
 import {
   createOpenRouterFactChecker,
   type FactChecker,
 } from "./lib/factCheck/openrouter.js";
+import {
+  createOpenRouterStanceLabeller,
+  type StanceLabeller,
+} from "./lib/factCheck/stanceLabeller.js";
 import { createTavilyWebSearcher } from "./lib/factCheck/tavily.js";
 import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
@@ -137,10 +140,6 @@ const maxGeneralArticles = parseEnvOrExit(
 );
 const ingestConfig = { maxArticlesPerTopic, maxGeneralArticles };
 
-const factCheckMaxWebResults = parseEnvOrExit(
-  "FACT_CHECK_MAX_WEB_RESULTS",
-  parseFactCheckMaxWebResults,
-);
 const factCheckMaxTokens = parseEnvOrExit(
   "FACT_CHECK_MAX_TOKENS",
   parseFactCheckMaxTokens,
@@ -161,6 +160,7 @@ const openRouterConfig = readOptionalOpenRouterConfigFromEnv();
 let storySynthesizer: StorySynthesizer | undefined;
 let storyChatAgent: StoryChatAgent | undefined;
 let factChecker: FactChecker | undefined;
+let stanceLabeller: StanceLabeller | undefined;
 if (!openRouterConfig) {
   logger.warn(
     "OPENROUTER_API_KEY is not set; Story synthesis and chat will fail until configured",
@@ -178,6 +178,11 @@ if (!openRouterConfig) {
     { webSearcher, maxWebSearches: chatMaxWebSearches },
   );
   factChecker = createOpenRouterFactChecker(
+    openRouterConfig.apiKey,
+    openRouterConfig.model,
+    { maxTokens: factCheckMaxTokens, logger },
+  );
+  stanceLabeller = createOpenRouterStanceLabeller(
     openRouterConfig.apiKey,
     openRouterConfig.model,
     { maxTokens: factCheckMaxTokens, logger },
@@ -203,8 +208,8 @@ const app = createApp({
   storySynthesizer,
   storyChatAgent,
   factChecker,
+  stanceLabeller,
   webSearcher,
-  factCheckMaxWebResults,
   ingestConfig,
   rateLimits,
   trustProxy,

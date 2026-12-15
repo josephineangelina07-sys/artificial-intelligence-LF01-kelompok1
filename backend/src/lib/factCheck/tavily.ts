@@ -13,11 +13,16 @@ export interface WebSearchResult {
   siteName: string;
 }
 
+export interface WebSearchOptions {
+  signal?: AbortSignal;
+  /** Registrable domains the results must come from. */
+  includeDomains?: readonly string[];
+  /** Registrable domains the results must not come from. */
+  excludeDomains?: readonly string[];
+}
+
 export interface WebSearcher {
-  search(
-    query: string,
-    options: { signal?: AbortSignal },
-  ): Promise<WebSearchResult[]>;
+  search(query: string, options: WebSearchOptions): Promise<WebSearchResult[]>;
 }
 
 const tavilyResponseSchema = z.object({
@@ -60,6 +65,12 @@ export function createTavilyWebSearcher(
           max_results: TAVILY_MAX_RESULTS,
           include_answer: false,
           include_raw_content: false,
+          ...(options.includeDomains?.length
+            ? { include_domains: options.includeDomains }
+            : {}),
+          ...(options.excludeDomains?.length
+            ? { exclude_domains: options.excludeDomains }
+            : {}),
         }),
         signal,
       });

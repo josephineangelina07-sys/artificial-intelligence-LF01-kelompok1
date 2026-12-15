@@ -11,13 +11,16 @@ import {
 import { ok } from "./lib/envelope.js";
 import {
   parseFactCheckMaxTokens,
-  parseFactCheckMaxWebResults,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
 import {
   createDefaultFactChecker,
   type FactChecker,
 } from "./lib/factCheck/openrouter.js";
+import {
+  createDefaultStanceLabeller,
+  type StanceLabeller,
+} from "./lib/factCheck/stanceLabeller.js";
 import {
   createTavilyWebSearcher,
   type WebSearcher,
@@ -76,12 +79,12 @@ export interface AppDeps {
   storySynthesizer?: StorySynthesizer;
   storyChatAgent?: StoryChatAgent;
   factChecker?: FactChecker;
+  stanceLabeller?: StanceLabeller;
   /**
    * `null` switches FactCheck and chat web search off; unset reads
    * `TAVILY_API_KEY`.
    */
   webSearcher?: WebSearcher | null;
-  factCheckMaxWebResults?: number;
   ingestConfig?: IngestConfig;
   rateLimits?: RateLimitConfig;
   /** Value for Express's `trust proxy` setting; off by default. */
@@ -220,10 +223,15 @@ export function createApp(deps: AppDeps): Express {
           ),
           logger,
         }),
+      stanceLabeller:
+        deps.stanceLabeller ??
+        createDefaultStanceLabeller({
+          maxTokens: parseFactCheckMaxTokens(
+            process.env["FACT_CHECK_MAX_TOKENS"],
+          ),
+          logger,
+        }),
       webSearcher,
-      maxWebResults:
-        deps.factCheckMaxWebResults ??
-        parseFactCheckMaxWebResults(process.env["FACT_CHECK_MAX_WEB_RESULTS"]),
       logger,
     }),
   );

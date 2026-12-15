@@ -1,3 +1,5 @@
+import { getDomain } from "tldts";
+
 const IGNORED_QUERY_PARAMS = new Set([
   "fbclid",
   "gclid",
@@ -37,4 +39,24 @@ export function normalizeUrlForComparison(rawUrl: string): string | null {
   const path = parsed.pathname.replace(/\/+$/, "") || "/";
 
   return `${host}${parsed.port ? `:${parsed.port}` : ""}${path}${params ? `?${params}` : ""}`;
+}
+
+/**
+ * The site a URL belongs to, by public-suffix-aware registrable domain:
+ * `news.detik.com` and `finance.detik.com` are both `detik.com`, and
+ * `ekonomi.republika.co.id` is `republika.co.id`. IP or otherwise
+ * undomained hosts fall back to the lower-cased hostname.
+ */
+export function registrableDomainOfUrl(rawUrl: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return null;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  return getDomain(hostname) ?? hostname;
 }

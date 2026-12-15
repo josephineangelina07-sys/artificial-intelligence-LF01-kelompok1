@@ -19,10 +19,14 @@ import {
   FACT_CHECK_TOTAL_BUDGET_MS,
 } from "../src/lib/factCheck/config.js";
 import type {
+  ExplainResult,
   FactChecker,
-  JudgeResult,
   StateClaimResult,
 } from "../src/lib/factCheck/openrouter.js";
+import type {
+  SourceStance,
+  StanceLabeller,
+} from "../src/lib/factCheck/stanceLabeller.js";
 import type {
   WebSearcher,
   WebSearchResult,
@@ -94,22 +98,36 @@ const authVerifier: AuthVerifier = {
   },
 };
 
+const REUTERS =
+  "https://www.reuters.com/world/asia-pacific/bi-rate-2026-12-14/";
+const AP_NEWS = "https://apnews.com/article/indonesia-bi-rate";
+const KOMPAS = "https://money.kompas.com/read/2026/12/14/bi-rate";
+const TEMPO = "https://www.tempo.co/ekonomi/bi-rate";
+const DETIK = "https://finance.detik.com/moneter/d-1/bi-rate";
+
 function webResult(n: number, url?: string): WebSearchResult {
+  const resolved = url ?? `https://www.blog${n}.org/berita/${n}`;
   return {
     title: `Hasil ${n}`,
-    url: url ?? `https://web${n}.example.org/berita/${n}`,
+    url: resolved,
     snippet: `${SECRET_SNIPPET} ${n}`,
-    siteName: `web${n}.example.org`,
+    siteName: new URL(resolved).hostname.replace(/^www\./, ""),
   };
 }
 
+function pages(...urls: string[]): WebSearchResult[] {
+  return urls.map((url, idx) => webResult(idx + 1, url));
+}
+
+const blog = (n: number) => `https://www.blog${n}.org/berita/${n}`;
+
 interface FakeFactChecker extends FactChecker {
   stateClaim: ReturnType<typeof vi.fn<FactChecker["stateClaim"]>>;
-  judge: ReturnType<typeof vi.fn<FactChecker["judge"]>>;
+  explain: ReturnType<typeof vi.fn<FactChecker["explain"]>>;
 }
 
 function createFakeFactChecker(
-  judgeResult: Partial<JudgeResult> = {},
+  explainResult: Partial<ExplainResult> = {},
 ): FakeFactChecker {
   return {
     stateClaim: vi.fn<FactChecker["stateClaim"]>(
@@ -120,13 +138,30 @@ function createFakeFactChecker(
         usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
       }),
     ),
-    judge: vi.fn<FactChecker["judge"]>(async (): Promise<JudgeResult> => ({
-      verdict: "VERIFIED",
-      explanation: "Sumber independen mengonfirmasi keputusan tersebut. [1]",
-      citedIndices: [1],
-      model: "fake-model",
-      usage: { promptTokens: 300, completionTokens: 60, totalTokens: 360 },
-      ...judgeResult,
+    explain: vi.fn<FactChecker["explain"]>(
+      async (): Promise<ExplainResult> => ({
+        explanation: "Sumber independen melaporkan keputusan yang sama. [1]",
+        model: "fake-explainer",
+        usage: { promptTokens: 300, completionTokens: 60, totalTokens: 360 },
+        ...explainResult,
+      }),
+    ),
+  };
+}
+
+interface FakeStanceLabeller extends StanceLabeller {
+  label: ReturnType<typeof vi.fn<StanceLabeller["label"]>>;
+}
+
+/** Scripted stances by page URL; unscripted pages SUPPORT the claim. */
+function createFakeStanceLabeller(
+  stanceByUrl: Record<string, SourceStance> = {},
+): FakeStanceLabeller {
+  return {
+    label: vi.fn<StanceLabeller["label"]>(async ({ sources }) => ({
+      stances: sources.map((source) => stanceByUrl[source.url] ?? "SUPPORTS"),
+      model: "fake-labeller",
+      usage: { promptTokens: 200, completionTokens: 10, totalTokens: 210 },
     })),
   };
 }
@@ -203,10 +238,10 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
   function buildApp(options: {
     factChecker?: FactChecker;
+    stanceLabeller?: StanceLabeller;
     webSearcher?: WebSearcher | null;
     logger?: Logger;
     dailyQuotaLimit?: number;
-    factCheckMaxWebResults?: number;
     now?: () => Date;
   }) {
     return createApp({
@@ -216,13 +251,11 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       now: options.now ?? (() => fixedNow),
       dailyQuotaLimit: options.dailyQuotaLimit ?? 15,
       factChecker: options.factChecker ?? createFakeFactChecker(),
+      stanceLabeller: options.stanceLabeller ?? createFakeStanceLabeller(),
       webSearcher:
         options.webSearcher === undefined
           ? createFakeWebSearcher([webResult(1)])
           : options.webSearcher,
-      ...(options.factCheckMaxWebResults !== undefined
-        ? { factCheckMaxWebResults: options.factCheckMaxWebResults }
-        : {}),
     });
   }
 
@@ -323,8 +356,14 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       const { storyId } = await seedStory();
       const { logger, infos } = createRecordingLogger();
       const factChecker = createFakeFactChecker();
+      const stanceLabeller = createFakeStanceLabeller();
       const searcher = createFakeWebSearcher([webResult(1), webResult(2)]);
-      const app = buildApp({ factChecker, webSearcher: searcher, logger });
+      const app = buildApp({
+        factChecker,
+        stanceLabeller,
+        webSearcher: searcher,
+        logger,
+      });
 
       const res = await post(app, storyId);
 
@@ -334,24 +373,38 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         id: expect.any(String),
         storyId,
         claim: CLAIM,
-        verdict: "VERIFIED",
-        explanation: "Sumber independen mengonfirmasi keputusan tersebut.",
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+        explanation: "Sumber independen melaporkan keputusan yang sama.",
         evidence: [
           {
             title: "Hasil 1",
-            url: "https://web1.example.org/berita/1",
-            siteName: "web1.example.org",
+            url: "https://www.blog1.org/berita/1",
+            siteName: "blog1.org",
+            stance: "SUPPORTS",
+            tier: "UNKNOWN",
+            isFactChecker: false,
+          },
+          {
+            title: "Hasil 2",
+            url: "https://www.blog2.org/berita/2",
+            siteName: "blog2.org",
+            stance: "SUPPORTS",
+            tier: "UNKNOWN",
+            isFactChecker: false,
           },
         ],
         completedAt: fixedNow.toISOString(),
         checker: { displayName: "Orlando" },
       });
+      expect(res.body.data.factCheck).not.toHaveProperty("verdict");
       expect(res.body.data.quota).toMatchObject({
         used: 1,
         limit: 15,
         remaining: 14,
       });
       expect(JSON.stringify(res.body)).not.toContain("private@example.com");
+      expect(JSON.stringify(res.body)).not.toContain(SECRET_SNIPPET);
 
       const row = await prisma.factCheck.findUniqueOrThrow({
         where: { storyId },
@@ -359,9 +412,12 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(row).toMatchObject({
         status: "COMPLETED",
         checkerId: userAId,
-        verdict: "VERIFIED",
-        model: "fake-model",
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+        verdict: null,
+        model: "fake-explainer",
       });
+      expect(row.evidence).toEqual(res.body.data.factCheck.evidence);
       expect(row.completedAt).not.toBeNull();
       expect(row.storyUpdatedAtChecked).toEqual(
         (await prisma.story.findUniqueOrThrow({ where: { id: storyId } }))
@@ -372,6 +428,11 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       const [searchQuery, searchOptions] = searcher.search.mock.calls[0];
       expect(searchQuery).toBe("bi rate 6 persen");
       expect(searchOptions.signal).toBeInstanceOf(AbortSignal);
+      expect(stanceLabeller.label).toHaveBeenCalledTimes(1);
+      expect(stanceLabeller.label.mock.calls[0][0]).toEqual({
+        claim: CLAIM,
+        sources: [webResult(1), webResult(2)],
+      });
 
       const completedLogs = infos.filter(
         (entry) => entry.message === "Fact-check completed",
@@ -381,13 +442,23 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(logged).toMatchObject({
         factCheckId: row.id,
         storyId,
-        verdict: "VERIFIED",
+        assessment: "SUPPORTED",
+        confidence: "LOW",
         webResultCount: 2,
-        evidenceCount: 1,
+        evidenceCount: 2,
         droppedOwnSourceCount: 0,
-        promptTokens: 400,
-        completionTokens: 80,
-        totalTokens: 480,
+        droppedPublisherSiteCount: 0,
+        siteCounts: {
+          SUPPORTS: { TIER_1: 0, TIER_2: 0, UNKNOWN: 2 },
+          CONTRADICTS: { TIER_1: 0, TIER_2: 0, UNKNOWN: 0 },
+          IRRELEVANT: { TIER_1: 0, TIER_2: 0, UNKNOWN: 0 },
+        },
+        claimModel: "fake-model",
+        labellerModel: "fake-labeller",
+        explainerModel: "fake-explainer",
+        promptTokens: 600,
+        completionTokens: 90,
+        totalTokens: 690,
       });
       expect(typeof logged["durationMs"]).toBe("number");
       const allLogs = JSON.stringify(infos);
@@ -407,7 +478,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.body.data.enabled).toBe(true);
       expect(res.body.data.factCheck).toMatchObject({
         storyId,
-        verdict: "VERIFIED",
+        assessment: "SUPPORTED",
+        confidence: "LOW",
         checker: { displayName: "Orlando" },
       });
       expect(await quotaUsed(userAId)).toBe(1);
@@ -454,6 +526,394 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
     });
   });
 
+  describe("scoring", () => {
+    async function runCheck(
+      results: WebSearchResult[],
+      stanceByUrl: Record<string, SourceStance> = {},
+    ) {
+      const { storyId } = await seedStory();
+      const factChecker = createFakeFactChecker();
+      const stanceLabeller = createFakeStanceLabeller(stanceByUrl);
+      const { logger, infos, warns } = createRecordingLogger();
+      const app = buildApp({
+        factChecker,
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher(results),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      const row = await prisma.factCheck.findUniqueOrThrow({
+        where: { storyId },
+      });
+      const returned = res.body.data.factCheck as {
+        assessment: string;
+        confidence: string | null;
+        evidence: Array<Record<string, unknown>>;
+      };
+      // What is returned is exactly what was stored.
+      expect({
+        assessment: row.assessment,
+        confidence: row.confidence,
+        evidence: row.evidence,
+      }).toEqual({
+        assessment: returned.assessment,
+        confidence: returned.confidence,
+        evidence: returned.evidence,
+      });
+      return {
+        returned,
+        factChecker,
+        stanceLabeller,
+        infos,
+        warns,
+        evidence: returned.evidence.map(
+          ({ url, stance, tier, isFactChecker }) => ({
+            url,
+            stance,
+            tier,
+            isFactChecker,
+          }),
+        ),
+      };
+    }
+
+    const item = (
+      url: string,
+      stance: "SUPPORTS" | "CONTRADICTS",
+      tier: "TIER_1" | "TIER_2" | "UNKNOWN",
+      isFactChecker = false,
+    ) => ({ url, stance, tier, isFactChecker });
+
+    it("gives HIGH to 3 agreeing sites including a Tier 1 site and no dissent", async () => {
+      const { returned, evidence } = await runCheck(
+        pages(KOMPAS, REUTERS, TEMPO),
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "HIGH",
+      });
+      expect(evidence).toEqual([
+        item(REUTERS, "SUPPORTS", "TIER_1"),
+        item(KOMPAS, "SUPPORTS", "TIER_2"),
+        item(TEMPO, "SUPPORTS", "TIER_2"),
+      ]);
+    });
+
+    it("gives MEDIUM, not HIGH, to 3 agreeing sites without a Tier 1 site", async () => {
+      const { returned } = await runCheck(pages(KOMPAS, TEMPO, DETIK));
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+      });
+    });
+
+    it("gives MEDIUM to 2 agreeing sites when one of them is Tier 2", async () => {
+      const { returned } = await runCheck(pages(blog(1), KOMPAS));
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+      });
+    });
+
+    it("gives LOW to a lone Tier 1 site", async () => {
+      const { returned } = await runCheck(pages(REUTERS));
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+      });
+    });
+
+    it("counts every page of one site once, subdomains included", async () => {
+      const { returned, evidence, stanceLabeller } = await runCheck(
+        pages(
+          REUTERS,
+          "https://money.kompas.com/read/1",
+          "https://nasional.kompas.com/read/2",
+          "https://www.kompas.com/read/3",
+          // The same page again, with tracking parameters.
+          `${REUTERS}?utm_source=x`,
+        ),
+      );
+
+      // Four sites would be HIGH; two sites are MEDIUM.
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+      });
+      expect(evidence).toEqual([
+        item(REUTERS, "SUPPORTS", "TIER_1"),
+        item("https://money.kompas.com/read/1", "SUPPORTS", "TIER_2"),
+      ]);
+      expect(
+        stanceLabeller.label.mock.calls[0][0].sources.map((s) => s.url),
+      ).toEqual([
+        REUTERS,
+        "https://money.kompas.com/read/1",
+        "https://nasional.kompas.com/read/2",
+        "https://www.kompas.com/read/3",
+      ]);
+    });
+
+    it("counts blogs on one shared host such as blogspot.com as one site", async () => {
+      const { returned, evidence } = await runCheck(
+        pages(
+          REUTERS,
+          "https://kabar-satu.blogspot.com/2026/12/bi-rate.html",
+          "https://kabar-dua.blogspot.com/2026/12/bi-rate.html",
+        ),
+      );
+
+      // Three sites would be HIGH; two sites are MEDIUM.
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+      });
+      expect(evidence).toHaveLength(2);
+    });
+
+    it("counts a site with pages on both sides as contradicting, shown with its contradicting page", async () => {
+      const mixedSupport = "https://www.blog9.org/berita/dukung";
+      const mixedDissent = "https://www.blog9.org/berita/bantah";
+      const { returned, evidence } = await runCheck(
+        pages(REUTERS, AP_NEWS, KOMPAS, mixedSupport, mixedDissent),
+        { [mixedDissent]: "CONTRADICTS" },
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+      });
+      expect(evidence).toEqual([
+        item(mixedDissent, "CONTRADICTS", "UNKNOWN"),
+        item(REUTERS, "SUPPORTS", "TIER_1"),
+        item(AP_NEWS, "SUPPORTS", "TIER_1"),
+        item(KOMPAS, "SUPPORTS", "TIER_2"),
+      ]);
+    });
+
+    it("caps a would-be HIGH at MEDIUM when one Unknown-tier blog contradicts, lists the dissent first and hands explain the computed result", async () => {
+      const { returned, evidence, factChecker } = await runCheck(
+        pages(REUTERS, KOMPAS, TEMPO, blog(7)),
+        { [blog(7)]: "CONTRADICTS" },
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+      });
+      expect(evidence[0]).toEqual(item(blog(7), "CONTRADICTS", "UNKNOWN"));
+      expect(factChecker.explain).toHaveBeenCalledTimes(1);
+      const explainInput = factChecker.explain.mock.calls[0][0];
+      expect(explainInput).toMatchObject({
+        claim: CLAIM,
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+      });
+      expect(
+        explainInput.sources.map(({ url, stance, tier, snippet }) => ({
+          url,
+          stance,
+          tier,
+          snippet,
+        })),
+      ).toEqual([
+        {
+          url: blog(7),
+          stance: "CONTRADICTS",
+          tier: "UNKNOWN",
+          snippet: `${SECRET_SNIPPET} 4`,
+        },
+        {
+          url: REUTERS,
+          stance: "SUPPORTS",
+          tier: "TIER_1",
+          snippet: `${SECRET_SNIPPET} 1`,
+        },
+        {
+          url: KOMPAS,
+          stance: "SUPPORTS",
+          tier: "TIER_2",
+          snippet: `${SECRET_SNIPPET} 2`,
+        },
+        {
+          url: TEMPO,
+          stance: "SUPPORTS",
+          tier: "TIER_2",
+          snippet: `${SECRET_SNIPPET} 3`,
+        },
+      ]);
+    });
+
+    it("keeps support from Unknown-tier sites alone at LOW however many agree", async () => {
+      const { returned } = await runCheck(
+        pages(blog(1), blog(2), blog(3), blog(4), blog(5)),
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+      });
+    });
+
+    it("counts .go.id sites as Unknown tier", async () => {
+      const { returned, evidence } = await runCheck(
+        pages(
+          "https://www.bi.go.id/id/publikasi/ruang-media/bi-rate",
+          "https://www.kemenkeu.go.id/informasi-publik/bi-rate",
+          "https://www.bps.go.id/id/pressrelease/inflasi",
+        ),
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+      });
+      expect(evidence.map((e) => e.tier)).toEqual([
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+      ]);
+    });
+
+    it("gives CONTRADICTED with HIGH when three fact-checkers debunk the claim", async () => {
+      const afp = "https://factcheck.afp.com/doc.afp.com.ABC123";
+      const turnBackHoax = "https://turnbackhoax.id/2026/12/14/salah-bi-rate/";
+      const tempoCekFakta = "https://cekfakta.tempo.co/fakta/1234/bi-rate";
+      const { returned, evidence } = await runCheck(
+        pages(afp, turnBackHoax, tempoCekFakta, blog(1)),
+        {
+          [afp]: "CONTRADICTS",
+          [turnBackHoax]: "CONTRADICTS",
+          [tempoCekFakta]: "CONTRADICTS",
+          [blog(1)]: "IRRELEVANT",
+        },
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "CONTRADICTED",
+        confidence: "HIGH",
+      });
+      expect(evidence).toEqual([
+        item(afp, "CONTRADICTS", "TIER_1", true),
+        item(turnBackHoax, "CONTRADICTS", "TIER_1", true),
+        item(tempoCekFakta, "CONTRADICTS", "TIER_1", true),
+      ]);
+    });
+
+    it("gives DISPUTED when both sides have a Tier 1 or Tier 2 site, scored on the heavier side", async () => {
+      const { returned, evidence } = await runCheck(
+        pages(REUTERS, KOMPAS, TEMPO),
+        { [TEMPO]: "CONTRADICTS" },
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "DISPUTED",
+        confidence: "MEDIUM",
+      });
+      expect(evidence).toEqual([
+        item(TEMPO, "CONTRADICTS", "TIER_2"),
+        item(REUTERS, "SUPPORTS", "TIER_1"),
+        item(KOMPAS, "SUPPORTS", "TIER_2"),
+      ]);
+    });
+
+    it("gives UNCLEAR with no Confidence on equal weights, still showing the evidence and calling explain", async () => {
+      const { returned, evidence, factChecker } = await runCheck(
+        pages(KOMPAS, blog(1), blog(2)),
+        { [blog(1)]: "CONTRADICTS", [blog(2)]: "CONTRADICTS" },
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "UNCLEAR",
+        confidence: null,
+      });
+      expect(evidence).toEqual([
+        item(blog(1), "CONTRADICTS", "UNKNOWN"),
+        item(blog(2), "CONTRADICTS", "UNKNOWN"),
+        item(KOMPAS, "SUPPORTS", "TIER_2"),
+      ]);
+      expect(factChecker.explain.mock.calls[0][0]).toMatchObject({
+        assessment: "UNCLEAR",
+        confidence: null,
+      });
+    });
+
+    it("gives UNCLEAR with no Confidence and the fixed explanation when every page is irrelevant, without calling explain", async () => {
+      const { returned, factChecker, stanceLabeller, infos } = await runCheck(
+        pages(REUTERS, blog(1)),
+        { [REUTERS]: "IRRELEVANT", [blog(1)]: "IRRELEVANT" },
+      );
+
+      expect(returned).toMatchObject({
+        assessment: "UNCLEAR",
+        confidence: null,
+        explanation: FACT_CHECK_NO_EVIDENCE_EXPLANATION,
+        evidence: [],
+      });
+      expect(stanceLabeller.label).toHaveBeenCalledTimes(1);
+      expect(factChecker.explain).not.toHaveBeenCalled();
+      expect(
+        infos.find((e) => e.message === "Fact-check completed")?.context,
+      ).toMatchObject({
+        siteCounts: {
+          SUPPORTS: { TIER_1: 0, TIER_2: 0, UNKNOWN: 0 },
+          CONTRADICTS: { TIER_1: 0, TIER_2: 0, UNKNOWN: 0 },
+          IRRELEVANT: { TIER_1: 1, TIER_2: 0, UNKNOWN: 1 },
+        },
+        labellerModel: "fake-labeller",
+        explainerModel: null,
+      });
+    });
+
+    it("labels at most 12 sites per run", async () => {
+      const results = Array.from({ length: 14 }, (_, idx) =>
+        webResult(idx + 1),
+      );
+      const { evidence, stanceLabeller } = await runCheck(results);
+
+      expect(stanceLabeller.label.mock.calls[0][0].sources).toHaveLength(12);
+      expect(evidence).toHaveLength(12);
+      expect(evidence.map((e) => e.url)).not.toContain(blog(13));
+    });
+
+    it("treats pages the labeller left without a stance as irrelevant, with a warn log", async () => {
+      const { storyId } = await seedStory();
+      const stanceLabeller = createFakeStanceLabeller();
+      stanceLabeller.label.mockResolvedValueOnce({
+        stances: ["SUPPORTS"],
+        model: "fake-labeller",
+      });
+      const { logger, warns } = createRecordingLogger();
+      const app = buildApp({
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher(pages(REUTERS, KOMPAS)),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+      });
+      expect(
+        res.body.data.factCheck.evidence.map((e: { url: string }) => e.url),
+      ).toEqual([REUTERS]);
+      expect(warns).toContainEqual({
+        message: "Stance labeller returned the wrong number of stances",
+        context: { storyId, stanceCount: 1, sourceCount: 2 },
+      });
+    });
+  });
+
   describe("guardrails", () => {
     it("drops results matching the Story's own SourceArticle URLs after normalising, and counts them", async () => {
       const { storyId } = await seedStory({
@@ -463,7 +923,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         ],
       });
       const { logger, infos } = createRecordingLogger();
-      const factChecker = createFakeFactChecker({ citedIndices: [1] });
+      const stanceLabeller = createFakeStanceLabeller();
       const searcher = createFakeWebSearcher([
         webResult(
           1,
@@ -472,14 +932,14 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         webResult(2, "https://detik.com/finance/d-123/bi-tahan-bunga"),
         webResult(3),
       ]);
-      const app = buildApp({ factChecker, webSearcher: searcher, logger });
+      const app = buildApp({ stanceLabeller, webSearcher: searcher, logger });
 
       const res = await post(app, storyId);
 
       expect(res.status).toBe(201);
-      const judgeInput = factChecker.judge.mock.calls[0][0];
-      expect(judgeInput.evidence.map((e) => e.url)).toEqual([
-        "https://web3.example.org/berita/3",
+      const labelInput = stanceLabeller.label.mock.calls[0][0];
+      expect(labelInput.sources.map((e) => e.url)).toEqual([
+        "https://www.blog3.org/berita/3",
       ]);
       expect(res.body.data.factCheck.evidence).toHaveLength(1);
       expect(
@@ -487,16 +947,122 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       ).toMatchObject({
         webResultCount: 3,
         droppedOwnSourceCount: 2,
+        droppedPublisherSiteCount: 2,
         evidenceCount: 1,
       });
     });
 
-    it("gives UNVERIFIED with the fixed explanation, skips the judge and still spends the unit when no evidence remains", async () => {
+    it("asks the web search to exclude the registrable domain of every Publisher site covering the Story", async () => {
+      const { storyId } = await seedStory({
+        sourceUrls: [
+          "https://www.cnnindonesia.com/ekonomi/bi-rate-6-persen",
+          "https://news.detik.com/berita/d-1/bi-tahan-bunga",
+          "https://finance.detik.com/moneter/d-2/bi-rate",
+          "https://ekonomi.republika.co.id/berita/bi-rate",
+          "http://203.0.113.7/berita/bi-rate",
+        ],
+      });
+      const searcher = createFakeWebSearcher([webResult(1)]);
+      const app = buildApp({ webSearcher: searcher });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(searcher.search.mock.calls).toHaveLength(1);
+      const [, searchOptions] = searcher.search.mock.calls[0];
+      expect(searchOptions).toEqual({
+        signal: expect.any(AbortSignal),
+        excludeDomains: [
+          "cnnindonesia.com",
+          "detik.com",
+          "republika.co.id",
+          "203.0.113.7",
+        ],
+      });
+    });
+
+    it("never cites another page on a Publisher's domain or a subdomain of it, and counts the drops", async () => {
+      const { storyId } = await seedStory({
+        sourceUrls: [
+          "https://www.cnnindonesia.com/ekonomi/bi-rate-6-persen",
+          "https://news.detik.com/berita/d-1/bi-tahan-bunga",
+          "https://ekonomi.republika.co.id/berita/bi-rate",
+        ],
+      });
+      const { logger, infos } = createRecordingLogger();
+      const stanceLabeller = createFakeStanceLabeller();
+      const searcher = createFakeWebSearcher([
+        webResult(1, "https://www.cnnindonesia.com/nasional/bi-rate-lain"),
+        webResult(2, "https://finance.detik.com/moneter/d-9/bi-rate"),
+        webResult(3, "https://detik.com/berita/d-8/bi-rate"),
+        webResult(4, "https://republika.co.id/berita/bi-rate-analisis"),
+        webResult(5, "https://www.bisnis.co.id/ekonomi/bi-rate"),
+        webResult(6),
+      ]);
+      const app = buildApp({ stanceLabeller, webSearcher: searcher, logger });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(
+        res.body.data.factCheck.evidence.map((e: { url: string }) => e.url),
+      ).toEqual([
+        "https://www.bisnis.co.id/ekonomi/bi-rate",
+        "https://www.blog6.org/berita/6",
+      ]);
+      const labelledUrls = stanceLabeller.label.mock.calls[0][0].sources.map(
+        (e) => e.url,
+      );
+      expect(labelledUrls).toEqual([
+        "https://www.bisnis.co.id/ekonomi/bi-rate",
+        "https://www.blog6.org/berita/6",
+      ]);
+      expect(
+        infos.find((e) => e.message === "Fact-check completed")?.context,
+      ).toMatchObject({
+        webResultCount: 6,
+        droppedOwnSourceCount: 4,
+        droppedPublisherSiteCount: 3,
+        evidenceCount: 2,
+      });
+    });
+
+    it("gives UNCLEAR with no evidence when every result belongs to the Story's own Publishers", async () => {
+      const { storyId } = await seedStory({
+        sourceUrls: ["https://news.detik.com/berita/d-1/bi-tahan-bunga"],
+      });
+      const factChecker = createFakeFactChecker();
+      const stanceLabeller = createFakeStanceLabeller();
+      const app = buildApp({
+        factChecker,
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher([
+          webResult(1, "https://finance.detik.com/moneter/d-2/bi-rate"),
+          webResult(2, "https://www.detik.com/edu/d-3/bi-rate"),
+        ]),
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck).toMatchObject({
+        assessment: "UNCLEAR",
+        confidence: null,
+        explanation: FACT_CHECK_NO_EVIDENCE_EXPLANATION,
+        evidence: [],
+      });
+      expect(stanceLabeller.label).not.toHaveBeenCalled();
+      expect(factChecker.explain).not.toHaveBeenCalled();
+    });
+
+    it("gives UNCLEAR with the fixed explanation, skips labelling and explaining, and still spends the unit when no evidence remains", async () => {
       const ownUrl = "https://www.cnnindonesia.com/ekonomi/bi-rate-6-persen";
       const { storyId } = await seedStory({ sourceUrls: [ownUrl] });
       const factChecker = createFakeFactChecker();
+      const stanceLabeller = createFakeStanceLabeller();
       const app = buildApp({
         factChecker,
+        stanceLabeller,
         webSearcher: createFakeWebSearcher([webResult(1, ownUrl)]),
       });
 
@@ -504,126 +1070,47 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect(res.status).toBe(201);
       expect(res.body.data.factCheck).toMatchObject({
-        verdict: "UNVERIFIED",
+        assessment: "UNCLEAR",
+        confidence: null,
         explanation: FACT_CHECK_NO_EVIDENCE_EXPLANATION,
         evidence: [],
         claim: CLAIM,
       });
-      expect(factChecker.judge).not.toHaveBeenCalled();
+      expect(stanceLabeller.label).not.toHaveBeenCalled();
+      expect(factChecker.explain).not.toHaveBeenCalled();
       expect(await quotaUsed(userAId)).toBe(1);
       expect(res.body.data.quota.used).toBe(1);
     });
 
-    it("gives UNVERIFIED without calling the judge when the search returns nothing", async () => {
+    it("gives UNCLEAR without labelling when the search returns nothing", async () => {
       const { storyId } = await seedStory();
-      const factChecker = createFakeFactChecker();
+      const stanceLabeller = createFakeStanceLabeller();
       const app = buildApp({
-        factChecker,
+        stanceLabeller,
         webSearcher: createFakeWebSearcher([]),
       });
 
       const res = await post(app, storyId);
 
       expect(res.status).toBe(201);
-      expect(res.body.data.factCheck.verdict).toBe("UNVERIFIED");
-      expect(factChecker.judge).not.toHaveBeenCalled();
-    });
-
-    it("keeps only the top FACT_CHECK_MAX_WEB_RESULTS results for the judge", async () => {
-      const { storyId } = await seedStory();
-      const factChecker = createFakeFactChecker();
-      const app = buildApp({
-        factChecker,
-        webSearcher: createFakeWebSearcher([
-          webResult(1),
-          webResult(2),
-          webResult(3),
-          webResult(4),
-        ]),
-        factCheckMaxWebResults: 2,
+      expect(res.body.data.factCheck).toMatchObject({
+        assessment: "UNCLEAR",
+        confidence: null,
       });
-
-      await post(app, storyId);
-
-      expect(factChecker.judge.mock.calls[0][0].evidence).toHaveLength(2);
-    });
-
-    it("drops out-of-range cited indices with a warn log and stores only valid, cited evidence in order", async () => {
-      const { storyId } = await seedStory();
-      const { logger, warns } = createRecordingLogger();
-      const factChecker = createFakeFactChecker({
-        verdict: "NEEDS_CONTEXT",
-        citedIndices: [3, 0, 99, 1, 3, -2],
-      });
-      const app = buildApp({
-        factChecker,
-        webSearcher: createFakeWebSearcher([
-          webResult(1),
-          webResult(2),
-          webResult(3),
-        ]),
-        logger,
-      });
-
-      const res = await post(app, storyId);
-
-      expect(res.status).toBe(201);
-      expect(res.body.data.factCheck.verdict).toBe("NEEDS_CONTEXT");
-      expect(
-        res.body.data.factCheck.evidence.map((e: { url: string }) => e.url),
-      ).toEqual([
-        "https://web3.example.org/berita/3",
-        "https://web1.example.org/berita/1",
-      ]);
-      expect(warns).toHaveLength(1);
-      expect(warns[0].context).toMatchObject({ storyId, outOfRangeCount: 3 });
-    });
-
-    it("downgrades a non-UNVERIFIED verdict that cites nothing valid to UNVERIFIED", async () => {
-      const { storyId } = await seedStory();
-      const { logger, warns } = createRecordingLogger();
-      const factChecker = createFakeFactChecker({
-        verdict: "MISLEADING",
-        citedIndices: [7],
-      });
-      const app = buildApp({ factChecker, logger });
-
-      const res = await post(app, storyId);
-
-      expect(res.status).toBe(201);
-      expect(res.body.data.factCheck.verdict).toBe("UNVERIFIED");
-      expect(res.body.data.factCheck.evidence).toEqual([]);
-      expect(warns).toHaveLength(1);
-    });
-
-    it("keeps UNVERIFIED with no citations as is, without a warning", async () => {
-      const { storyId } = await seedStory();
-      const { logger, warns } = createRecordingLogger();
-      const factChecker = createFakeFactChecker({
-        verdict: "UNVERIFIED",
-        citedIndices: [],
-      });
-      const app = buildApp({ factChecker, logger });
-
-      const res = await post(app, storyId);
-
-      expect(res.body.data.factCheck.verdict).toBe("UNVERIFIED");
-      expect(warns).toHaveLength(0);
+      expect(stanceLabeller.label).not.toHaveBeenCalled();
     });
 
     it("sanitises the explanation", async () => {
       const { storyId } = await seedStory();
       const factChecker = createFakeFactChecker({
-        explanation:
-          "【1†sumber】Terkonfirmasi oleh dua laporan [1][2] independen.",
-        citedIndices: [1],
+        explanation: "【1†sumber】Didukung oleh dua laporan [1][2] independen.",
       });
       const app = buildApp({ factChecker });
 
       const res = await post(app, storyId);
 
       expect(res.body.data.factCheck.explanation).toBe(
-        "Terkonfirmasi oleh dua laporan independen.",
+        "Didukung oleh dua laporan independen.",
       );
     });
   });
@@ -647,11 +1134,27 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       return { factChecker: createFakeFactChecker(), webSearcher };
     }
 
-    function failingJudge() {
+    function failingLabeller() {
+      const stanceLabeller = createFakeStanceLabeller();
+      stanceLabeller.label.mockRejectedValue(new Error("malformed json"));
+      return {
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher([webResult(1)]),
+      };
+    }
+
+    function failingExplain() {
       const factChecker = createFakeFactChecker();
-      factChecker.judge.mockRejectedValue(new Error("malformed json"));
+      factChecker.explain.mockRejectedValue(new Error("malformed json"));
       return {
         factChecker,
+        webSearcher: createFakeWebSearcher([webResult(1)]),
+      };
+    }
+
+    function emptyExplanation() {
+      return {
+        factChecker: createFakeFactChecker({ explanation: "[1][2]" }),
         webSearcher: createFakeWebSearcher([webResult(1)]),
       };
     }
@@ -659,7 +1162,9 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
     it.each([
       ["stateClaim throws", failingStateClaim],
       ["the web search throws", failingSearch],
-      ["judge throws", failingJudge],
+      ["the stance labeller throws", failingLabeller],
+      ["explain throws", failingExplain],
+      ["the explanation is empty after sanitising", emptyExplanation],
     ])(
       "returns 502 AI_PROVIDER_ERROR, refunds the unit and leaves no row when %s",
       async (_name, build) => {
@@ -780,12 +1285,82 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.body.error.details.pending).toBe(false);
       expect(res.body.error.details.factCheck).toMatchObject({
         storyId,
-        verdict: "VERIFIED",
+        assessment: "SUPPORTED",
+        confidence: "LOW",
         checker: { displayName: "Orlando" },
       });
       expect(factChecker.stateClaim).not.toHaveBeenCalled();
       expect(await quotaUsed(userBId)).toBe(0);
       expect(await prisma.factCheck.count()).toBe(1);
+    });
+  });
+
+  describe("a verdict row written by the previous release", () => {
+    async function seedVerdictRow(storyId: string): Promise<void> {
+      await prisma.user.create({
+        data: { id: userBId, email: "b-private@example.com" },
+      });
+      await prisma.dailyQuota.create({
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
+      });
+      await prisma.factCheck.create({
+        data: {
+          storyId,
+          checkerId: userBId,
+          status: "COMPLETED",
+          leaseExpiresAt: fixedNow,
+          storyUpdatedAtChecked: fixedNow,
+          claim: "Klaim lama.",
+          verdict: "VERIFIED",
+          explanation: "Terkonfirmasi.",
+          evidence: [
+            { title: "Lama", url: "https://lama.example.org", siteName: "x" },
+          ],
+          completedAt: fixedNow,
+        },
+      });
+    }
+
+    it("shows the Story as unchecked", async () => {
+      const { storyId } = await seedStory();
+      await seedVerdictRow(storyId);
+      const app = buildApp({});
+
+      const res = await get(app, storyId);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        factCheck: null,
+        pending: false,
+        previousStoryFactCheck: null,
+        enabled: true,
+      });
+      expect(res.text).not.toContain("VERIFIED");
+    });
+
+    it("lets a new run claim the Story and replace the row, without refunding the old Checker", async () => {
+      const { storyId } = await seedStory();
+      await seedVerdictRow(storyId);
+      const app = buildApp({});
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+        checker: { displayName: "Orlando" },
+      });
+      const rows = await prisma.factCheck.findMany({ where: { storyId } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        status: "COMPLETED",
+        checkerId: userAId,
+        assessment: "SUPPORTED",
+        verdict: null,
+      });
+      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(1);
     });
   });
 
@@ -854,7 +1429,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(await quotaUsed(userBId)).toBe(0);
       expect((await get(app, storyId)).body.data).toMatchObject({
         factCheck: {
-          verdict: "VERIFIED",
+          assessment: "SUPPORTED",
           checker: { displayName: "Orlando" },
         },
         pending: false,

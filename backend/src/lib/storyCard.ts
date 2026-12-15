@@ -50,7 +50,9 @@ export const STORY_CARD_SELECT = {
     select: { sourceName: true, imageUrl: true },
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   },
-  factCheck: { select: { status: true, verdict: true } },
+  factCheck: {
+    select: { status: true, assessment: true, confidence: true },
+  },
 } satisfies Prisma.StorySelect;
 
 export type StoryCardRecord = Prisma.StoryGetPayload<{
@@ -79,10 +81,15 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
       story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ?? null,
     isBookmarked,
     updatedAt: story.updatedAt,
-    // Only a COMPLETED FactCheck earns a badge; a PENDING run shows nothing.
-    factCheckVerdict:
-      story.factCheck?.status === "COMPLETED"
-        ? (story.factCheck.verdict ?? null)
+    // Only a COMPLETED FactCheck with an Assessment earns a pill; a PENDING
+    // run, or a verdict row from the previous release, shows nothing.
+    factCheckSummary:
+      story.factCheck?.status === "COMPLETED" &&
+      story.factCheck.assessment !== null
+        ? {
+            assessment: story.factCheck.assessment,
+            confidence: story.factCheck.confidence,
+          }
         : null,
   };
 }

@@ -215,7 +215,7 @@ describe("Daily Digest and Story Read HTTP seam", () => {
         imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-03T10:00:00.000Z",
-        factCheckVerdict: null,
+        factCheckSummary: null,
       });
       expect(res.text).not.toContain(secretText);
     });
