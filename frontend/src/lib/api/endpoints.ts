@@ -113,9 +113,12 @@ export function getStoryFactCheck(
 // ---- Login required ----
 
 /**
- * Runs a FactCheck (spends 1 DailyQuota unit). Takes roughly 10-20 seconds.
- * Resolves to `{ status: "PENDING" }` (HTTP 202, free) when another reader is
- * already running it.
+ * Runs a FactCheck, or re-checks one when `recheck.allowed` (spends 1
+ * DailyQuota unit). Takes roughly 10-20 seconds. Resolves to
+ * `{ status: "PENDING" }` (HTTP 202, free) when another reader is already
+ * running it. Rejects with `409 CONFLICT` (`FactCheckConflictDetails`) when a
+ * result exists and no re-check is allowed; on `502` the previous result is
+ * kept and the unit refunded.
  */
 export function runStoryFactCheck(storyId: string, accessToken: Token) {
   return apiRequest<FactCheckRunResult | FactCheckPendingResult>(

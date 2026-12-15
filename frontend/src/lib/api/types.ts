@@ -93,8 +93,8 @@ export interface StoryCard {
   imageUrl: string | null;
   isBookmarked: boolean;
   updatedAt: string;
-  /** Verdict of the Story's COMPLETED FactCheck; null when unchecked or pending. */
-  factCheckVerdict: FactCheckVerdict | null;
+  /** Result of the Story's COMPLETED FactCheck; null when unchecked or pending. */
+  factCheckSummary: FactCheckSummary | null;
 }
 
 export interface DigestResponse extends Paginated<StoryCard> {
@@ -235,23 +235,42 @@ export type ChatStreamEvent =
 
 // ---- FactCheck ----
 
-export type FactCheckVerdict =
-  | "VERIFIED"
-  | "NEEDS_CONTEXT"
-  | "MISLEADING"
-  | "UNVERIFIED";
+export type FactCheckAssessment =
+  | "SUPPORTED"
+  | "DISPUTED"
+  | "CONTRADICTED"
+  | "UNCLEAR";
 
+/** Banded, never a percentage. */
+export type FactCheckConfidence = "HIGH" | "MEDIUM" | "LOW";
+
+export type SourceTier = "TIER_1" | "TIER_2" | "UNKNOWN";
+
+export type FactCheckEvidenceStance = "SUPPORTS" | "CONTRADICTS";
+
+/** One item per counted site; contradicting sites first, then by tier. */
 export interface FactCheckEvidence {
   title: string;
   url: string;
   siteName: string;
+  stance: FactCheckEvidenceStance;
+  tier: SourceTier;
+  isFactChecker: boolean;
+}
+
+/** Assessment plus Confidence; Confidence is null exactly when UNCLEAR. */
+export interface FactCheckSummary {
+  assessment: FactCheckAssessment;
+  confidence: FactCheckConfidence | null;
 }
 
 export interface FactCheck {
   id: string;
   storyId: string;
   claim: string;
-  verdict: FactCheckVerdict;
+  assessment: FactCheckAssessment;
+  /** Null exactly when the Assessment is UNCLEAR. */
+  confidence: FactCheckConfidence | null;
   explanation: string;
   evidence: FactCheckEvidence[];
   /** ISO 8601 UTC. */
@@ -259,15 +278,33 @@ export interface FactCheck {
   checker: { displayName: string };
 }
 
-export interface PreviousStoryFactCheck {
+export interface PreviousStoryFactCheck extends FactCheckSummary {
   storyId: string;
-  verdict: FactCheckVerdict;
+}
+
+/** Why a COMPLETED FactCheck may be re-checked now (ADR-0014). */
+export type FactCheckRecheckReason = "STORY_UPDATED" | "WEAK_RESULT";
+
+/**
+ * Whether a re-check is allowed now. The same for every caller, Guests
+ * included. All false/null while a run is pending.
+ */
+export interface FactCheckRecheckStatus {
+  allowed: boolean;
+  reason: FactCheckRecheckReason | null;
+  /**
+   * ISO 8601 UTC. Set for Belum jelas and Rendah results: `completedAt` plus
+   * the cooldown, even after it has passed. Null otherwise.
+   */
+  availableAt: string | null;
 }
 
 export interface FactCheckState {
+  /** While a re-check is pending, this is the previous result, still shown. */
   factCheck: FactCheck | null;
   pending: boolean;
-  /** The previous Storyline Story's verdict, linked and never inherited. */
+  recheck: FactCheckRecheckStatus;
+  /** The previous Storyline Story's Assessment and Confidence, linked and never inherited. */
   previousStoryFactCheck: PreviousStoryFactCheck | null;
   /** False when the backend has no web search key: hide the section. */
   enabled: boolean;
@@ -276,6 +313,13 @@ export interface FactCheckState {
 export interface FactCheckRunResult {
   factCheck: FactCheck;
   quota: Quota;
+}
+
+/** `409 CONFLICT` `error.details`: the current state when a run isn't allowed. */
+export interface FactCheckConflictDetails {
+  factCheck: FactCheck | null;
+  pending: boolean;
+  recheck: FactCheckRecheckStatus;
 }
 
 /** `202`: another reader holds the claim; nothing was charged. Poll GET. */

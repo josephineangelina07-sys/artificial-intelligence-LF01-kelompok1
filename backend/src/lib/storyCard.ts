@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { hasFactCheckResult } from "./factCheck/recheck.js";
 
 export const DEFAULT_PAGE = 1;
 export const DEFAULT_PAGE_LIMIT = 20;
@@ -50,7 +51,9 @@ export const STORY_CARD_SELECT = {
     select: { sourceName: true, imageUrl: true },
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   },
-  factCheck: { select: { status: true, verdict: true } },
+  factCheck: {
+    select: { assessment: true, confidence: true, verdict: true },
+  },
 } satisfies Prisma.StorySelect;
 
 export type StoryCardRecord = Prisma.StoryGetPayload<{
@@ -79,10 +82,17 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
       story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ?? null,
     isBookmarked,
     updatedAt: story.updatedAt,
-    // Only a COMPLETED FactCheck earns a badge; a PENDING run shows nothing.
-    factCheckVerdict:
-      story.factCheck?.status === "COMPLETED"
-        ? (story.factCheck.verdict ?? null)
+    // Only a current result earns a pill: a COMPLETED FactCheck, or the
+    // previous result kept during a re-check. A first run still PENDING, or
+    // a verdict row from the previous release, shows nothing.
+    factCheckSummary:
+      story.factCheck &&
+      story.factCheck.assessment !== null &&
+      hasFactCheckResult(story.factCheck)
+        ? {
+            assessment: story.factCheck.assessment,
+            confidence: story.factCheck.confidence,
+          }
         : null,
   };
 }

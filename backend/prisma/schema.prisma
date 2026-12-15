@@ -18,17 +18,19 @@ model Topic {
 }
 
 model User {
-  id             String           @id @db.Uuid
-  email          String           @unique
-  displayName    String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  userTopics     UserTopic[]
-  dailyQuotas    DailyQuota[]
-  chatThreads    ChatThread[]
-  bookmarks      Bookmark[]
-  readingHistory ReadingHistory[]
-  factChecks     FactCheck[]
+  id                       String           @id @db.Uuid
+  email                    String           @unique
+  displayName              String?
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+  userTopics               UserTopic[]
+  dailyQuotas              DailyQuota[]
+  chatThreads              ChatThread[]
+  bookmarks                Bookmark[]
+  readingHistory           ReadingHistory[]
+  factChecks               FactCheck[]      @relation("FactCheckChecker")
+  // FactChecks whose result this User ran, while a re-check is PENDING.
+  factChecksBeingRechecked FactCheck[]      @relation("FactCheckPreviousChecker")
 }
 
 model UserTopic {
@@ -200,11 +202,26 @@ model IngestRun {
   @@index([status, leaseExpiresAt])
 }
 
+// Superseded by FactCheckAssessment (ADR-0014) and unused by the code; kept
+// so the previous release still runs. Ticket 06 drops it in a later release.
 enum FactCheckVerdict {
   VERIFIED
   NEEDS_CONTEXT
   MISLEADING
   UNVERIFIED
+}
+
+enum FactCheckAssessment {
+  SUPPORTED
+  DISPUTED
+  CONTRADICTED
+  UNCLEAR
+}
+
+enum FactCheckConfidence {
+  HIGH
+  MEDIUM
+  LOW
 }
 
 enum FactCheckStatus {
@@ -215,23 +232,37 @@ enum FactCheckStatus {
 // One shared, credited FactCheck per Story (ADR-0013). `checkerId` is cleared
 // when the Checker's User is deleted so the result survives.
 model FactCheck {
-  id                    String            @id @default(uuid())
-  storyId               String            @unique
-  checkerId             String?           @db.Uuid
+  id                    String               @id @default(uuid())
+  storyId               String               @unique
+  checkerId             String?              @db.Uuid
   status                FactCheckStatus
   leaseExpiresAt        DateTime
-  claim                 String?           @db.Text
+  claim                 String?              @db.Text
+  // Unused since ADR-0014; dropped by ticket 06.
   verdict               FactCheckVerdict?
-  explanation           String?           @db.Text
-  // Array of { title, url, siteName } in display order, as cited.
-  evidence              Json              @default("[]")
+  // Null while PENDING. A COMPLETED row with a null assessment was written by
+  // the previous release and counts as no FactCheck.
+  assessment            FactCheckAssessment?
+  // Null while PENDING and for an UNCLEAR assessment.
+  confidence            FactCheckConfidence?
+  explanation           String?              @db.Text
+  // Array of { title, url, siteName, stance, tier, isFactChecker }, one per
+  // counted site, contradicting sites first, then by Source Tier.
+  evidence              Json                 @default("[]")
   storyUpdatedAtChecked DateTime
   model                 String?
-  createdAt             DateTime          @default(now())
+  createdAt             DateTime             @default(now())
   completedAt           DateTime?
-  story                 Story             @relation(fields: [storyId], references: [id], onDelete: Cascade)
-  checker               User?             @relation(fields: [checkerId], references: [id], onDelete: SetNull)
+  // While a re-check is PENDING, the row keeps the previous result (claim,
+  // assessment, confidence, explanation, evidence, completedAt,
+  // storyUpdatedAtChecked), `checkerId` is the re-checking Checker and this
+  // is the previous result's Checker, restored if the re-check fails.
+  previousCheckerId     String?              @db.Uuid
+  story                 Story                @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  checker               User?                @relation("FactCheckChecker", fields: [checkerId], references: [id], onDelete: SetNull)
+  previousChecker       User?                @relation("FactCheckPreviousChecker", fields: [previousCheckerId], references: [id], onDelete: SetNull)
 
   @@index([status, completedAt(sort: Desc)])
   @@index([verdict, completedAt(sort: Desc)])
+  @@index([assessment, completedAt(sort: Desc)])
 }

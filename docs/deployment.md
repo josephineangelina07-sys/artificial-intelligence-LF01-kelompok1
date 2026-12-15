@@ -153,8 +153,8 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `INGEST_MAX_ARTICLES_PER_TOPIC` | `20` (default). |
 | `INGEST_MAX_GENERAL_ARTICLES` | `60` (default). |
 | `TAVILY_API_KEY` | Tavily web search key (<https://app.tavily.com>). Leave empty to switch Story fact-checks off. |
-| `FACT_CHECK_MAX_WEB_RESULTS` | `5` (default). Web evidence cards kept per fact-check. |
 | `FACT_CHECK_MAX_TOKENS` | `1024` (default). `max_tokens` for the fact-check LLM calls. |
+| `FACT_CHECK_RECHECK_COOLDOWN_HOURS` | `6` (default). Hours after a Belum jelas (`UNCLEAR`) or Rendah (`LOW`) FactCheck before any signed-in User may re-check it. A Story updated in place can be re-checked at once. Must be a positive integer; the backend refuses to start otherwise. |
 | `ENABLE_IN_PROCESS_CRON` | `false`. The GitHub Actions workflow [daily-ingest.yml](../.github/workflows/daily-ingest.yml) triggers every IngestRun; the server must not also schedule one. |
 | `RATE_LIMIT_PUBLIC_PER_MINUTE` | `120` (default). |
 | `RATE_LIMIT_INGEST_PER_MINUTE` | `6` (default). |

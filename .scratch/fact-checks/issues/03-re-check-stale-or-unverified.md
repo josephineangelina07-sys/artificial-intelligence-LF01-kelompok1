@@ -34,3 +34,7 @@ When no rule allows a re-check, the button doesn't appear. See spec: `../spec.md
   - a failed re-check restores the previous result;
   - the flags for a **User** and a **Guest**.
 - [ ] `npm run check` passes in `backend/`; `npm run check` and `npm test` pass in `frontend/`.
+
+## Comments
+
+**2026-12-15:** Superseded by `../../fact-check-confidence/issues/05-re-check-rule.md`. ADR-0014 replaces the verdict with an **Assessment** plus a **Confidence**. The re-check rule now allows a re-check after the **Story** is updated, or 6 hours after a Belum jelas or Rendah result. Do not build this ticket.
