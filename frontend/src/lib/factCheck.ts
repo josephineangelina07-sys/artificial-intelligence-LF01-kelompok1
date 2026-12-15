@@ -10,6 +10,7 @@ import type {
   FactCheckSummary,
   Quota,
 } from "./api/types.ts";
+import { hasQuotaFor, isQuotaUnlimited, UNLIMITED_QUOTA_NOTE } from "./quota.ts";
 import { formatWibTime } from "./wib.ts";
 
 /** How often the Story page re-reads a FactCheck while it is `pending`. */
@@ -459,31 +460,55 @@ export function formatQuotaCostText(cost: number): string {
   return `Memakai ${cost} kuota harian`;
 }
 
-/** Confirm dialog cost line, e.g. "Pemeriksaan ulang ini memakai 3 kuota harian." */
-export function formatConfirmCostText(cost: number, recheck: boolean): string {
+/**
+ * Cost line under the re-check button, without a full stop:
+ * "Memakai 3 kuota harian", or "Tanpa batas kuota (akun developer)".
+ */
+export function formatFactCheckCostLine(
+  quota: Pick<Quota, "unlimited"> | null,
+  cost: number,
+): string {
+  return isQuotaUnlimited(quota) ? UNLIMITED_QUOTA_NOTE : formatQuotaCostText(cost);
+}
+
+/**
+ * Confirm dialog cost line, e.g. "Pemeriksaan ulang ini memakai 3 kuota
+ * harian.", or "Tanpa batas kuota (akun developer)." for an unlimited quota.
+ */
+export function formatConfirmCostText(
+  cost: number,
+  recheck: boolean,
+  unlimited = false,
+): string {
+  if (unlimited) return `${UNLIMITED_QUOTA_NOTE}.`;
   return `${recheck ? "Pemeriksaan ulang ini" : "Pemeriksaan ini"} memakai ${cost} kuota harian.`;
 }
 
 /**
  * Whether a reader can pay for a run. An unknown quota (not read yet) is
- * treated as affordable: the backend still answers 429 if it isn't.
+ * treated as affordable: the backend still answers 429 if it isn't. An
+ * unlimited quota (developer account) can always pay.
  */
 export function canAffordFactCheck(
-  quota: Pick<Quota, "remaining"> | null,
+  quota: Pick<Quota, "remaining"> & Partial<Pick<Quota, "unlimited">> | null,
   cost: number,
 ): boolean {
-  return quota === null || quota.remaining >= cost;
+  return quota === null || hasQuotaFor(quota, cost);
 }
 
 /**
  * Why a reader can't run a check now:
  * "Cek fakta butuh 3 kuota. Sisa kuota kamu 2, reset pukul 00:00 WIB.", or
  * "Kuota harian habis. Reset pukul 00:00 WIB." when nothing is left.
+ * Null for an unlimited quota, which never falls short.
  */
 export function formatQuotaShortfallText(
-  quota: Pick<Quota, "remaining" | "resetsAt"> | null,
+  quota:
+    | (Pick<Quota, "remaining" | "resetsAt"> & Partial<Pick<Quota, "unlimited">>)
+    | null,
   cost: number,
-): string {
+): string | null {
+  if (isQuotaUnlimited(quota)) return null;
   const reset = (quota?.resetsAt && formatWibTime(quota.resetsAt)) || "00:00 WIB";
   const remaining = quota?.remaining ?? 0;
   if (remaining <= 0) return `Kuota harian habis. Reset pukul ${reset}.`;

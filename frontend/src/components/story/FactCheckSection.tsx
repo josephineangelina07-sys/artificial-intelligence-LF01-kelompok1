@@ -45,7 +45,7 @@ import {
   formatFactCheckDissent,
   formatFactCheckReason,
   formatPreviousStoryFactCheckText,
-  formatQuotaCostText,
+  formatFactCheckCostLine,
   formatQuotaShortfallText,
   formatRecheckCooldownHint,
   formatRecheckProgressText,
@@ -58,6 +58,7 @@ import {
   splitShownEvidence,
   STALE_FACT_CHECK_NOTE,
 } from "@/lib/factCheck";
+import { isQuotaUnlimited } from "@/lib/quota";
 import { broadcastQuota } from "@/lib/quotaSync";
 import { AssessmentBadge } from "./AssessmentBadge";
 import { EvidenceChips } from "./EvidenceChips";
@@ -256,6 +257,11 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
     !affordable && run.kind !== "rate-limited"
       ? formatQuotaShortfallText(quota, quotaCost)
       : null;
+  // A 429 always carries a limited quota, so this is never null in practice.
+  const rateLimitedText =
+    run.kind === "rate-limited"
+      ? formatQuotaShortfallText(run.quota, quotaCost)
+      : null;
 
   const handlePress = () => {
     if (!authed) {
@@ -409,12 +415,12 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         </div>
       ) : null}
 
-      {run.kind === "rate-limited" ? (
+      {rateLimitedText ? (
         <p
           role="alert"
           className="mt-3 rounded-card border border-accent/35 bg-card p-4 text-sm leading-5 text-ink"
         >
-          {formatQuotaShortfallText(run.quota, quotaCost)}
+          {rateLimitedText}
         </p>
       ) : null}
 
@@ -422,6 +428,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         open={confirmOpen}
         recheck={factCheck !== null}
         quotaCost={quotaCost}
+        unlimited={isQuotaUnlimited(quota)}
         onCancel={() => {
           setConfirmOpen(false);
           triggerRef.current?.focus();
@@ -618,8 +625,8 @@ function RecheckOffer({
           <QuotaShortfallNote text={shortfall} />
         ) : affordable ? (
           <p className="mt-2 max-w-[60ch] px-1 text-[13px] leading-5 text-ink-soft">
-            {formatQuotaCostText(quotaCost)}. Hasil baru bisa dilihat semua
-            pembaca.
+            {formatFactCheckCostLine(quota, quotaCost)}. Hasil baru bisa
+            dilihat semua pembaca.
           </p>
         ) : null}
       </div>
@@ -676,6 +683,8 @@ interface ConfirmDialogProps {
   recheck: boolean;
   /** DailyQuota units this run costs. */
   quotaCost: number;
+  /** Developer account: show the no-limit line instead of the cost. */
+  unlimited: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -688,6 +697,7 @@ function ConfirmDialog(props: ConfirmDialogProps) {
 function ConfirmModal({
   recheck,
   quotaCost,
+  unlimited,
   onCancel,
   onConfirm,
 }: Omit<ConfirmDialogProps, "open">) {
@@ -750,7 +760,7 @@ function ConfirmModal({
         <div id={descId} className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft">
           {recheck ? (
             <>
-              <p>{formatConfirmCostText(quotaCost, true)}</p>
+              <p>{formatConfirmCostText(quotaCost, true, unlimited)}</p>
               <p>
                 Hasil baru menggantikan hasil saat ini dan bisa dilihat semua
                 pembaca. Nama kamu akan tampil sebagai pemeriksa.
@@ -758,7 +768,7 @@ function ConfirmModal({
             </>
           ) : (
             <>
-              <p>{formatConfirmCostText(quotaCost, false)}</p>
+              <p>{formatConfirmCostText(quotaCost, false, unlimited)}</p>
               <p>Nama kamu akan tampil sebagai pemeriksa.</p>
             </>
           )}

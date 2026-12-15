@@ -6,6 +6,7 @@ import {
   DEFAULT_FACT_CHECK_QUOTA_COST,
   extractConflictFactCheck,
   formatConfirmCostText,
+  formatFactCheckCostLine,
   formatQuotaCostText,
   formatQuotaShortfallText,
   parseQuotaCost,
@@ -315,7 +316,13 @@ describe("isFactCheckPendingResponse", () => {
           completedAt: "2026-12-14T02:12:00.000Z",
           checker: { displayName: "Orlando" },
         },
-        quota: { used: 1, limit: 15, remaining: 14, resetsAt: "x" },
+        quota: {
+          used: 1,
+          limit: 15,
+          remaining: 14,
+          resetsAt: "x",
+          unlimited: false,
+        },
       }),
       false,
     );
@@ -762,6 +769,38 @@ describe("quota cost", () => {
     assert.equal(canAffordFactCheck({ remaining: 2 }, 3), false);
     assert.equal(canAffordFactCheck({ remaining: 0 }, 3), false);
     assert.equal(canAffordFactCheck({ remaining: 1 }, 1), true);
+  });
+
+  it("an unlimited quota can always afford a run, even at 0 remaining", () => {
+    assert.equal(canAffordFactCheck({ remaining: 15, unlimited: true }, 3), true);
+    assert.equal(canAffordFactCheck({ remaining: 0, unlimited: true }, 3), true);
+    assert.equal(canAffordFactCheck({ remaining: 2, unlimited: false }, 3), false);
+  });
+
+  it("never shows an unlimited quota a shortfall or habis message", () => {
+    assert.equal(
+      formatQuotaShortfallText(
+        { remaining: 0, resetsAt: RESETS_AT, unlimited: true },
+        3,
+      ),
+      null,
+    );
+  });
+
+  it("swaps the cost line for the developer note on an unlimited quota", () => {
+    assert.equal(formatFactCheckCostLine(null, 3), "Memakai 3 kuota harian");
+    assert.equal(
+      formatFactCheckCostLine({ unlimited: false }, 3),
+      "Memakai 3 kuota harian",
+    );
+    assert.equal(
+      formatFactCheckCostLine({ unlimited: true }, 3),
+      "Tanpa batas kuota (akun developer)",
+    );
+    assert.equal(
+      formatConfirmCostText(3, true, true),
+      "Tanpa batas kuota (akun developer).",
+    );
   });
 
   it("explains a shortfall with the remaining units and reset time", () => {

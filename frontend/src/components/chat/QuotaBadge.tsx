@@ -1,6 +1,7 @@
 "use client";
 
 import type { Quota } from "@/lib/api";
+import { formatQuotaBadgeText, hasQuotaFor } from "@/lib/quota";
 
 interface QuotaBadgeProps {
   quota: Quota;
@@ -9,7 +10,8 @@ interface QuotaBadgeProps {
 }
 
 export function QuotaBadge({ quota, cost = 1 }: QuotaBadgeProps) {
-  const isExhausted = quota.remaining < Math.max(1, cost);
+  // Unlimited (developer) quotas are never exhausted, so stay neutral.
+  const isExhausted = !hasQuotaFor(quota, cost);
 
   return (
     <span
@@ -17,7 +19,7 @@ export function QuotaBadge({ quota, cost = 1 }: QuotaBadgeProps) {
         isExhausted ? "text-accent" : "text-ink-soft"
       }`}
     >
-      Sisa {quota.remaining}/{quota.limit}
+      {formatQuotaBadgeText(quota)}
     </span>
   );
 }

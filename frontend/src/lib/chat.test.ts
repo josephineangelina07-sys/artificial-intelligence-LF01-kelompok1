@@ -132,6 +132,7 @@ describe("chatReducer", () => {
     limit: 10,
     remaining: 9,
     resetsAt: "2026-12-09T17:00:00.000Z",
+    unlimited: false,
   };
 
   it("handles full SSE streaming lifecycle", () => {
@@ -244,6 +245,24 @@ describe("chatReducer", () => {
     assert.equal(quota?.remaining, 0);
     assert.equal(extractRateLimitQuota(null), null);
   });
+
+  it("reads a missing unlimited flag as false", () => {
+    const quota = extractRateLimitQuota({
+      used: 10,
+      limit: 10,
+      remaining: 0,
+      resetsAt: "2026-12-09T17:00:00.000Z",
+    });
+    assert.equal(quota?.unlimited, false);
+  });
+
+  it("never marks an unlimited quota as rate limited", () => {
+    const state = chatReducer(createInitialChatState(), {
+      type: "SYNC_QUOTA",
+      quota: { ...sampleQuota, remaining: 0, unlimited: true },
+    });
+    assert.equal(state.rateLimitedResetsAt, null);
+  });
 });
 
 describe("chat web search", () => {
@@ -316,6 +335,7 @@ describe("chat web search", () => {
         limit: 10,
         remaining: 9,
         resetsAt: "2026-12-14T17:00:00.000Z",
+        unlimited: false,
       },
     });
     assert.equal(state.searchingQuery, null);

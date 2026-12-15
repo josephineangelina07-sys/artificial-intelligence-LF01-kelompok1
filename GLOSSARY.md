@@ -45,7 +45,7 @@ A single user or assistant turn inside a **ChatThread**, where assistant replies
 _Avoid_: Prompt, reply, bubble
 
 **DailyQuota**:
-The per-**User** daily allowance of **ChatThread** questions and **FactCheck** runs, reset at 00:00 WIB. A reserved unit is refunded if the work fails or is aborted before a result is delivered.
+The per-**User** daily allowance of **ChatThread** questions and **FactCheck** runs, reset at 00:00 WIB. A **FactCheck** run costs more units than a chat question. Reserved units are refunded if the work fails or is aborted before a result is delivered. Developer accounts named by the operator are exempt and have no limit.
 _Avoid_: Rate limit (for business-tier allowance), credit
 
 **FactCheck**:

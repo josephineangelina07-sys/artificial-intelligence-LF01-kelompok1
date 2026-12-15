@@ -159,6 +159,12 @@ export interface Quota {
   remaining: number;
   /** Next 00:00 WIB, as an ISO 8601 UTC string. */
   resetsAt: string;
+  /**
+   * Developer account with no daily limit (`remaining` equals `limit`, never
+   * a 429). Older responses omit it: read a missing value as `false`, e.g.
+   * through `isQuotaUnlimited` in `@/lib/quota`.
+   */
+  unlimited: boolean;
 }
 
 export interface Me {
