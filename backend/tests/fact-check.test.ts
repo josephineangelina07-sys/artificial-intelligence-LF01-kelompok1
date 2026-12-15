@@ -46,6 +46,8 @@ const userCId = "33333333-3333-4333-8333-333333333333";
 const fixedNow = new Date("2026-12-14T02:00:00.000Z");
 
 const CLAIM = "Bank Indonesia menahan BI Rate di level 6 persen.";
+const NO_RECHECK = { allowed: false, reason: null, availableAt: null };
+const HOUR_MS = 60 * 60_000;
 const SECRET_SNIPPET = "SNIPPET-RAHASIA-JANGAN-DILOG";
 
 interface LogEntry {
@@ -331,6 +333,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         data: {
           factCheck: null,
           pending: false,
+          recheck: NO_RECHECK,
           previousStoryFactCheck: null,
           enabled: true,
         },
@@ -369,6 +372,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(getRes.body.data).toEqual({
         factCheck: null,
         pending: false,
+        recheck: NO_RECHECK,
         previousStoryFactCheck: null,
         enabled: false,
       });
@@ -1563,6 +1567,601 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
     });
   });
 
+  describe("re-check", () => {
+    const LEASE_MS = 2 * 60_000;
+    const COOLDOWN_MS = 6 * HOUR_MS;
+    const OLD_EVIDENCE = [
+      {
+        title: "Lama",
+        url: "https://www.blog9.org/berita/9",
+        siteName: "blog9.org",
+        stance: "SUPPORTS",
+        tier: "UNKNOWN",
+        isFactChecker: false,
+      },
+    ];
+
+    type SeededResult = {
+      assessment: "SUPPORTED" | "DISPUTED" | "CONTRADICTED" | "UNCLEAR";
+      confidence: "HIGH" | "MEDIUM" | "LOW" | null;
+      completedAt: Date;
+    };
+
+    /** A COMPLETED result credited to User C ("Citra"), checked at the Story's current `updatedAt`. */
+    async function seedResult(
+      storyId: string,
+      result: SeededResult,
+    ): Promise<{ storyUpdatedAtChecked: Date }> {
+      await prisma.user.upsert({
+        where: { id: userCId },
+        create: {
+          id: userCId,
+          email: "c-private@example.com",
+          displayName: "Citra",
+        },
+        update: {},
+      });
+      const { updatedAt } = await prisma.story.findUniqueOrThrow({
+        where: { id: storyId },
+        select: { updatedAt: true },
+      });
+      await prisma.factCheck.create({
+        data: {
+          storyId,
+          checkerId: userCId,
+          status: "COMPLETED",
+          leaseExpiresAt: result.completedAt,
+          storyUpdatedAtChecked: updatedAt,
+          claim: "Klaim lama.",
+          assessment: result.assessment,
+          confidence: result.confidence,
+          explanation: "Penjelasan lama.",
+          evidence: OLD_EVIDENCE,
+          model: "old-model",
+          completedAt: result.completedAt,
+        },
+      });
+      return { storyUpdatedAtChecked: updatedAt };
+    }
+
+    const OLD_RESULT = {
+      claim: "Klaim lama.",
+      explanation: "Penjelasan lama.",
+      evidence: OLD_EVIDENCE,
+      checker: { displayName: "Citra" },
+    };
+
+    async function touchStory(storyId: string): Promise<Date> {
+      const { updatedAt } = await prisma.story.update({
+        where: { id: storyId },
+        data: { summary: "BI mempertahankan BI Rate; ada pembaruan." },
+        select: { updatedAt: true },
+      });
+      return updatedAt;
+    }
+
+    function gateStateClaim(factChecker: FakeFactChecker): () => void {
+      let open: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const defaultStateClaim = factChecker.stateClaim.getMockImplementation()!;
+      factChecker.stateClaim.mockImplementationOnce(async (story, options) => {
+        await gate;
+        return defaultStateClaim(story, options);
+      });
+      return open;
+    }
+
+    describe("recheck on GET", () => {
+      it("is not allowed with no FactCheck", async () => {
+        const { storyId } = await seedStory();
+
+        const res = await get(buildApp({}), storyId);
+
+        expect(res.body.data.recheck).toEqual(NO_RECHECK);
+      });
+
+      it.each([
+        ["MEDIUM", "SUPPORTED", "MEDIUM"],
+        ["HIGH", "CONTRADICTED", "HIGH"],
+      ] as const)(
+        "is not allowed and has no availableAt for a %s result on an unchanged Story",
+        async (_name, assessment, confidence) => {
+          const { storyId } = await seedStory();
+          await seedResult(storyId, {
+            assessment,
+            confidence,
+            completedAt: new Date(fixedNow.getTime() - 30 * 24 * HOUR_MS),
+          });
+
+          const res = await get(buildApp({}), storyId);
+
+          expect(res.body.data.recheck).toEqual(NO_RECHECK);
+        },
+      );
+
+      it("gives a weak result's availableAt before the cooldown, then WEAK_RESULT once it has passed, to a Guest too", async () => {
+        const { storyId } = await seedStory();
+        const completedAt = new Date(fixedNow.getTime() - HOUR_MS);
+        await seedResult(storyId, {
+          assessment: "UNCLEAR",
+          confidence: null,
+          completedAt,
+        });
+        const availableAt = new Date(completedAt.getTime() + COOLDOWN_MS);
+        let clock = fixedNow;
+        const app = buildApp({ now: () => clock });
+
+        expect((await get(app, storyId)).body.data.recheck).toEqual({
+          allowed: false,
+          reason: null,
+          availableAt: availableAt.toISOString(),
+        });
+
+        clock = availableAt;
+        expect((await get(app, storyId)).body.data.recheck).toEqual({
+          allowed: true,
+          reason: "WEAK_RESULT",
+          availableAt: availableAt.toISOString(),
+        });
+      });
+
+      it("gives STORY_UPDATED once the Story was updated after the check, whatever the result", async () => {
+        const { storyId } = await seedStory();
+        await seedResult(storyId, {
+          assessment: "SUPPORTED",
+          confidence: "HIGH",
+          completedAt: fixedNow,
+        });
+        await touchStory(storyId);
+
+        const res = await get(buildApp({}), storyId);
+
+        expect(res.body.data.recheck).toEqual({
+          allowed: true,
+          reason: "STORY_UPDATED",
+          availableAt: null,
+        });
+        expect(res.body.data.factCheck).toMatchObject(OLD_RESULT);
+      });
+    });
+
+    describe.each([
+      ["UNCLEAR", "UNCLEAR", null],
+      ["LOW", "SUPPORTED", "LOW"],
+    ] as const)("a %s result", (_name, assessment, confidence) => {
+      it("is refused with 409 and the existing result one millisecond before the 6 hours, charging nothing", async () => {
+        const { storyId } = await seedStory();
+        const completedAt = new Date(fixedNow.getTime() - COOLDOWN_MS + 1);
+        await seedResult(storyId, { assessment, confidence, completedAt });
+        const factChecker = createFakeFactChecker();
+        const app = buildApp({ factChecker });
+
+        const res = await post(app, storyId);
+
+        expect(res.status).toBe(409);
+        expect(res.body.error.code).toBe("CONFLICT");
+        expect(res.body.error.details).toEqual({
+          factCheck: expect.objectContaining({
+            ...OLD_RESULT,
+            assessment,
+            confidence,
+          }),
+          pending: false,
+          recheck: {
+            allowed: false,
+            reason: null,
+            availableAt: new Date(
+              completedAt.getTime() + COOLDOWN_MS,
+            ).toISOString(),
+          },
+        });
+        expect(factChecker.stateClaim).not.toHaveBeenCalled();
+        expect(await quotaUsed(userAId)).toBe(0);
+        expect(
+          await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+        ).toMatchObject({ status: "COMPLETED", checkerId: userCId });
+      });
+
+      it("is re-checked once 6 hours have passed: the new result and Checker replace it and the new Checker pays one unit", async () => {
+        const { storyId } = await seedStory();
+        const { storyUpdatedAtChecked } = await seedResult(storyId, {
+          assessment,
+          confidence,
+          completedAt: new Date(fixedNow.getTime() - COOLDOWN_MS),
+        });
+        const { logger, infos } = createRecordingLogger();
+        const app = buildApp({ logger });
+
+        const res = await post(app, storyId);
+
+        expect(res.status).toBe(201);
+        expect(res.body.data.factCheck).toMatchObject({
+          claim: CLAIM,
+          assessment: "SUPPORTED",
+          confidence: "LOW",
+          completedAt: fixedNow.toISOString(),
+          checker: { displayName: "Orlando" },
+        });
+        expect(res.body.data.quota).toMatchObject({ used: 1 });
+        expect(await quotaUsed(userAId)).toBe(1);
+        expect(await quotaUsed(userCId)).toBe(0);
+        const rows = await prisma.factCheck.findMany({ where: { storyId } });
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          status: "COMPLETED",
+          checkerId: userAId,
+          previousCheckerId: null,
+          claim: CLAIM,
+          completedAt: fixedNow,
+          storyUpdatedAtChecked,
+        });
+        expect(infos).toContainEqual(
+          expect.objectContaining({
+            message: "Fact-check completed",
+            context: expect.objectContaining({
+              isRecheck: true,
+              recheckReason: "WEAK_RESULT",
+            }),
+          }),
+        );
+        expect((await get(app, storyId)).body.data.recheck).toEqual({
+          allowed: false,
+          reason: null,
+          availableAt: new Date(fixedNow.getTime() + COOLDOWN_MS).toISOString(),
+        });
+      });
+    });
+
+    it.each([
+      ["MEDIUM", "SUPPORTED", "MEDIUM"],
+      ["HIGH", "SUPPORTED", "HIGH"],
+      ["DISPUTED MEDIUM", "DISPUTED", "MEDIUM"],
+    ] as const)(
+      "refuses to re-check a %s result on an unchanged Story, however old, charging nothing",
+      async (_name, assessment, confidence) => {
+        const { storyId } = await seedStory();
+        await seedResult(storyId, {
+          assessment,
+          confidence,
+          completedAt: new Date(fixedNow.getTime() - 30 * 24 * HOUR_MS),
+        });
+        const factChecker = createFakeFactChecker();
+        const app = buildApp({ factChecker });
+
+        const res = await post(app, storyId);
+
+        expect(res.status).toBe(409);
+        expect(res.body.error.details).toMatchObject({
+          factCheck: { ...OLD_RESULT, assessment, confidence },
+          pending: false,
+          recheck: NO_RECHECK,
+        });
+        expect(factChecker.stateClaim).not.toHaveBeenCalled();
+        expect(await quotaUsed(userAId)).toBe(0);
+      },
+    );
+
+    it("re-checks a HIGH result after the Story is updated in place, recording the new updatedAt", async () => {
+      const { storyId } = await seedStory();
+      await seedResult(storyId, {
+        assessment: "SUPPORTED",
+        confidence: "HIGH",
+        completedAt: fixedNow,
+      });
+      const updatedAt = await touchStory(storyId);
+      const { logger, infos } = createRecordingLogger();
+      const app = buildApp({ logger });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck).toMatchObject({
+        claim: CLAIM,
+        checker: { displayName: "Orlando" },
+      });
+      expect(await quotaUsed(userAId)).toBe(1);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({
+        status: "COMPLETED",
+        checkerId: userAId,
+        storyUpdatedAtChecked: updatedAt,
+      });
+      expect(infos).toContainEqual(
+        expect.objectContaining({
+          context: expect.objectContaining({
+            isRecheck: true,
+            recheckReason: "STORY_UPDATED",
+          }),
+        }),
+      );
+      // The new result is LOW, so only the weak-result rule can apply again.
+      expect((await get(app, storyId)).body.data.recheck).toMatchObject({
+        allowed: false,
+        reason: null,
+      });
+    });
+
+    it("keeps the old result visible on GET and on Story cards while the re-check runs, sends a second reader to 202, then shows the new result", async () => {
+      const { storyId } = await seedStory();
+      await seedResult(storyId, {
+        assessment: "UNCLEAR",
+        confidence: null,
+        completedAt: new Date(fixedNow.getTime() - COOLDOWN_MS),
+      });
+      const factChecker = createFakeFactChecker();
+      const openGate = gateStateClaim(factChecker);
+      const app = buildApp({ factChecker });
+
+      const first = post(app, storyId, "token-a").then((res) => res);
+      await vi.waitFor(
+        () => {
+          expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
+        },
+        { interval: 5 },
+      );
+
+      const during = await get(app, storyId);
+      expect(during.body.data).toMatchObject({
+        factCheck: { ...OLD_RESULT, assessment: "UNCLEAR", confidence: null },
+        pending: true,
+        recheck: NO_RECHECK,
+      });
+      const cards = await request(app).get("/api/v1/digest?date=2026-12-14");
+      expect(cards.body.data.items[0].factCheckSummary).toEqual({
+        assessment: "UNCLEAR",
+        confidence: null,
+      });
+      // What the previous release reads: a PENDING row with no verdict.
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({
+        status: "PENDING",
+        verdict: null,
+        checkerId: userAId,
+        previousCheckerId: userCId,
+        claim: "Klaim lama.",
+      });
+
+      const second = await post(app, storyId, "token-b");
+      expect(second.status).toBe(202);
+      expect(second.body.data).toEqual({ status: "PENDING" });
+      expect(await quotaUsed(userBId)).toBe(0);
+
+      openGate();
+      expect((await first).status).toBe(201);
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: {
+          claim: CLAIM,
+          assessment: "SUPPORTED",
+          checker: { displayName: "Orlando" },
+        },
+        pending: false,
+      });
+      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
+    });
+
+    it("restores the old result and Checker and refunds the unit when the re-check fails", async () => {
+      const { storyId } = await seedStory();
+      const completedAt = new Date(fixedNow.getTime() - COOLDOWN_MS);
+      const { storyUpdatedAtChecked } = await seedResult(storyId, {
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+        completedAt,
+      });
+      const factChecker = createFakeFactChecker();
+      factChecker.explain.mockRejectedValue(new Error("llm down"));
+      const app = buildApp({ factChecker });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(502);
+      expect(res.body.error.code).toBe("AI_PROVIDER_ERROR");
+      expect(await quotaUsed(userAId)).toBe(0);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({
+        status: "COMPLETED",
+        checkerId: userCId,
+        previousCheckerId: null,
+        claim: "Klaim lama.",
+        assessment: "SUPPORTED",
+        confidence: "LOW",
+        model: "old-model",
+        completedAt,
+        storyUpdatedAtChecked,
+      });
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: { ...OLD_RESULT, completedAt: completedAt.toISOString() },
+        pending: false,
+        recheck: { allowed: true, reason: "WEAK_RESULT" },
+      });
+    });
+
+    it("restores the old result when the re-checking reader is out of quota", async () => {
+      const { storyId } = await seedStory();
+      await seedResult(storyId, {
+        assessment: "UNCLEAR",
+        confidence: null,
+        completedAt: new Date(fixedNow.getTime() - COOLDOWN_MS),
+      });
+      const app = buildApp({ dailyQuotaLimit: 0 });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(429);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({
+        status: "COMPLETED",
+        checkerId: userCId,
+        previousCheckerId: null,
+      });
+      expect((await get(app, storyId)).body.data.factCheck).toMatchObject(
+        OLD_RESULT,
+      );
+    });
+
+    it("restores the old result when a re-check's lease expires, refunds the stale Checker, and lets the next reader re-check", async () => {
+      const { storyId } = await seedStory();
+      await prisma.user.create({
+        data: { id: userBId, email: "b-private@example.com" },
+      });
+      await prisma.dailyQuota.create({
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
+      });
+      await seedResult(storyId, {
+        assessment: "UNCLEAR",
+        confidence: null,
+        completedAt: new Date(fixedNow.getTime() - COOLDOWN_MS),
+      });
+      // User B's re-check crashed: the row is PENDING under B's lease.
+      await prisma.factCheck.update({
+        where: { storyId },
+        data: {
+          status: "PENDING",
+          checkerId: userBId,
+          previousCheckerId: userCId,
+          leaseExpiresAt: new Date(fixedNow.getTime() + LEASE_MS),
+        },
+      });
+      let clock = fixedNow;
+      const { logger, warns } = createRecordingLogger();
+      const app = buildApp({ logger, now: () => clock });
+
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: OLD_RESULT,
+        pending: true,
+      });
+      expect((await post(app, storyId)).status).toBe(202);
+
+      clock = new Date(fixedNow.getTime() + LEASE_MS);
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: OLD_RESULT,
+        pending: false,
+        recheck: { allowed: true, reason: "WEAK_RESULT" },
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck.checker).toEqual({
+        displayName: "Orlando",
+      });
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect(await quotaUsed(userAId)).toBe(1);
+      expect(warns).toContainEqual(
+        expect.objectContaining({
+          message: "Reclaimed expired FactCheck lease",
+          context: expect.objectContaining({
+            staleCheckerRefunded: true,
+            restoredPreviousResult: true,
+          }),
+        }),
+      );
+    });
+
+    it("keeps the old result when a reader reclaims an expired re-check lease and its own re-check fails", async () => {
+      const { storyId } = await seedStory();
+      await prisma.user.create({
+        data: { id: userBId, email: "b-private@example.com" },
+      });
+      await prisma.dailyQuota.create({
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
+      });
+      const completedAt = new Date(fixedNow.getTime() - COOLDOWN_MS);
+      await seedResult(storyId, {
+        assessment: "UNCLEAR",
+        confidence: null,
+        completedAt,
+      });
+      await prisma.factCheck.update({
+        where: { storyId },
+        data: {
+          status: "PENDING",
+          checkerId: userBId,
+          previousCheckerId: userCId,
+          leaseExpiresAt: new Date(fixedNow.getTime() - 1),
+        },
+      });
+      const factChecker = createFakeFactChecker();
+      factChecker.stateClaim.mockRejectedValue(new Error("llm down"));
+      const app = buildApp({ factChecker });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(502);
+      expect(await quotaUsed(userAId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({
+        status: "COMPLETED",
+        checkerId: userCId,
+        previousCheckerId: null,
+        claim: "Klaim lama.",
+        completedAt,
+      });
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: OLD_RESULT,
+        pending: false,
+      });
+    });
+
+    it("drops a re-check's late result after its lease expired and another reader re-checked, refunding the stale Checker once", async () => {
+      const { storyId } = await seedStory();
+      await seedResult(storyId, {
+        assessment: "SUPPORTED",
+        confidence: "MEDIUM",
+        completedAt: fixedNow,
+      });
+      await touchStory(storyId);
+      const factChecker = createFakeFactChecker();
+      const openGate = gateStateClaim(factChecker);
+      let clock = fixedNow;
+      const app = buildApp({ factChecker, now: () => clock });
+
+      // User A's re-check after the update hangs past its lease.
+      const slow = post(app, storyId, "token-a").then((res) => res);
+      await vi.waitFor(
+        () => {
+          expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
+        },
+        { interval: 5 },
+      );
+      expect(await quotaUsed(userAId)).toBe(1);
+
+      clock = new Date(fixedNow.getTime() + LEASE_MS);
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: OLD_RESULT,
+        pending: false,
+        recheck: { allowed: true, reason: "STORY_UPDATED" },
+      });
+      const reader = await post(app, storyId, "token-b");
+
+      expect(reader.status).toBe(201);
+      expect(await quotaUsed(userAId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(1);
+
+      openGate();
+      expect((await slow).status).toBe(502);
+      expect(await quotaUsed(userAId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(1);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({
+        status: "COMPLETED",
+        checkerId: userBId,
+        previousCheckerId: null,
+        claim: CLAIM,
+      });
+    });
+  });
+
   describe("a verdict row written by the previous release", () => {
     async function seedVerdictRow(storyId: string): Promise<void> {
       await prisma.user.create({
@@ -1600,6 +2199,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.body.data).toEqual({
         factCheck: null,
         pending: false,
+        recheck: NO_RECHECK,
         previousStoryFactCheck: null,
         enabled: true,
       });

@@ -16,6 +16,7 @@ vi.mock("openai", () => ({
 
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckRecheckCooldownHours,
   parseTavilyApiKey,
 } from "../src/lib/factCheck/config.js";
 import {
@@ -540,6 +541,17 @@ describe("FactCheck env parsing", () => {
     for (const bad of ["0", "-1", "2.5", "abc"]) {
       expect(() => parseFactCheckMaxTokens(bad)).toThrow(
         /FACT_CHECK_MAX_TOKENS/,
+      );
+    }
+  });
+
+  it("defaults FACT_CHECK_RECHECK_COOLDOWN_HOURS to 6 and fails fast on bad values", () => {
+    expect(parseFactCheckRecheckCooldownHours(undefined)).toBe(6);
+    expect(parseFactCheckRecheckCooldownHours(" ")).toBe(6);
+    expect(parseFactCheckRecheckCooldownHours("12")).toBe(12);
+    for (const bad of ["0", "-1", "1.5", "six"]) {
+      expect(() => parseFactCheckRecheckCooldownHours(bad)).toThrow(
+        /FACT_CHECK_RECHECK_COOLDOWN_HOURS/,
       );
     }
   });

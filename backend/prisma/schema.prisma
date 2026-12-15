@@ -18,17 +18,19 @@ model Topic {
 }
 
 model User {
-  id             String           @id @db.Uuid
-  email          String           @unique
-  displayName    String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  userTopics     UserTopic[]
-  dailyQuotas    DailyQuota[]
-  chatThreads    ChatThread[]
-  bookmarks      Bookmark[]
-  readingHistory ReadingHistory[]
-  factChecks     FactCheck[]
+  id                       String           @id @db.Uuid
+  email                    String           @unique
+  displayName              String?
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+  userTopics               UserTopic[]
+  dailyQuotas              DailyQuota[]
+  chatThreads              ChatThread[]
+  bookmarks                Bookmark[]
+  readingHistory           ReadingHistory[]
+  factChecks               FactCheck[]      @relation("FactCheckChecker")
+  // FactChecks whose result this User ran, while a re-check is PENDING.
+  factChecksBeingRechecked FactCheck[]      @relation("FactCheckPreviousChecker")
 }
 
 model UserTopic {
@@ -251,8 +253,14 @@ model FactCheck {
   model                 String?
   createdAt             DateTime             @default(now())
   completedAt           DateTime?
+  // While a re-check is PENDING, the row keeps the previous result (claim,
+  // assessment, confidence, explanation, evidence, completedAt,
+  // storyUpdatedAtChecked), `checkerId` is the re-checking Checker and this
+  // is the previous result's Checker, restored if the re-check fails.
+  previousCheckerId     String?              @db.Uuid
   story                 Story                @relation(fields: [storyId], references: [id], onDelete: Cascade)
-  checker               User?                @relation(fields: [checkerId], references: [id], onDelete: SetNull)
+  checker               User?                @relation("FactCheckChecker", fields: [checkerId], references: [id], onDelete: SetNull)
+  previousChecker       User?                @relation("FactCheckPreviousChecker", fields: [previousCheckerId], references: [id], onDelete: SetNull)
 
   @@index([status, completedAt(sort: Desc)])
   @@index([verdict, completedAt(sort: Desc)])

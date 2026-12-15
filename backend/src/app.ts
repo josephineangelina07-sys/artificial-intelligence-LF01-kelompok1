@@ -11,6 +11,7 @@ import {
 import { ok } from "./lib/envelope.js";
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckRecheckCooldownHours,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
 import {
@@ -71,6 +72,8 @@ export interface AppDeps {
   logger?: Logger;
   authVerifier?: AuthVerifier;
   dailyQuotaLimit?: number;
+  /** Unset reads `FACT_CHECK_RECHECK_COOLDOWN_HOURS`. */
+  factCheckRecheckCooldownHours?: number;
   now?: () => Date;
   ingestSecret?: string;
   feedRegistry?: readonly FeedConfig[];
@@ -214,6 +217,11 @@ export function createApp(deps: AppDeps): Express {
       requireAuth,
       optionalAuth,
       dailyQuotaLimit,
+      recheckCooldownHours:
+        deps.factCheckRecheckCooldownHours ??
+        parseFactCheckRecheckCooldownHours(
+          process.env["FACT_CHECK_RECHECK_COOLDOWN_HOURS"],
+        ),
       now,
       factChecker:
         deps.factChecker ??

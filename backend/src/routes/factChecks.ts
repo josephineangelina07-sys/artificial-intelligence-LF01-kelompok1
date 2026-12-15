@@ -8,6 +8,13 @@ import {
 } from "../lib/factCheck/config.js";
 import type { FactChecker } from "../lib/factCheck/openrouter.js";
 import { runFactCheckPipeline } from "../lib/factCheck/pipeline.js";
+import {
+  getRecheckStatus,
+  hasFactCheckResult,
+  RECHECK_NOT_ALLOWED,
+  type RecheckReason,
+  type RecheckStatus,
+} from "../lib/factCheck/recheck.js";
 import { SOURCE_TIERS } from "../lib/factCheck/sourceTiers.js";
 import type { StanceLabeller } from "../lib/factCheck/stanceLabeller.js";
 import type { WebSearcher } from "../lib/factCheck/tavily.js";
@@ -26,6 +33,8 @@ export interface StoryFactCheckRouterDeps {
   requireAuth: RequestHandler;
   optionalAuth: RequestHandler;
   dailyQuotaLimit: number;
+  /** Hours after an UNCLEAR or LOW result before it may be re-checked. */
+  recheckCooldownHours: number;
   now: () => Date;
   factChecker: FactChecker;
   stanceLabeller: StanceLabeller;
@@ -43,19 +52,22 @@ const FACT_CHECK_STORY_SELECT = {
   sourceArticles: { select: { canonicalUrl: true } },
 } satisfies Prisma.StorySelect;
 
-// Never select `checker.email`: only the display name is public.
+// Never select a Checker's email: only the display name is public.
 const FACT_CHECK_SELECT = {
   id: true,
   storyId: true,
   status: true,
   leaseExpiresAt: true,
   claim: true,
+  verdict: true,
   assessment: true,
   confidence: true,
   explanation: true,
   evidence: true,
   completedAt: true,
+  storyUpdatedAtChecked: true,
   checker: { select: { displayName: true } },
+  previousChecker: { select: { displayName: true } },
 } satisfies Prisma.FactCheckSelect;
 
 type FactCheckRecord = Prisma.FactCheckGetPayload<{
@@ -74,19 +86,14 @@ const evidenceSchema = z.array(
 );
 
 /**
- * A COMPLETED row with a null `assessment` was written by the release before
- * ADR-0014 (deploy window or rollback): it counts as no FactCheck at all.
+ * The current result: a COMPLETED row, or the previous result a PENDING
+ * re-check keeps readable, credited to its own Checker. A COMPLETED row
+ * written by the release before ADR-0014 (deploy window or rollback) counts
+ * as no FactCheck at all.
  */
-function hasAssessment(record: {
-  status: FactCheckRecord["status"];
-  assessment: FactCheckRecord["assessment"];
-}): boolean {
-  return record.status === "COMPLETED" && record.assessment !== null;
-}
-
 function toFactCheck(record: FactCheckRecord) {
   if (
-    record.status !== "COMPLETED" ||
+    !hasFactCheckResult(record) ||
     record.claim === null ||
     record.assessment === null ||
     record.explanation === null ||
@@ -94,6 +101,8 @@ function toFactCheck(record: FactCheckRecord) {
   ) {
     return null;
   }
+  const checker =
+    record.status === "PENDING" ? record.previousChecker : record.checker;
 
   return {
     id: record.id,
@@ -106,16 +115,49 @@ function toFactCheck(record: FactCheckRecord) {
     completedAt: record.completedAt.toISOString(),
     checker: {
       displayName:
-        record.checker?.displayName?.trim() || FACT_CHECK_FALLBACK_CHECKER_NAME,
+        checker?.displayName?.trim() || FACT_CHECK_FALLBACK_CHECKER_NAME,
     },
   };
+}
+
+/** Whether a row's current result may be replaced now, and why. */
+function toRecheckStatus(
+  record: {
+    assessment: FactCheckRecord["assessment"];
+    verdict: FactCheckRecord["verdict"];
+    confidence: FactCheckRecord["confidence"];
+    completedAt: FactCheckRecord["completedAt"];
+    storyUpdatedAtChecked: Date;
+  },
+  storyUpdatedAt: Date,
+  now: Date,
+  cooldownHours: number,
+): RecheckStatus {
+  if (
+    !hasFactCheckResult(record) ||
+    record.assessment === null ||
+    record.completedAt === null
+  ) {
+    return RECHECK_NOT_ALLOWED;
+  }
+  return getRecheckStatus(
+    {
+      assessment: record.assessment,
+      confidence: record.confidence,
+      completedAt: record.completedAt,
+      storyUpdatedAtChecked: record.storyUpdatedAtChecked,
+    },
+    storyUpdatedAt,
+    now,
+    cooldownHours,
+  );
 }
 
 // The predecessor in the Storyline; its result is linked, never inherited.
 const PREVIOUS_STORY_FACT_CHECK_SELECT = {
   id: true,
   factCheck: {
-    select: { status: true, assessment: true, confidence: true },
+    select: { assessment: true, confidence: true, verdict: true },
   },
 } satisfies Prisma.StorySelect;
 
@@ -127,8 +169,9 @@ function toPreviousStoryFactCheck(
   const factCheck = previousStory?.factCheck;
   if (
     !previousStory ||
-    factCheck?.status !== "COMPLETED" ||
-    factCheck.assessment === null
+    !factCheck ||
+    factCheck.assessment === null ||
+    !hasFactCheckResult(factCheck)
   ) {
     return null;
   }
@@ -157,6 +200,8 @@ type ClaimOutcome =
       leaseExpiresAt: Date;
       /** The expired claim this one replaced, if any. */
       reclaimedFrom: { checkerId: string | null; leaseExpiresAt: Date } | null;
+      /** Why this claim replaces a current result; null for a first run. */
+      recheckReason: RecheckReason | null;
     }
   | { kind: "pending" }
   | { kind: "completed" };
@@ -231,24 +276,70 @@ export function createStoryFactCheckRouter(
     return story;
   }
 
-  async function readCurrentState(storyId: string) {
+  async function readCurrentState(story: { id: string; updatedAt: Date }) {
     const record = await deps.prisma.factCheck.findUnique({
-      where: { storyId },
+      where: { storyId: story.id },
       select: FACT_CHECK_SELECT,
     });
+    const now = deps.now();
+    const pending =
+      record?.status === "PENDING" &&
+      record.leaseExpiresAt.getTime() > now.getTime();
     return {
       factCheck: record ? toFactCheck(record) : null,
-      pending:
-        record?.status === "PENDING" &&
-        record.leaseExpiresAt.getTime() > deps.now().getTime(),
+      pending,
+      recheck:
+        record && !pending
+          ? toRecheckStatus(
+              record,
+              story.updatedAt,
+              now,
+              deps.recheckCooldownHours,
+            )
+          : RECHECK_NOT_ALLOWED,
     };
+  }
+
+  /**
+   * Puts a re-check's previous result and Checker back, for the claim with
+   * this Checker and lease. Returns whether it did. `previousCheckerId` is
+   * cleared if that User is deleted meanwhile, so a mismatch re-reads once.
+   */
+  async function restorePreviousResult(claim: {
+    id: string;
+    checkerId: string | null;
+    leaseExpiresAt: Date;
+  }): Promise<boolean> {
+    const where = { ...claim, status: "PENDING" as const };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const row = await deps.prisma.factCheck.findFirst({
+        where,
+        select: { previousCheckerId: true },
+      });
+      if (!row) {
+        return false;
+      }
+      const restored = await deps.prisma.factCheck.updateMany({
+        where: { ...where, previousCheckerId: row.previousCheckerId },
+        data: {
+          status: "COMPLETED",
+          checkerId: row.previousCheckerId,
+          previousCheckerId: null,
+        },
+      });
+      if (restored.count === 1) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
    * Claims the Story's FactCheck for `checkerId`. Every write is a single
    * atomic statement: the insert is guarded by the unique `storyId`, and the
-   * reclaim of an expired lease is a compare-and-set on the old lease, so of
-   * two concurrent readers only one ever wins the claim.
+   * reclaim of an expired lease is a compare-and-set on the old lease, and a
+   * re-check of a COMPLETED row is a compare-and-set on its Checker and
+   * `completedAt`, so of two concurrent readers only one ever wins the claim.
    */
   async function claimStory(
     story: { id: string; updatedAt: Date },
@@ -262,14 +353,19 @@ export function createStoryFactCheckRouter(
     };
 
     // A lost race re-reads the row once; the winner's claim is then visible.
-    // Clearing a row from the previous release takes one more pass.
+    // Clearing a row from the previous release, or restoring the result of
+    // an expired re-check, takes one more pass.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const current = await deps.prisma.factCheck.findUnique({
         where: { storyId: story.id },
         select: {
           id: true,
           status: true,
+          verdict: true,
           assessment: true,
+          confidence: true,
+          completedAt: true,
+          storyUpdatedAtChecked: true,
           checkerId: true,
           leaseExpiresAt: true,
         },
@@ -286,6 +382,7 @@ export function createStoryFactCheckRouter(
             factCheckId: created.id,
             leaseExpiresAt: lease.leaseExpiresAt,
             reclaimedFrom: null,
+            recheckReason: null,
           };
         } catch (err: unknown) {
           if (!isPrismaUniqueViolation(err)) {
@@ -296,20 +393,74 @@ export function createStoryFactCheckRouter(
       }
 
       if (current.status === "COMPLETED") {
-        if (hasAssessment(current)) {
+        if (!hasFactCheckResult(current)) {
+          // A verdict row from the previous release counts as no FactCheck.
+          // Delete it (compare-and-set on its id and its verdict-era fields)
+          // and claim the Story afresh, so the old verdict column is never
+          // written. Its Checker is not refunded: that unit bought a
+          // delivered result.
+          await deps.prisma.factCheck.deleteMany({
+            where: {
+              id: current.id,
+              status: "COMPLETED",
+              OR: [{ assessment: null }, { verdict: { not: null } }],
+            },
+          });
+          continue;
+        }
+
+        const recheck = toRecheckStatus(
+          current,
+          story.updatedAt,
+          now,
+          deps.recheckCooldownHours,
+        );
+        if (!recheck.allowed) {
           return { kind: "completed" };
         }
-        // A verdict row from the previous release counts as no FactCheck.
-        // Delete it (compare-and-set on its id and null assessment) and claim
-        // the Story afresh, so the old verdict column is never written. Its
-        // Checker is not refunded: that unit bought a delivered result.
-        await deps.prisma.factCheck.deleteMany({
-          where: { id: current.id, status: "COMPLETED", assessment: null },
+        // A re-check keeps the previous result on the row, so readers still
+        // see it, and parks its Checker in `previousCheckerId` for a restore.
+        // `storyUpdatedAtChecked` only moves when the new result lands.
+        const rechecking = await deps.prisma.factCheck.updateMany({
+          where: {
+            id: current.id,
+            status: "COMPLETED",
+            checkerId: current.checkerId,
+            completedAt: current.completedAt,
+          },
+          data: {
+            status: "PENDING",
+            checkerId,
+            leaseExpiresAt: lease.leaseExpiresAt,
+            previousCheckerId: current.checkerId,
+          },
         });
+        if (rechecking.count === 1) {
+          return {
+            kind: "claimed",
+            factCheckId: current.id,
+            leaseExpiresAt: lease.leaseExpiresAt,
+            reclaimedFrom: null,
+            recheckReason: recheck.reason,
+          };
+        }
         continue;
       }
       if (current.leaseExpiresAt.getTime() > now.getTime()) {
         return { kind: "pending" };
+      }
+
+      if (hasFactCheckResult(current)) {
+        // An expired re-check: restore the previous result before anything
+        // else, then apply the re-check rule to it on the next pass.
+        const stale = {
+          checkerId: current.checkerId,
+          leaseExpiresAt: current.leaseExpiresAt,
+        };
+        if (await restorePreviousResult({ id: current.id, ...stale })) {
+          await refundStaleChecker(story.id, current.id, stale, true);
+        }
+        continue;
       }
 
       const reclaimed = await deps.prisma.factCheck.updateMany({
@@ -329,6 +480,7 @@ export function createStoryFactCheckRouter(
             checkerId: current.checkerId,
             leaseExpiresAt: current.leaseExpiresAt,
           },
+          recheckReason: null,
         };
       }
     }
@@ -344,6 +496,7 @@ export function createStoryFactCheckRouter(
     storyId: string,
     factCheckId: string,
     stale: { checkerId: string | null; leaseExpiresAt: Date },
+    restoredPreviousResult: boolean,
   ): Promise<void> {
     let staleCheckerRefunded = false;
     if (stale.checkerId !== null) {
@@ -370,6 +523,7 @@ export function createStoryFactCheckRouter(
       factCheckId,
       staleLeaseExpiresAt: stale.leaseExpiresAt.toISOString(),
       staleCheckerRefunded,
+      restoredPreviousResult,
     });
   }
 
@@ -379,6 +533,7 @@ export function createStoryFactCheckRouter(
       where: { id: storyId },
       select: {
         id: true,
+        updatedAt: true,
         previousStory: { select: PREVIOUS_STORY_FACT_CHECK_SELECT },
       },
     });
@@ -386,7 +541,7 @@ export function createStoryFactCheckRouter(
       throw new AppError(404, "NOT_FOUND", "Story not found");
     }
 
-    const state = await readCurrentState(story.id);
+    const state = await readCurrentState(story);
     res.status(200).json(
       ok({
         ...state,
@@ -420,13 +575,19 @@ export function createStoryFactCheckRouter(
         409,
         "CONFLICT",
         "Story already has a fact-check",
-        await readCurrentState(story.id),
+        await readCurrentState(story),
       );
     }
     const claimed = { id: claim.factCheckId };
     if (claim.reclaimedFrom) {
-      await refundStaleChecker(story.id, claimed.id, claim.reclaimedFrom);
+      await refundStaleChecker(
+        story.id,
+        claimed.id,
+        claim.reclaimedFrom,
+        false,
+      );
     }
+    const isRecheck = claim.recheckReason !== null;
 
     // A PENDING row whose `checkerId` is set means "this Checker may still
     // hold a reserved unit": whoever reclaims the expired row refunds it.
@@ -458,8 +619,26 @@ export function createStoryFactCheckRouter(
       }
     };
 
-    /** Disowns, then deletes, the claim. Returns whether it was still ours. */
+    /**
+     * Gives the claim up: a re-check restores the previous result and its
+     * Checker in one step; a first run disowns, then deletes, the row.
+     * Returns whether the claim was still ours.
+     */
     const releaseClaim = async (): Promise<boolean> => {
+      if (isRecheck) {
+        try {
+          return await restorePreviousResult(ownClaim);
+        } catch (err: unknown) {
+          // The row stays PENDING with our Checker: the next reader reclaims
+          // it once the lease expires, refunds us and restores the result.
+          deps.logger.error("Failed to restore the previous FactCheck", {
+            storyId: story.id,
+            factCheckId: claimed.id,
+            errorName: err instanceof Error ? err.name : "UnknownError",
+          });
+          return false;
+        }
+      }
       const wasOurs = await disownClaim();
       if (!wasOurs) {
         return false;
@@ -535,6 +714,8 @@ export function createStoryFactCheckRouter(
           evidence: result.evidence as unknown as Prisma.InputJsonValue,
           model: result.models.explainer ?? result.models.claim,
           completedAt: deps.now(),
+          storyUpdatedAtChecked: story.updatedAt,
+          previousCheckerId: null,
         },
       });
       if (written.count !== 1) {
@@ -553,6 +734,8 @@ export function createStoryFactCheckRouter(
       deps.logger.info("Fact-check completed", {
         factCheckId: completed.id,
         storyId: story.id,
+        isRecheck,
+        recheckReason: claim.recheckReason,
         assessment: result.assessment,
         confidence: result.confidence,
         generalResultCount: result.generalResultCount,

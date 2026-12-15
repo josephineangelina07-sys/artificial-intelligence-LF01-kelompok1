@@ -25,6 +25,7 @@ import {
 } from "./lib/ingest/openrouter.js";
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckRecheckCooldownHours,
   parseTavilyApiKey,
 } from "./lib/factCheck/config.js";
 import {
@@ -144,6 +145,10 @@ const factCheckMaxTokens = parseEnvOrExit(
   "FACT_CHECK_MAX_TOKENS",
   parseFactCheckMaxTokens,
 );
+const factCheckRecheckCooldownHours = parseEnvOrExit(
+  "FACT_CHECK_RECHECK_COOLDOWN_HOURS",
+  parseFactCheckRecheckCooldownHours,
+);
 const chatMaxWebSearches = parseEnvOrExit(
   "CHAT_MAX_WEB_SEARCHES",
   parseChatMaxWebSearches,
@@ -201,6 +206,7 @@ const app = createApp({
   logger,
   authVerifier,
   dailyQuotaLimit,
+  factCheckRecheckCooldownHours,
   ingestSecret,
   feedRegistry,
   rssFetcher,
