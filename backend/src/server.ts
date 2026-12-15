@@ -25,9 +25,15 @@ import {
 } from "./lib/ingest/openrouter.js";
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckProviderIgnore,
+  parseFactCheckProviderOrder,
   parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
+  parseFactCheckStanceBatchSize,
+  parseFactCheckStanceMaxTokens,
+  parseFactCheckStanceModel,
   parseTavilyApiKey,
+  type FactCheckProviderRouting,
 } from "./lib/factCheck/config.js";
 import {
   createOpenRouterFactChecker,
@@ -159,6 +165,28 @@ const factCheckMaxTokens = parseEnvOrExit(
   "FACT_CHECK_MAX_TOKENS",
   parseFactCheckMaxTokens,
 );
+const factCheckStanceMaxTokens = parseEnvOrExit(
+  "FACT_CHECK_STANCE_MAX_TOKENS",
+  parseFactCheckStanceMaxTokens,
+);
+const factCheckStanceBatchSize = parseEnvOrExit(
+  "FACT_CHECK_STANCE_BATCH_SIZE",
+  parseFactCheckStanceBatchSize,
+);
+const factCheckStanceModel = parseEnvOrExit(
+  "FACT_CHECK_STANCE_MODEL",
+  parseFactCheckStanceModel,
+);
+const factCheckProviderRouting: FactCheckProviderRouting = {
+  order: parseEnvOrExit(
+    "OPENROUTER_FACT_CHECK_PROVIDER_ORDER",
+    parseFactCheckProviderOrder,
+  ),
+  ignore: parseEnvOrExit(
+    "OPENROUTER_FACT_CHECK_PROVIDER_IGNORE",
+    parseFactCheckProviderIgnore,
+  ),
+};
 const factCheckRecheckCooldownHours = parseEnvOrExit(
   "FACT_CHECK_RECHECK_COOLDOWN_HOURS",
   parseFactCheckRecheckCooldownHours,
@@ -203,12 +231,21 @@ if (!openRouterConfig) {
   factChecker = createOpenRouterFactChecker(
     openRouterConfig.apiKey,
     openRouterConfig.model,
-    { maxTokens: factCheckMaxTokens, logger },
+    {
+      maxTokens: factCheckMaxTokens,
+      logger,
+      providerRouting: factCheckProviderRouting,
+    },
   );
   stanceLabeller = createOpenRouterStanceLabeller(
     openRouterConfig.apiKey,
-    openRouterConfig.model,
-    { maxTokens: factCheckMaxTokens, logger },
+    factCheckStanceModel ?? openRouterConfig.model,
+    {
+      maxTokens: factCheckStanceMaxTokens,
+      batchSize: factCheckStanceBatchSize,
+      logger,
+      providerRouting: factCheckProviderRouting,
+    },
   );
 }
 
@@ -227,6 +264,7 @@ const app = createApp({
   unlimitedQuotaEmails,
   factCheckRecheckCooldownHours,
   factCheckQuotaCost,
+  factCheckStanceMaxTokens,
   ingestSecret,
   feedRegistry,
   rssFetcher,

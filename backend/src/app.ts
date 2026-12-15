@@ -11,9 +11,15 @@ import {
 import { ok } from "./lib/envelope.js";
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckProviderIgnore,
+  parseFactCheckProviderOrder,
   parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
+  parseFactCheckStanceBatchSize,
+  parseFactCheckStanceMaxTokens,
+  parseFactCheckStanceModel,
   parseTavilyApiKey,
+  type FactCheckProviderRouting,
 } from "./lib/factCheck/config.js";
 import {
   createDefaultFactChecker,
@@ -85,6 +91,11 @@ export interface AppDeps {
   factCheckRecheckCooldownHours?: number;
   /** Unset reads `FACT_CHECK_QUOTA_COST`. */
   factCheckQuotaCost?: number;
+  /**
+   * `max_tokens` for the default stance labeller; unset reads
+   * `FACT_CHECK_STANCE_MAX_TOKENS`. Ignored when `stanceLabeller` is given.
+   */
+  factCheckStanceMaxTokens?: number;
   now?: () => Date;
   ingestSecret?: string;
   feedRegistry?: readonly FeedConfig[];
@@ -225,6 +236,16 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
 
+  // Read only by the default FactCheck adapters below.
+  const factCheckProviderRouting = (): FactCheckProviderRouting => ({
+    order: parseFactCheckProviderOrder(
+      process.env["OPENROUTER_FACT_CHECK_PROVIDER_ORDER"],
+    ),
+    ignore: parseFactCheckProviderIgnore(
+      process.env["OPENROUTER_FACT_CHECK_PROVIDER_IGNORE"],
+    ),
+  });
+
   app.use(
     "/api/v1/stories",
     createStoryFactCheckRouter({
@@ -249,14 +270,24 @@ export function createApp(deps: AppDeps): Express {
             process.env["FACT_CHECK_MAX_TOKENS"],
           ),
           logger,
+          providerRouting: factCheckProviderRouting(),
         }),
       stanceLabeller:
         deps.stanceLabeller ??
         createDefaultStanceLabeller({
-          maxTokens: parseFactCheckMaxTokens(
-            process.env["FACT_CHECK_MAX_TOKENS"],
+          maxTokens:
+            deps.factCheckStanceMaxTokens ??
+            parseFactCheckStanceMaxTokens(
+              process.env["FACT_CHECK_STANCE_MAX_TOKENS"],
+            ),
+          batchSize: parseFactCheckStanceBatchSize(
+            process.env["FACT_CHECK_STANCE_BATCH_SIZE"],
+          ),
+          model: parseFactCheckStanceModel(
+            process.env["FACT_CHECK_STANCE_MODEL"],
           ),
           logger,
+          providerRouting: factCheckProviderRouting(),
         }),
       webSearcher,
       logger,

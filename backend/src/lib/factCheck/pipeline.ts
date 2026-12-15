@@ -5,11 +5,12 @@ import {
   FACT_CHECK_NO_EVIDENCE_EXPLANATION,
   FACT_CHECK_SCORING,
 } from "./config.js";
-import type {
-  ExplainResult,
-  FactChecker,
-  FactCheckLlmUsage,
-  FactCheckStoryInput,
+import {
+  sumFactCheckUsage,
+  type ExplainResult,
+  type FactChecker,
+  type FactCheckLlmUsage,
+  type FactCheckStoryInput,
 } from "./openrouter.js";
 import {
   scoreFactCheck,
@@ -62,6 +63,8 @@ export interface FactCheckPipelineResult {
   droppedOwnSourceCount: number;
   droppedPublisherSiteCount: number;
   siteCounts: FactCheckSiteCounts;
+  /** Stance batches whose sources were labelled IRRELEVANT after failing. */
+  degradedBatches: number;
   usage: FactCheckLlmUsage | null;
 }
 
@@ -74,31 +77,6 @@ export interface FactCheckPipelineInput {
   webSearcher: WebSearcher;
   logger: Logger;
   signal: AbortSignal;
-}
-
-function sumUsage(
-  usages: ReadonlyArray<FactCheckLlmUsage | undefined>,
-): FactCheckLlmUsage | null {
-  const present = usages.filter(
-    (usage): usage is FactCheckLlmUsage => usage !== undefined,
-  );
-  if (present.length === 0) {
-    return null;
-  }
-  const total: FactCheckLlmUsage = {
-    promptTokens: 0,
-    completionTokens: 0,
-    totalTokens: 0,
-  };
-  for (const usage of present) {
-    total.promptTokens += usage.promptTokens;
-    total.completionTokens += usage.completionTokens;
-    total.totalTokens += usage.totalTokens;
-    if (usage.cost !== undefined) {
-      total.cost = (total.cost ?? 0) + usage.cost;
-    }
-  }
-  return total;
 }
 
 function emptySiteCounts(): FactCheckSiteCounts {
@@ -253,6 +231,7 @@ export async function runFactCheckPipeline(
   const stances: SourceStance[] = [];
   let labellerModel: string | null = null;
   let labellerUsage: FactCheckLlmUsage | undefined;
+  let degradedBatches = 0;
   if (candidates.length > 0) {
     const labelled = await input.stanceLabeller.label(
       { claim: stated.claim, sources: candidates },
@@ -271,6 +250,7 @@ export async function runFactCheckPipeline(
     stances.push(...labelled.stances);
     labellerModel = labelled.model ?? null;
     labellerUsage = labelled.usage;
+    degradedBatches = labelled.degradedBatches ?? 0;
   }
 
   let position = 0;
@@ -331,6 +311,7 @@ export async function runFactCheckPipeline(
     droppedOwnSourceCount,
     droppedPublisherSiteCount,
     siteCounts,
-    usage: sumUsage([stated.usage, labellerUsage, explained?.usage]),
+    degradedBatches,
+    usage: sumFactCheckUsage([stated.usage, labellerUsage, explained?.usage]),
   };
 }

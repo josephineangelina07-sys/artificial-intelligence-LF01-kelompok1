@@ -7,12 +7,16 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   DEFAULT_OPENROUTER_REASONING,
   extractChatMessageContent,
+  extractOpenRouterProvider,
   extractOpenRouterUsageFields,
   readOpenRouterConfigFromEnv,
   type OpenRouterCompletionUsage,
   type OpenRouterReasoningConfig,
 } from "../openrouter.js";
-import { DEFAULT_FACT_CHECK_MAX_TOKENS } from "./config.js";
+import {
+  DEFAULT_FACT_CHECK_MAX_TOKENS,
+  type FactCheckProviderRouting,
+} from "./config.js";
 import type {
   CountedStance,
   FactCheckAssessmentValue,
@@ -81,6 +85,8 @@ type OpenRouterNonStreamingParams =
     provider?: {
       require_parameters?: boolean;
       allow_fallbacks?: boolean;
+      order?: string[];
+      ignore?: string[];
     };
   };
 
@@ -144,16 +150,18 @@ function stripPromptDelimiters(text: string): string {
 }
 
 /**
- * Numbered `<source>` blocks for an LLM prompt. `labels` are lines NewsBit
- * sets itself; site, title and snippet are untrusted web content.
+ * Numbered `<source>` blocks for an LLM prompt, starting at `firstIndex`.
+ * `labels` are lines NewsBit sets itself; site, title and snippet are
+ * untrusted web content.
  */
 export function formatSourceBlocks(
   sources: ReadonlyArray<WebSearchResult & { labels?: readonly string[] }>,
+  firstIndex = 1,
 ): string {
   return sources
     .map((source, position) =>
       [
-        `<source index="${position + 1}">`,
+        `<source index="${firstIndex + position}">`,
         ...(source.labels ?? []),
         `site: ${stripPromptDelimiters(source.siteName)}`,
         `title: ${stripPromptDelimiters(source.title)}`,
@@ -206,8 +214,72 @@ function toFactCheckUsage(
   return usage ? extractOpenRouterUsageFields(usage) : undefined;
 }
 
+/** Sums the token counts and cost of several calls; `null` when none reported usage. */
+export function sumFactCheckUsage(
+  usages: ReadonlyArray<FactCheckLlmUsage | undefined>,
+): FactCheckLlmUsage | null {
+  const present = usages.filter(
+    (usage): usage is FactCheckLlmUsage => usage !== undefined,
+  );
+  if (present.length === 0) {
+    return null;
+  }
+  const total: FactCheckLlmUsage = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+  };
+  for (const usage of present) {
+    total.promptTokens += usage.promptTokens;
+    total.completionTokens += usage.completionTokens;
+    total.totalTokens += usage.totalTokens;
+    if (usage.cost !== undefined) {
+      total.cost = (total.cost ?? 0) + usage.cost;
+    }
+  }
+  return total;
+}
+
+export type FactCheckOperation =
+  "factCheckClaim" | "factCheckStance" | "factCheckExplain";
+
+/**
+ * Why a completion that did arrive cannot be used: it hit `max_tokens`
+ * (`length`), is not JSON, or does not match the schema.
+ */
+export type UnusableCompletionReason =
+  "length" | "invalid_json" | "schema_mismatch";
+
+/**
+ * The provider answered, but the output is unusable. Deliberately carries no
+ * model content, so it is safe to log. `provider` is the upstream provider
+ * OpenRouter routed to, `null` when the response did not say.
+ */
+export class UnusableCompletionError extends Error {
+  readonly operation: FactCheckOperation;
+  readonly reason: UnusableCompletionReason;
+  readonly provider: string | null;
+  readonly usage: FactCheckLlmUsage | undefined;
+
+  constructor(
+    operation: FactCheckOperation,
+    reason: UnusableCompletionReason,
+    provider: string | null,
+    usage: FactCheckLlmUsage | undefined,
+  ) {
+    super(
+      `OpenRouter ${operation} output from ${provider ?? "unknown provider"} is unusable: ${reason}`,
+    );
+    this.name = "UnusableCompletionError";
+    this.operation = operation;
+    this.reason = reason;
+    this.provider = provider;
+    this.usage = usage;
+  }
+}
+
 export interface OpenRouterJsonRequest<T> {
-  operation: "factCheckClaim" | "factCheckStance" | "factCheckExplain";
+  operation: FactCheckOperation;
   systemInstruction: string;
   userMessage: string;
   schemaName: string;
@@ -220,17 +292,31 @@ export type OpenRouterJsonCompleter = <T>(
   request: OpenRouterJsonRequest<T>,
 ) => Promise<{ value: T } & FactCheckCallMeta>;
 
-/** One strict JSON-schema completion per call, shared by the FactCheck adapters. */
+export interface OpenRouterJsonCompleterOptions {
+  maxTokens?: number;
+  logger?: Logger;
+  providerRouting?: FactCheckProviderRouting;
+}
+
+/**
+ * Strict JSON-schema completions shared by the FactCheck adapters. An output
+ * that arrived but is unusable (truncated, not JSON, off-schema) is retried
+ * once, since the model or provider sometimes ignores the schema on a single
+ * attempt. Network, HTTP and abort errors are not retried, nor is anything
+ * after the signal fires.
+ */
 export function createOpenRouterJsonCompleter(
   apiKey: string,
   model: string,
-  options: { maxTokens?: number; logger?: Logger },
+  options: OpenRouterJsonCompleterOptions,
 ): OpenRouterJsonCompleter {
   const client = createOpenRouterClient(apiKey);
   const maxTokens = options.maxTokens ?? DEFAULT_FACT_CHECK_MAX_TOKENS;
-  const logger = options.logger;
+  const { logger, providerRouting } = options;
 
-  return async (request) => {
+  async function completeOnce<T>(
+    request: OpenRouterJsonRequest<T>,
+  ): Promise<{ value: T } & FactCheckCallMeta> {
     const params: OpenRouterNonStreamingParams = {
       model,
       messages: [
@@ -247,7 +333,12 @@ export function createOpenRouterJsonCompleter(
       },
       max_tokens: maxTokens,
       reasoning: DEFAULT_OPENROUTER_REASONING,
-      provider: { require_parameters: true, allow_fallbacks: true },
+      provider: {
+        require_parameters: true,
+        allow_fallbacks: true,
+        ...(providerRouting?.order ? { order: providerRouting.order } : {}),
+        ...(providerRouting?.ignore ? { ignore: providerRouting.ignore } : {}),
+      },
       temperature: 0.1,
     };
 
@@ -257,25 +348,87 @@ export function createOpenRouterJsonCompleter(
     );
 
     const usage = toFactCheckUsage(response.usage);
-    if (usage) {
-      logger?.info("OpenRouter completion usage", {
+    const provider = extractOpenRouterProvider(response);
+    const outcome = checkCompletion(request.parser, response);
+    // One line per completion, usable or not, so unusable output can be
+    // counted per provider.
+    logger?.info("OpenRouter completion usage", {
+      operation: request.operation,
+      model,
+      provider,
+      outcome: outcome.success ? "ok" : outcome.reason,
+      ...(usage ?? {}),
+    });
+    if (!outcome.success) {
+      throw new UnusableCompletionError(
+        request.operation,
+        outcome.reason,
+        provider,
+        usage,
+      );
+    }
+    return { value: outcome.value, model, ...(usage ? { usage } : {}) };
+  }
+
+  return async (request) => {
+    try {
+      return await completeOnce(request);
+    } catch (err: unknown) {
+      if (!(err instanceof UnusableCompletionError)) {
+        throw err;
+      }
+      logger?.warn("OpenRouter JSON output unusable; retrying once", {
         operation: request.operation,
         model,
-        ...usage,
+        provider: err.provider,
+        reason: err.reason,
+        ...(err.usage ?? {}),
       });
+      request.signal?.throwIfAborted();
+      try {
+        const retried = await completeOnce(request);
+        const usage = sumFactCheckUsage([err.usage, retried.usage]);
+        return { ...retried, ...(usage ? { usage } : {}) };
+      } catch (retryErr: unknown) {
+        if (!(retryErr instanceof UnusableCompletionError)) {
+          throw retryErr;
+        }
+        throw new UnusableCompletionError(
+          retryErr.operation,
+          retryErr.reason,
+          retryErr.provider,
+          sumFactCheckUsage([err.usage, retryErr.usage]) ?? undefined,
+        );
+      }
     }
-
-    const content = extractChatMessageContent(response);
-    // Malformed JSON or a schema mismatch throws, and the run is refunded.
-    const value = request.parser.parse(JSON.parse(content));
-    return { value, model, ...(usage ? { usage } : {}) };
   };
+}
+
+function checkCompletion<T>(
+  parser: z.ZodType<T>,
+  response: OpenAI.Chat.Completions.ChatCompletion,
+):
+  | { success: true; value: T }
+  | { success: false; reason: UnusableCompletionReason } {
+  if (response.choices.at(0)?.finish_reason === "length") {
+    return { success: false, reason: "length" };
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(extractChatMessageContent(response));
+  } catch {
+    return { success: false, reason: "invalid_json" };
+  }
+  const parsed = parser.safeParse(json);
+  return parsed.success
+    ? { success: true, value: parsed.data }
+    : { success: false, reason: "schema_mismatch" };
 }
 
 export function createOpenRouterFactChecker(
   apiKey: string,
   model: string = DEFAULT_OPENROUTER_MODEL,
-  options: { maxTokens?: number; logger?: Logger } = {},
+  options: OpenRouterJsonCompleterOptions = {},
 ): FactChecker {
   const completeJson = createOpenRouterJsonCompleter(apiKey, model, options);
 
@@ -308,10 +461,9 @@ export function createOpenRouterFactChecker(
   };
 }
 
-export function createDefaultFactChecker(options: {
-  maxTokens?: number;
-  logger?: Logger;
-}): FactChecker {
+export function createDefaultFactChecker(
+  options: OpenRouterJsonCompleterOptions,
+): FactChecker {
   let cached: FactChecker | null = null;
 
   function getChecker(): FactChecker {

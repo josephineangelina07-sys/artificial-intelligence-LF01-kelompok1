@@ -6,7 +6,10 @@ import {
   FACT_CHECK_LEASE_MS,
   FACT_CHECK_TOTAL_BUDGET_MS,
 } from "../lib/factCheck/config.js";
-import type { FactChecker } from "../lib/factCheck/openrouter.js";
+import {
+  UnusableCompletionError,
+  type FactChecker,
+} from "../lib/factCheck/openrouter.js";
 import { runFactCheckPipeline } from "../lib/factCheck/pipeline.js";
 import {
   getRecheckStatus,
@@ -759,6 +762,7 @@ export function createStoryFactCheckRouter(
         droppedOwnSourceCount: result.droppedOwnSourceCount,
         droppedPublisherSiteCount: result.droppedPublisherSiteCount,
         siteCounts: result.siteCounts,
+        degradedBatches: result.degradedBatches,
         claimModel: result.models.claim,
         labellerModel: result.models.labeller,
         explainerModel: result.models.explainer,
@@ -769,6 +773,13 @@ export function createStoryFactCheckRouter(
       deps.logger.error("Fact-check failed", {
         storyId: story.id,
         errorName: err instanceof Error ? err.name : "UnknownError",
+        ...(err instanceof UnusableCompletionError
+          ? {
+              operation: err.operation,
+              reason: err.reason,
+              provider: err.provider,
+            }
+          : {}),
       });
 
       // Refund only if the claim was still ours; if it was reclaimed, the

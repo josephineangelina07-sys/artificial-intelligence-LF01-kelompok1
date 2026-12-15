@@ -18,14 +18,17 @@ import {
   FACT_CHECK_NO_EVIDENCE_EXPLANATION,
   FACT_CHECK_TOTAL_BUDGET_MS,
 } from "../src/lib/factCheck/config.js";
-import type {
-  ExplainResult,
-  FactChecker,
-  StateClaimResult,
+import {
+  UnusableCompletionError,
+  type ExplainResult,
+  type FactChecker,
+  type OpenRouterJsonCompleter,
+  type StateClaimResult,
 } from "../src/lib/factCheck/openrouter.js";
-import type {
-  SourceStance,
-  StanceLabeller,
+import {
+  createStanceLabeller,
+  type SourceStance,
+  type StanceLabeller,
 } from "../src/lib/factCheck/stanceLabeller.js";
 import type {
   WebSearcher,
@@ -496,6 +499,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
           CONTRADICTS: { TIER_1: 0, TIER_2: 0, UNKNOWN: 0 },
           IRRELEVANT: { TIER_1: 0, TIER_2: 0, UNKNOWN: 0 },
         },
+        degradedBatches: 0,
         claimModel: "fake-model",
         labellerModel: "fake-labeller",
         explainerModel: "fake-explainer",
@@ -1415,6 +1419,135 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(completedLog(infos)).toMatchObject({
         generalResultCount: 1,
         factCheckerResultCount: 0,
+      });
+    });
+  });
+
+  describe("batched stance labelling", () => {
+    /**
+     * A JSON completer behind the real stance labeller: batches whose first
+     * source index is in `failingFirstIndices` come back unusable (after the
+     * completer's own retry), every other source SUPPORTS the claim.
+     */
+    function createBatchLabeller(
+      failingFirstIndices: readonly number[],
+      logger: Logger,
+    ): StanceLabeller {
+      const completeJson: OpenRouterJsonCompleter = async (jsonRequest) => {
+        const indices = [
+          ...jsonRequest.userMessage.matchAll(/<source index="(\d+)">/g),
+        ].map((match) => Number(match[1]));
+        if (failingFirstIndices.includes(indices[0])) {
+          throw new UnusableCompletionError(
+            "factCheckStance",
+            "length",
+            "FlakyProvider",
+            { promptTokens: 400, completionTokens: 4096, totalTokens: 4496 },
+          );
+        }
+        return {
+          value: jsonRequest.parser.parse({
+            labels: indices.map((index) => ({ index, stance: "SUPPORTS" })),
+          }),
+          model: "fake-labeller",
+          usage: { promptTokens: 200, completionTokens: 10, totalTokens: 210 },
+        };
+      };
+      return createStanceLabeller(completeJson, {
+        model: "fake-labeller",
+        logger,
+      });
+    }
+
+    // Six sites: batch 0 holds the four Tier 1/2 sites, batch 1 two blogs.
+    const SIX_SITES = pages(REUTERS, AP_NEWS, KOMPAS, TEMPO, blog(5), blog(6));
+
+    it("still returns 201 with a result when one batch fails, labelling its sources irrelevant and logging degradedBatches", async () => {
+      const { storyId } = await seedStory();
+      const { logger, infos, warns } = createRecordingLogger();
+      const app = buildApp({
+        stanceLabeller: createBatchLabeller([5], logger),
+        webSearcher: createFakeWebSearcher(SIX_SITES),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck).toMatchObject({
+        assessment: "SUPPORTED",
+        confidence: "HIGH",
+      });
+      expect(
+        res.body.data.factCheck.evidence.map((e: { url: string }) => e.url),
+      ).toEqual([REUTERS, AP_NEWS, KOMPAS, TEMPO]);
+      expect(await quotaUsed(userAId)).toBe(3);
+      expect(
+        infos.find((e) => e.message === "Fact-check completed")?.context,
+      ).toMatchObject({
+        degradedBatches: 1,
+        labellerModel: "fake-labeller",
+        siteCounts: {
+          SUPPORTS: { TIER_1: 2, TIER_2: 2, UNKNOWN: 0 },
+          IRRELEVANT: { TIER_1: 0, TIER_2: 0, UNKNOWN: 2 },
+        },
+        // 120 claim + 210 good batch + 4496 failed batch + 360 explain.
+        totalTokens: 5186,
+      });
+      expect(warns).toContainEqual({
+        message: "Stance batch failed; its sources count as IRRELEVANT",
+        context: {
+          model: "fake-labeller",
+          batchIndex: 1,
+          sourceCount: 2,
+          reason: "length",
+          provider: "FlakyProvider",
+        },
+      });
+      const allLogs = JSON.stringify([...infos, ...warns]);
+      expect(allLogs).not.toContain(CLAIM);
+      expect(allLogs).not.toContain(SECRET_SNIPPET);
+    });
+
+    it("logs degradedBatches 0 when every batch is labelled", async () => {
+      const { storyId } = await seedStory();
+      const { logger, infos } = createRecordingLogger();
+      const app = buildApp({
+        stanceLabeller: createBatchLabeller([], logger),
+        webSearcher: createFakeWebSearcher(SIX_SITES),
+        logger,
+      });
+
+      expect((await post(app, storyId)).status).toBe(201);
+      expect(
+        infos.find((e) => e.message === "Fact-check completed")?.context,
+      ).toMatchObject({ degradedBatches: 0 });
+    });
+
+    it("fails with 502, refunds and logs the failing operation, reason and provider when every batch fails", async () => {
+      const { storyId } = await seedStory();
+      const { logger, errors } = createRecordingLogger();
+      const app = buildApp({
+        stanceLabeller: createBatchLabeller([1, 5], logger),
+        webSearcher: createFakeWebSearcher(SIX_SITES),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(502);
+      expect(res.body.error.code).toBe("AI_PROVIDER_ERROR");
+      expect(await quotaUsed(userAId)).toBe(0);
+      expect(await prisma.factCheck.count()).toBe(0);
+      expect(errors).toContainEqual({
+        message: "Fact-check failed",
+        context: {
+          storyId,
+          errorName: "UnusableCompletionError",
+          operation: "factCheckStance",
+          reason: "length",
+          provider: "FlakyProvider",
+        },
       });
     });
   });
