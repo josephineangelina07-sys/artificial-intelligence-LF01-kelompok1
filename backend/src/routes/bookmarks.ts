@@ -70,9 +70,13 @@ export function createBookmarksRouter(deps: BookmarksRouterDeps): Router {
     const { page, limit, skip } = resolvePaging(parsed.data);
     const where: Prisma.BookmarkWhereInput = {
       userId,
-      ...(parsed.data.topic !== undefined
-        ? { story: { topic: { slug: parsed.data.topic } } }
-        : {}),
+      // An expired Custom Digest's Stories vanish before they are deleted.
+      story: {
+        ...visibleStoryWhere(userId, deps.now()),
+        ...(parsed.data.topic !== undefined
+          ? { topic: { slug: parsed.data.topic } }
+          : {}),
+      },
     };
 
     const [total, bookmarks] = await Promise.all([

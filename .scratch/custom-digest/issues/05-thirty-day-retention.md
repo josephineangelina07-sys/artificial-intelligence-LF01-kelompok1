@@ -4,9 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Reads treat an expired Custom Digest and its Stories as not found (tested by moving the injected clock forward), before physical deletion
-- [ ] The existing secret-protected internal ingest trigger deletes expired Custom Digests and their cascades; a cleanup failure is logged and never fails the ingest
-- [ ] Retention days are configurable (default 30)
-- [ ] Frontend list shows "kedaluwarsa dalam N hari"; the countdown lives in a pure lib module with tests
+- [x] Reads treat an expired Custom Digest and its Stories as not found (tested by moving the injected clock forward), before physical deletion
+- [x] The existing secret-protected internal ingest trigger deletes expired Custom Digests and their cascades; a cleanup failure is logged and never fails the ingest
+- [x] Retention days are configurable (default 30)
+- [x] Frontend list shows "kedaluwarsa dalam N hari"; the countdown lives in a pure lib module with tests

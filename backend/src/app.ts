@@ -316,7 +316,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     "/api/v1/history",
     requireAuth,
-    createHistoryRouter({ prisma: deps.prisma }),
+    createHistoryRouter({ prisma: deps.prisma, now }),
   );
 
   app.use(

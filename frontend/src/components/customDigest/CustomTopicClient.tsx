@@ -16,6 +16,7 @@ import {
   CUSTOM_DIGEST_POLL_INTERVAL_MS,
   CUSTOM_TOPIC_MAX_LENGTH,
   describeCustomDigestFailure,
+  formatCustomDigestExpiry,
   formatCustomTopicCost,
   isCustomDigestInProgress,
   normalizeCustomTopicInput,
@@ -36,6 +37,8 @@ const PAGE_PATH = "/topik-kustom";
 export function CustomTopicClient() {
   const { status, accessToken, signInWithGoogle } = useAuth();
   const [list, setList] = useState<CustomDigestList | null>(null);
+  // When the list was last read, so the expiry countdown uses a stable time.
+  const [listReadAt, setListReadAt] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [subject, setSubject] = useState("");
@@ -49,6 +52,7 @@ export function CustomTopicClient() {
     try {
       const res = await getCustomDigests(accessToken);
       setList(res);
+      setListReadAt(Date.now());
       setLoadError(null);
     } catch (err: unknown) {
       setLoadError(
@@ -271,6 +275,16 @@ export function CustomTopicClient() {
                         <p className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.06em] text-ink-soft">
                           {formatWibShortDate(item.date)} ·{" "}
                           {formatWibTime(item.requestedAt)}
+                          {item.status === "FAILED" ? null : (
+                            <>
+                              {" "}
+                              ·{" "}
+                              {formatCustomDigestExpiry(
+                                item.expiresAt,
+                                new Date(listReadAt),
+                              )}
+                            </>
+                          )}
                         </p>
                         {item.status === "FAILED" ? (
                           <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">

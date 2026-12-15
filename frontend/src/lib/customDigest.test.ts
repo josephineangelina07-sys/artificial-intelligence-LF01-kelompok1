@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   describeCustomDigestFailure,
   describeCustomDigestStatus,
+  formatCustomDigestExpiry,
   formatCustomTopicCost,
   isCustomDigestInProgress,
   normalizeCustomTopicInput,
@@ -130,5 +131,37 @@ describe("Custom Topic affordability", () => {
       UNLIMITED_QUOTA_NOTE,
     );
     assert.equal(formatCustomTopicCost(5, quota), "Biaya 5 kuota · sisa 10");
+  });
+});
+
+describe("formatCustomDigestExpiry", () => {
+  const now = new Date("2026-12-16T03:00:00.000Z");
+  const inDays = (days: number) =>
+    new Date(now.getTime() + days * 24 * 60 * 60_000).toISOString();
+
+  it("counts whole days left, rounding up", () => {
+    assert.equal(
+      formatCustomDigestExpiry(inDays(30), now),
+      "kedaluwarsa dalam 30 hari",
+    );
+    assert.equal(
+      formatCustomDigestExpiry(inDays(2.5), now),
+      "kedaluwarsa dalam 3 hari",
+    );
+  });
+
+  it("says tomorrow, then today, near the end", () => {
+    assert.equal(
+      formatCustomDigestExpiry(inDays(1.5), now),
+      "kedaluwarsa besok",
+    );
+    assert.equal(
+      formatCustomDigestExpiry(inDays(0.5), now),
+      "kedaluwarsa hari ini",
+    );
+    assert.equal(
+      formatCustomDigestExpiry(inDays(-1), now),
+      "kedaluwarsa hari ini",
+    );
   });
 });

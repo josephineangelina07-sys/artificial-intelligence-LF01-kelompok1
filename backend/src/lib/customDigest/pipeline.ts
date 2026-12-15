@@ -426,3 +426,39 @@ export async function runCustomDigest(
     }
   }
 }
+
+/**
+ * Deletes every Custom Digest past its `expiresAt`, with its Stories,
+ * SourceArticles and everything attached to them (cascades). Returns how many
+ * were deleted. Never logs subjects.
+ */
+export async function deleteExpiredCustomDigests(
+  deps: Pick<RunCustomDigestDeps, "prisma" | "now">,
+): Promise<number> {
+  const deleted = await deps.prisma.customDigest.deleteMany({
+    where: { expiresAt: { lte: deps.now() } },
+  });
+  return deleted.count;
+}
+
+/**
+ * Housekeeping run by the internal ingest trigger: fails abandoned requests
+ * and deletes expired Custom Digests. Logs and swallows any failure, so it
+ * never fails the ingest.
+ */
+export async function runCustomDigestHousekeeping(
+  deps: Pick<RunCustomDigestDeps, "prisma" | "logger" | "now">,
+): Promise<void> {
+  try {
+    const abandoned = await failAbandonedCustomDigests(deps);
+    const deleted = await deleteExpiredCustomDigests(deps);
+    deps.logger.info("Custom Digest housekeeping finished", {
+      abandoned,
+      deleted,
+    });
+  } catch (err: unknown) {
+    deps.logger.error("Custom Digest housekeeping failed", {
+      errorName: err instanceof Error ? err.name : "UnknownError",
+    });
+  }
+}
