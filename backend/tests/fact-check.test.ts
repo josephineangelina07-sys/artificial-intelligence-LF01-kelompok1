@@ -121,6 +121,21 @@ function pages(...urls: string[]): WebSearchResult[] {
 
 const blog = (n: number) => `https://www.blog${n}.org/berita/${n}`;
 
+const LIPUTAN6_CEK_FAKTA =
+  "https://www.liputan6.com/cek-fakta/read/6000001/cek-fakta-bi-rate";
+const TEMPO_CEK_FAKTA = "https://cekfakta.tempo.co/fakta/3001/bi-rate";
+
+/** Hosts of the Tier 1 fact-checker entries of the Source Tier list. */
+const FACT_CHECKER_DOMAINS = [
+  "cekfakta.tempo.co",
+  "cekfakta.kompas.com",
+  "liputan6.com",
+  "turnbackhoax.id",
+  "cekfakta.com",
+  "factcheck.afp.com",
+  "periksafakta.afp.com",
+];
+
 interface FakeFactChecker extends FactChecker {
   stateClaim: ReturnType<typeof vi.fn<FactChecker["stateClaim"]>>;
   explain: ReturnType<typeof vi.fn<FactChecker["explain"]>>;
@@ -166,11 +181,20 @@ function createFakeStanceLabeller(
   };
 }
 
-function createFakeWebSearcher(results: WebSearchResult[]): WebSearcher & {
+/**
+ * Answers the general search with `results` and the fact-checker search
+ * (the one restricted by `includeDomains`) with `factCheckerResults`.
+ */
+function createFakeWebSearcher(
+  results: WebSearchResult[],
+  factCheckerResults: WebSearchResult[] = [],
+): WebSearcher & {
   search: ReturnType<typeof vi.fn<WebSearcher["search"]>>;
 } {
   return {
-    search: vi.fn<WebSearcher["search"]>(async () => results),
+    search: vi.fn<WebSearcher["search"]>(async (_query, options) =>
+      options.includeDomains ? factCheckerResults : results,
+    ),
   };
 }
 
@@ -444,7 +468,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         storyId,
         assessment: "SUPPORTED",
         confidence: "LOW",
-        webResultCount: 2,
+        generalResultCount: 2,
+        factCheckerResultCount: 0,
         evidenceCount: 2,
         droppedOwnSourceCount: 0,
         droppedPublisherSiteCount: 0,
@@ -945,14 +970,15 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(
         infos.find((e) => e.message === "Fact-check completed")?.context,
       ).toMatchObject({
-        webResultCount: 3,
+        generalResultCount: 3,
+        factCheckerResultCount: 0,
         droppedOwnSourceCount: 2,
         droppedPublisherSiteCount: 2,
         evidenceCount: 1,
       });
     });
 
-    it("asks the web search to exclude the registrable domain of every Publisher site covering the Story", async () => {
+    it("runs a general search excluding the registrable domain of every Publisher site covering the Story, and a fact-checker search with the same query", async () => {
       const { storyId } = await seedStory({
         sourceUrls: [
           "https://www.cnnindonesia.com/ekonomi/bi-rate-6-persen",
@@ -968,17 +994,30 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       const res = await post(app, storyId);
 
       expect(res.status).toBe(201);
-      expect(searcher.search.mock.calls).toHaveLength(1);
-      const [, searchOptions] = searcher.search.mock.calls[0];
-      expect(searchOptions).toEqual({
-        signal: expect.any(AbortSignal),
-        excludeDomains: [
-          "cnnindonesia.com",
-          "detik.com",
-          "republika.co.id",
-          "203.0.113.7",
-        ],
-      });
+      expect(searcher.search.mock.calls).toHaveLength(2);
+      expect(searcher.search.mock.calls).toEqual(
+        expect.arrayContaining([
+          [
+            "bi rate 6 persen",
+            {
+              signal: expect.any(AbortSignal),
+              excludeDomains: [
+                "cnnindonesia.com",
+                "detik.com",
+                "republika.co.id",
+                "203.0.113.7",
+              ],
+            },
+          ],
+          [
+            "bi rate 6 persen",
+            {
+              signal: expect.any(AbortSignal),
+              includeDomains: FACT_CHECKER_DOMAINS,
+            },
+          ],
+        ]),
+      );
     });
 
     it("never cites another page on a Publisher's domain or a subdomain of it, and counts the drops", async () => {
@@ -1020,7 +1059,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(
         infos.find((e) => e.message === "Fact-check completed")?.context,
       ).toMatchObject({
-        webResultCount: 6,
+        generalResultCount: 6,
+        factCheckerResultCount: 0,
         droppedOwnSourceCount: 4,
         droppedPublisherSiteCount: 3,
         evidenceCount: 2,
@@ -1115,6 +1155,218 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
     });
   });
 
+  describe("fact-checker search", () => {
+    function completedLog(infos: LogEntry[]) {
+      return infos.find((e) => e.message === "Fact-check completed")?.context;
+    }
+
+    it("labels, counts and returns a fact-checker result found only by the fact-checker search", async () => {
+      const { storyId } = await seedStory();
+      const { logger, infos, warns } = createRecordingLogger();
+      const factChecker = createFakeFactChecker();
+      const stanceLabeller = createFakeStanceLabeller({
+        [LIPUTAN6_CEK_FAKTA]: "CONTRADICTS",
+      });
+      const app = buildApp({
+        factChecker,
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher(
+          pages(blog(1), blog(2)),
+          pages(LIPUTAN6_CEK_FAKTA),
+        ),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(
+        stanceLabeller.label.mock.calls[0][0].sources.map((e) => e.url),
+      ).toEqual([LIPUTAN6_CEK_FAKTA, blog(1), blog(2)]);
+      expect(res.body.data.factCheck.evidence).toContainEqual({
+        title: "Hasil 1",
+        url: LIPUTAN6_CEK_FAKTA,
+        siteName: "liputan6.com",
+        stance: "CONTRADICTS",
+        tier: "TIER_1",
+        isFactChecker: true,
+      });
+      expect(res.body.data.factCheck).toMatchObject({
+        assessment: "CONTRADICTED",
+        confidence: "LOW",
+      });
+      expect(factChecker.explain.mock.calls[0][0].sources).toContainEqual(
+        expect.objectContaining({
+          url: LIPUTAN6_CEK_FAKTA,
+          isFactChecker: true,
+        }),
+      );
+      expect(completedLog(infos)).toMatchObject({
+        generalResultCount: 2,
+        factCheckerResultCount: 1,
+        evidenceCount: 3,
+        siteCounts: {
+          SUPPORTS: { TIER_1: 0, TIER_2: 0, UNKNOWN: 2 },
+          CONTRADICTS: { TIER_1: 1, TIER_2: 0, UNKNOWN: 0 },
+          IRRELEVANT: { TIER_1: 0, TIER_2: 0, UNKNOWN: 0 },
+        },
+      });
+      expect(warns).toEqual([]);
+    });
+
+    it("labels a page found by both searches once, after normalising its URL", async () => {
+      const { storyId } = await seedStory();
+      const { logger, infos } = createRecordingLogger();
+      const stanceLabeller = createFakeStanceLabeller();
+      const app = buildApp({
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher(
+          pages(`${TEMPO_CEK_FAKTA}/?utm_source=x`, blog(2)),
+          pages(TEMPO_CEK_FAKTA),
+        ),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(
+        stanceLabeller.label.mock.calls[0][0].sources.map((e) => e.url),
+      ).toEqual([TEMPO_CEK_FAKTA, blog(2)]);
+      expect(
+        res.body.data.factCheck.evidence.map(
+          (e: { url: string; isFactChecker: boolean }) => [
+            e.url,
+            e.isFactChecker,
+          ],
+        ),
+      ).toEqual([
+        [TEMPO_CEK_FAKTA, true],
+        [blog(2), false],
+      ]);
+      expect(completedLog(infos)).toMatchObject({
+        generalResultCount: 2,
+        factCheckerResultCount: 1,
+        evidenceCount: 2,
+      });
+    });
+
+    it("keeps fact-checker results first when the 12-site cap applies", async () => {
+      const { storyId } = await seedStory();
+      const stanceLabeller = createFakeStanceLabeller();
+      const generalResults = Array.from({ length: 14 }, (_, idx) =>
+        webResult(idx + 1),
+      );
+      const app = buildApp({
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher(
+          generalResults,
+          pages(LIPUTAN6_CEK_FAKTA, TEMPO_CEK_FAKTA),
+        ),
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      const labelledUrls = stanceLabeller.label.mock.calls[0][0].sources.map(
+        (e) => e.url,
+      );
+      expect(labelledUrls).toHaveLength(12);
+      expect(labelledUrls.slice(0, 2)).toEqual([
+        LIPUTAN6_CEK_FAKTA,
+        TEMPO_CEK_FAKTA,
+      ]);
+      expect(labelledUrls).not.toContain(blog(11));
+      const evidenceUrls = res.body.data.factCheck.evidence.map(
+        (e: { url: string }) => e.url,
+      );
+      expect(evidenceUrls).toHaveLength(12);
+      expect(evidenceUrls).toEqual(
+        expect.arrayContaining([LIPUTAN6_CEK_FAKTA, TEMPO_CEK_FAKTA]),
+      );
+    });
+
+    it("drops fact-checker results on the Story's own Publisher sites", async () => {
+      const { storyId } = await seedStory({
+        sourceUrls: ["https://www.liputan6.com/bisnis/read/6000000/bi-rate"],
+      });
+      const { logger, infos } = createRecordingLogger();
+      const stanceLabeller = createFakeStanceLabeller();
+      const app = buildApp({
+        stanceLabeller,
+        webSearcher: createFakeWebSearcher(
+          pages(blog(1)),
+          pages(LIPUTAN6_CEK_FAKTA, TEMPO_CEK_FAKTA),
+        ),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(
+        stanceLabeller.label.mock.calls[0][0].sources.map((e) => e.url),
+      ).toEqual([TEMPO_CEK_FAKTA, blog(1)]);
+      expect(completedLog(infos)).toMatchObject({
+        droppedOwnSourceCount: 1,
+        droppedPublisherSiteCount: 1,
+      });
+    });
+
+    it("completes on the general results alone with a warn log when the fact-checker search fails, spending one unit", async () => {
+      const { storyId } = await seedStory();
+      const { logger, infos, warns } = createRecordingLogger();
+      const webSearcher = {
+        search: vi.fn<WebSearcher["search"]>(async (_query, options) => {
+          if (options.includeDomains) {
+            throw new Error("tavily 429");
+          }
+          return pages(blog(1), REUTERS);
+        }),
+      };
+      const app = buildApp({ webSearcher, logger });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(
+        res.body.data.factCheck.evidence.map((e: { url: string }) => e.url),
+      ).toEqual([REUTERS, blog(1)]);
+      expect(await quotaUsed(userAId)).toBe(1);
+      expect(warns).toContainEqual({
+        message: "Fact-checker search failed",
+        context: { storyId, errorName: "Error" },
+      });
+      expect(completedLog(infos)).toMatchObject({
+        generalResultCount: 2,
+        factCheckerResultCount: null,
+        evidenceCount: 2,
+      });
+    });
+
+    it("completes on the general results alone with a warn log when the fact-checker search returns nothing", async () => {
+      const { storyId } = await seedStory();
+      const { logger, infos, warns } = createRecordingLogger();
+      const app = buildApp({
+        webSearcher: createFakeWebSearcher(pages(blog(1)), []),
+        logger,
+      });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.factCheck.evidence).toHaveLength(1);
+      expect(warns).toContainEqual({
+        message: "Fact-checker search returned no results",
+        context: { storyId },
+      });
+      expect(completedLog(infos)).toMatchObject({
+        generalResultCount: 1,
+        factCheckerResultCount: 0,
+      });
+    });
+  });
+
   describe("failures", () => {
     function failingStateClaim() {
       const factChecker = createFakeFactChecker();
@@ -1159,9 +1411,25 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       };
     }
 
+    function failingGeneralSearch() {
+      const webSearcher: WebSearcher = {
+        search: vi.fn<WebSearcher["search"]>(async (_query, options) => {
+          if (options.includeDomains) {
+            return pages(LIPUTAN6_CEK_FAKTA);
+          }
+          throw new Error("tavily 432");
+        }),
+      };
+      return { factChecker: createFakeFactChecker(), webSearcher };
+    }
+
     it.each([
       ["stateClaim throws", failingStateClaim],
       ["the web search throws", failingSearch],
+      [
+        "the general search throws while the fact-checker search succeeds",
+        failingGeneralSearch,
+      ],
       ["the stance labeller throws", failingLabeller],
       ["explain throws", failingExplain],
       ["the explanation is empty after sanitising", emptyExplanation],

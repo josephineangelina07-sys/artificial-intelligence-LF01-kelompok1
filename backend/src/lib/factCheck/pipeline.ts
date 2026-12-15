@@ -20,6 +20,7 @@ import {
   type ScoredSite,
 } from "./scoring.js";
 import {
+  FACT_CHECKER_SEARCH_DOMAINS,
   SOURCE_TIERS,
   sourceTierOfUrl,
   type SourceTier,
@@ -54,7 +55,10 @@ export interface FactCheckPipelineResult {
     labeller: string | null;
     explainer: string | null;
   };
-  webResultCount: number;
+  /** Results from the general search, which excludes the Publisher sites. */
+  generalResultCount: number;
+  /** Results from the fact-checker search; `null` when it failed. */
+  factCheckerResultCount: number | null;
   droppedOwnSourceCount: number;
   droppedPublisherSiteCount: number;
   siteCounts: FactCheckSiteCounts;
@@ -121,6 +125,35 @@ function dedupeByUrl(results: readonly WebSearchResult[]): WebSearchResult[] {
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * The search restricted to fact-checker sites. It only adds evidence, so a
+ * failure or an empty result is logged and the run goes on without it.
+ */
+async function searchFactCheckers(
+  input: FactCheckPipelineInput,
+  query: string,
+): Promise<WebSearchResult[] | null> {
+  let results: WebSearchResult[];
+  try {
+    results = await input.webSearcher.search(query, {
+      signal: input.signal,
+      includeDomains: FACT_CHECKER_SEARCH_DOMAINS,
+    });
+  } catch (err: unknown) {
+    input.logger.warn("Fact-checker search failed", {
+      storyId: input.storyId,
+      errorName: err instanceof Error ? err.name : "UnknownError",
+    });
+    return null;
+  }
+  if (results.length === 0) {
+    input.logger.warn("Fact-checker search returned no results", {
+      storyId: input.storyId,
+    });
+  }
+  return results;
 }
 
 /**
@@ -199,13 +232,22 @@ export async function runFactCheckPipeline(
   ];
 
   const stated = await input.factChecker.stateClaim(input.story, { signal });
-  const searched = await input.webSearcher.search(stated.query, {
-    signal,
-    excludeDomains: publisherDomains,
-  });
+  // Fact-checker articles often rank low in a general search, so a second
+  // search covers only fact-checker sites. Its results go first, so they
+  // survive the site cap and win de-duplication.
+  const [generalResults, factCheckerResults] = await Promise.all([
+    input.webSearcher.search(stated.query, {
+      signal,
+      excludeDomains: publisherDomains,
+    }),
+    searchFactCheckers(input, stated.query),
+  ]);
 
   const { sites, droppedOwnSourceCount, droppedPublisherSiteCount } =
-    groupIndependentSites(searched, publisherDomains);
+    groupIndependentSites(
+      [...(factCheckerResults ?? []), ...generalResults],
+      publisherDomains,
+    );
   const candidates = sites.flatMap(([, pages]) => pages);
 
   const stances: SourceStance[] = [];
@@ -284,7 +326,8 @@ export async function runFactCheckPipeline(
       labeller: labellerModel,
       explainer: explained?.model ?? null,
     },
-    webResultCount: searched.length,
+    generalResultCount: generalResults.length,
+    factCheckerResultCount: factCheckerResults?.length ?? null,
     droppedOwnSourceCount,
     droppedPublisherSiteCount,
     siteCounts,

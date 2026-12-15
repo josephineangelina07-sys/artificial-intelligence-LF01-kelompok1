@@ -108,3 +108,17 @@ export function sourceTierOfUrl(rawUrl: string): SourceTierMatch {
     ? { tier: entry.tier, isFactChecker: entry.isFactChecker }
     : UNKNOWN_SOURCE;
 }
+
+/**
+ * Hosts for the fact-checker search (Tavily `include_domains` takes domains,
+ * not paths). A desk entry contributes its whole host, so this search can
+ * also return non-desk pages of that newsroom; `sourceTierOfUrl` decides
+ * per result whether it is a fact-checker.
+ */
+export const FACT_CHECKER_SEARCH_DOMAINS: readonly string[] = [
+  ...new Set(
+    SOURCE_TIER_ENTRIES.filter((entry) => entry.isFactChecker).map((entry) =>
+      "site" in entry ? entry.site : entry.host,
+    ),
+  ),
+];
