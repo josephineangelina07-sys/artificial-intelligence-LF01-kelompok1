@@ -103,8 +103,8 @@ describe("FactCheck summary on Story cards and the Storyline link", () => {
     });
   }
 
-  /** A COMPLETED row written by the release before ADR-0014. */
-  async function seedVerdictFactCheck(storyId: string): Promise<void> {
+  /** A corrupt COMPLETED row with no Assessment. */
+  async function seedCorruptFactCheck(storyId: string): Promise<void> {
     await prisma.factCheck.create({
       data: {
         storyId,
@@ -112,7 +112,6 @@ describe("FactCheck summary on Story cards and the Storyline link", () => {
         leaseExpiresAt: fixedNow,
         storyUpdatedAtChecked: fixedNow,
         claim: "Klaim lama.",
-        verdict: "VERIFIED",
         explanation: "Penjelasan lama.",
         completedAt: fixedNow,
       },
@@ -146,12 +145,12 @@ describe("FactCheck summary on Story cards and the Storyline link", () => {
         digestId,
         title: "Inflasi Cek Empat",
       });
-      const legacy = await seedStory({ digestId, title: "Inflasi Cek Lima" });
+      const corrupt = await seedStory({ digestId, title: "Inflasi Cek Lima" });
       await seedCompletedFactCheck(checked, "CONTRADICTED", "MEDIUM");
       await seedCompletedFactCheck(unclear, "UNCLEAR", null);
       await seedPendingFactCheck(pending);
-      await seedVerdictFactCheck(legacy);
-      return { checked, unclear, pending, unchecked, legacy };
+      await seedCorruptFactCheck(corrupt);
+      return { checked, unclear, pending, unchecked, corrupt };
     }
 
     function expectedSummaries(ids: Awaited<ReturnType<typeof seedCards>>) {
@@ -160,7 +159,7 @@ describe("FactCheck summary on Story cards and the Storyline link", () => {
         [ids.unclear]: { assessment: "UNCLEAR", confidence: null },
         [ids.pending]: null,
         [ids.unchecked]: null,
-        [ids.legacy]: null,
+        [ids.corrupt]: null,
       };
     }
 
@@ -175,7 +174,6 @@ describe("FactCheck summary on Story cards and the Storyline link", () => {
       expect(summariesById(res.body.data.items)).toEqual(
         expectedSummaries(ids),
       );
-      expect(res.body.data.items[0]).not.toHaveProperty("factCheckVerdict");
     });
 
     it("sets the summary on search cards from COMPLETED rows with an Assessment only", async () => {
@@ -258,7 +256,7 @@ describe("FactCheck summary on Story cards and the Storyline link", () => {
       });
     });
 
-    it("is null when the previous Story only has a verdict row from the previous release", async () => {
+    it("is null when the previous Story only has a COMPLETED row with no Assessment", async () => {
       const previous = await seedStory({
         digestId: await seedDigest("2026-12-13"),
         title: "Kemarin",
@@ -268,7 +266,7 @@ describe("FactCheck summary on Story cards and the Storyline link", () => {
         title: "Hari ini",
         previousStoryId: previous,
       });
-      await seedVerdictFactCheck(previous);
+      await seedCorruptFactCheck(previous);
 
       const res = await getFactCheck(current);
 
