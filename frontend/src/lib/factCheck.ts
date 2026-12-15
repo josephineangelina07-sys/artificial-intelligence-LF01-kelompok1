@@ -1,8 +1,10 @@
 import type {
   FactCheck,
+  FactCheckAssessment,
+  FactCheckConfidence,
   FactCheckPendingResult,
   FactCheckRunResult,
-  FactCheckVerdict,
+  FactCheckSummary,
 } from "./api/types.ts";
 
 /** How often the Story page re-reads a FactCheck while it is `pending`. */
@@ -16,23 +18,92 @@ export function isFactCheckPendingResponse(
 }
 
 export type FactCheckTone = "positive" | "caution" | "negative" | "neutral";
-export type FactCheckIcon = "check" | "info" | "alert" | "help";
+export type FactCheckIcon = "check" | "scale" | "alert" | "help";
 
-export interface VerdictDisplay {
+export interface AssessmentDisplay {
+  /** Full label, used on the Story page and in accessible names. */
   label: string;
+  /** Compact label for the Story card pill. */
+  shortLabel: string;
   tone: FactCheckTone;
   icon: FactCheckIcon;
 }
 
-const VERDICT_DISPLAY: Record<FactCheckVerdict, VerdictDisplay> = {
-  VERIFIED: { label: "Terkonfirmasi", tone: "positive", icon: "check" },
-  NEEDS_CONTEXT: { label: "Perlu konteks", tone: "caution", icon: "info" },
-  MISLEADING: { label: "Menyesatkan", tone: "negative", icon: "alert" },
-  UNVERIFIED: { label: "Belum terverifikasi", tone: "neutral", icon: "help" },
+const ASSESSMENT_DISPLAY: Record<FactCheckAssessment, AssessmentDisplay> = {
+  SUPPORTED: {
+    label: "Didukung sumber",
+    shortLabel: "Didukung",
+    tone: "positive",
+    icon: "check",
+  },
+  DISPUTED: {
+    label: "Diperdebatkan",
+    shortLabel: "Diperdebatkan",
+    tone: "caution",
+    icon: "scale",
+  },
+  CONTRADICTED: {
+    label: "Dibantah sumber",
+    shortLabel: "Dibantah",
+    tone: "negative",
+    icon: "alert",
+  },
+  UNCLEAR: {
+    label: "Belum jelas",
+    shortLabel: "Belum jelas",
+    tone: "neutral",
+    icon: "help",
+  },
 };
 
-export function getVerdictDisplay(verdict: FactCheckVerdict): VerdictDisplay {
-  return VERDICT_DISPLAY[verdict] ?? VERDICT_DISPLAY.UNVERIFIED;
+export function getAssessmentDisplay(
+  assessment: FactCheckAssessment,
+): AssessmentDisplay {
+  return ASSESSMENT_DISPLAY[assessment] ?? ASSESSMENT_DISPLAY.UNCLEAR;
+}
+
+const CONFIDENCE_LABELS: Record<FactCheckConfidence, string> = {
+  HIGH: "Tinggi",
+  MEDIUM: "Sedang",
+  LOW: "Rendah",
+};
+
+/** "Tinggi" / "Sedang" / "Rendah"; never a percentage. */
+export function getConfidenceLabel(confidence: FactCheckConfidence): string {
+  return CONFIDENCE_LABELS[confidence] ?? CONFIDENCE_LABELS.LOW;
+}
+
+/**
+ * The Confidence to show, or null. An UNCLEAR Assessment never carries one,
+ * even if a malformed payload sends it.
+ */
+function shownConfidence({
+  assessment,
+  confidence,
+}: FactCheckSummary): FactCheckConfidence | null {
+  return assessment === "UNCLEAR" ? null : confidence;
+}
+
+/** Story page Confidence text, e.g. "Keyakinan tinggi"; null when none. */
+export function formatConfidenceText(summary: FactCheckSummary): string | null {
+  const confidence = shownConfidence(summary);
+  return confidence
+    ? `Keyakinan ${getConfidenceLabel(confidence).toLowerCase()}`
+    : null;
+}
+
+/** Full Assessment and Confidence, e.g. "Didukung sumber, keyakinan tinggi". */
+function formatSummaryText(summary: FactCheckSummary): string {
+  const label = getAssessmentDisplay(summary.assessment).label;
+  const confidence = formatConfidenceText(summary);
+  return confidence ? `${label}, ${confidence.toLowerCase()}` : label;
+}
+
+/** Card pill text, e.g. "Didukung · Tinggi", or "Belum jelas" on its own. */
+export function formatAssessmentPillText(summary: FactCheckSummary): string {
+  const short = getAssessmentDisplay(summary.assessment).shortLabel;
+  const confidence = shownConfidence(summary);
+  return confidence ? `${short} · ${getConfidenceLabel(confidence)}` : short;
 }
 
 /** Anchor id of the FactCheck section on the Story page. */
@@ -43,16 +114,22 @@ export function buildFactCheckUrl(storyId: string): string {
   return `/stories/${encodeURIComponent(storyId)}#${FACT_CHECK_SECTION_ID}`;
 }
 
-/** Accessible name of a card's verdict badge, e.g. "Cek fakta: Menyesatkan". */
-export function formatVerdictBadgeLabel(verdict: FactCheckVerdict): string {
-  return `Cek fakta: ${getVerdictDisplay(verdict).label}`;
+/**
+ * Accessible name of a card's pill, naming both parts,
+ * e.g. "Cek fakta: Didukung sumber, keyakinan tinggi".
+ */
+export function formatAssessmentPillLabel(summary: FactCheckSummary): string {
+  return `Cek fakta: ${formatSummaryText(summary)}`;
 }
 
-/** Muted Storyline link text, e.g. "Cerita sebelumnya sudah dicek: Terkonfirmasi". */
+/**
+ * Muted Storyline link text,
+ * e.g. "Cerita sebelumnya sudah dicek: Didukung sumber, keyakinan tinggi".
+ */
 export function formatPreviousStoryFactCheckText(
-  verdict: FactCheckVerdict,
+  summary: FactCheckSummary,
 ): string {
-  return `Cerita sebelumnya sudah dicek: ${getVerdictDisplay(verdict).label}`;
+  return `Cerita sebelumnya sudah dicek: ${formatSummaryText(summary)}`;
 }
 
 export const CHECKER_FALLBACK_NAME = "Pembaca NewsBit";
@@ -117,7 +194,7 @@ export function extractConflictFactCheck(details: unknown): {
   const valid =
     fc !== null &&
     typeof fc === "object" &&
-    typeof (fc as Record<string, unknown>).verdict === "string";
+    typeof (fc as Record<string, unknown>).assessment === "string";
   return {
     factCheck: valid ? (fc as FactCheck) : null,
     pending: d.pending === true,

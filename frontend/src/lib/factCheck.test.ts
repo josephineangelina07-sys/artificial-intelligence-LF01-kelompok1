@@ -5,33 +5,85 @@ import {
   extractConflictFactCheck,
   formatCheckerLine,
   formatFactCheckTime,
+  formatAssessmentPillLabel,
+  formatAssessmentPillText,
+  formatConfidenceText,
   formatPreviousStoryFactCheckText,
-  formatVerdictBadgeLabel,
-  getVerdictDisplay,
+  getAssessmentDisplay,
+  getConfidenceLabel,
   isFactCheckPendingResponse,
 } from "./factCheck.ts";
 
-describe("getVerdictDisplay", () => {
-  it("maps verdicts to labels, tones and icons", () => {
-    assert.deepEqual(getVerdictDisplay("VERIFIED"), {
-      label: "Terkonfirmasi",
+const ASSESSMENTS = [
+  "SUPPORTED",
+  "DISPUTED",
+  "CONTRADICTED",
+  "UNCLEAR",
+] as const;
+
+describe("getAssessmentDisplay", () => {
+  it("maps Assessments to labels, tones and icons", () => {
+    assert.deepEqual(getAssessmentDisplay("SUPPORTED"), {
+      label: "Didukung sumber",
+      shortLabel: "Didukung",
       tone: "positive",
       icon: "check",
     });
-    assert.equal(getVerdictDisplay("NEEDS_CONTEXT").label, "Perlu konteks");
-    assert.equal(getVerdictDisplay("MISLEADING").label, "Menyesatkan");
-    assert.equal(
-      getVerdictDisplay("UNVERIFIED").label,
-      "Belum terverifikasi",
-    );
+    assert.deepEqual(getAssessmentDisplay("DISPUTED"), {
+      label: "Diperdebatkan",
+      shortLabel: "Diperdebatkan",
+      tone: "caution",
+      icon: "scale",
+    });
+    assert.deepEqual(getAssessmentDisplay("CONTRADICTED"), {
+      label: "Dibantah sumber",
+      shortLabel: "Dibantah",
+      tone: "negative",
+      icon: "alert",
+    });
+    assert.deepEqual(getAssessmentDisplay("UNCLEAR"), {
+      label: "Belum jelas",
+      shortLabel: "Belum jelas",
+      tone: "neutral",
+      icon: "help",
+    });
   });
 
-  it("gives every verdict a distinct tone and icon", () => {
-    const all = (
-      ["VERIFIED", "NEEDS_CONTEXT", "MISLEADING", "UNVERIFIED"] as const
-    ).map(getVerdictDisplay);
+  it("gives every Assessment a distinct label, tone and icon", () => {
+    const all = ASSESSMENTS.map(getAssessmentDisplay);
+    assert.equal(new Set(all.map((v) => v.label)).size, 4);
     assert.equal(new Set(all.map((v) => v.tone)).size, 4);
     assert.equal(new Set(all.map((v) => v.icon)).size, 4);
+  });
+
+  it("never claims a check is verified or confirmed", () => {
+    for (const a of ASSESSMENTS) {
+      const { label, shortLabel } = getAssessmentDisplay(a);
+      assert.doesNotMatch(`${label} ${shortLabel}`, /terverifikasi|terkonfirmasi/i);
+    }
+  });
+});
+
+describe("Confidence labels", () => {
+  it("names each band in words", () => {
+    assert.equal(getConfidenceLabel("HIGH"), "Tinggi");
+    assert.equal(getConfidenceLabel("MEDIUM"), "Sedang");
+    assert.equal(getConfidenceLabel("LOW"), "Rendah");
+  });
+
+  it("words the Story page Confidence, with none for UNCLEAR", () => {
+    assert.equal(
+      formatConfidenceText({ assessment: "SUPPORTED", confidence: "HIGH" }),
+      "Keyakinan tinggi",
+    );
+    assert.equal(
+      formatConfidenceText({ assessment: "CONTRADICTED", confidence: "LOW" }),
+      "Keyakinan rendah",
+    );
+    assert.equal(
+      formatConfidenceText({ assessment: "UNCLEAR", confidence: null }),
+      null,
+    );
   });
 });
 
@@ -65,9 +117,9 @@ describe("formatCheckerLine", () => {
 
 describe("extractConflictFactCheck", () => {
   it("reads factCheck and pending from details", () => {
-    const fc = { verdict: "VERIFIED" };
+    const fc = { assessment: "SUPPORTED", confidence: "HIGH" };
     const out = extractConflictFactCheck({ factCheck: fc, pending: false });
-    assert.equal(out.factCheck?.verdict, "VERIFIED");
+    assert.equal(out.factCheck?.assessment, "SUPPORTED");
     assert.equal(out.pending, false);
   });
 
@@ -95,7 +147,8 @@ describe("isFactCheckPendingResponse", () => {
           id: "fc",
           storyId: "s",
           claim: "c",
-          verdict: "VERIFIED",
+          assessment: "SUPPORTED",
+          confidence: "HIGH",
           explanation: "e",
           evidence: [],
           completedAt: "2026-12-14T02:12:00.000Z",
@@ -108,23 +161,82 @@ describe("isFactCheckPendingResponse", () => {
   });
 });
 
-describe("verdict badge and Storyline link helpers", () => {
+describe("Assessment pill and Storyline link helpers", () => {
   it("deep-links to the Story's FactCheck section", () => {
     assert.equal(buildFactCheckUrl("abc-123"), "/stories/abc-123#cek-fakta");
     assert.equal(buildFactCheckUrl("a/b"), "/stories/a%2Fb#cek-fakta");
   });
 
-  it("names the badge with its verdict label, not just its colour", () => {
+  it("writes the card pill in short form", () => {
     assert.equal(
-      formatVerdictBadgeLabel("MISLEADING"),
-      "Cek fakta: Menyesatkan",
+      formatAssessmentPillText({ assessment: "SUPPORTED", confidence: "HIGH" }),
+      "Didukung · Tinggi",
+    );
+    assert.equal(
+      formatAssessmentPillText({ assessment: "DISPUTED", confidence: "MEDIUM" }),
+      "Diperdebatkan · Sedang",
+    );
+    assert.equal(
+      formatAssessmentPillText({ assessment: "CONTRADICTED", confidence: "LOW" }),
+      "Dibantah · Rendah",
+    );
+    assert.equal(
+      formatAssessmentPillText({ assessment: "UNCLEAR", confidence: null }),
+      "Belum jelas",
     );
   });
 
-  it("words the previous Storyline link with the predecessor's verdict", () => {
+  it("names both parts in the pill's accessible name", () => {
     assert.equal(
-      formatPreviousStoryFactCheckText("VERIFIED"),
-      "Cerita sebelumnya sudah dicek: Terkonfirmasi",
+      formatAssessmentPillLabel({ assessment: "SUPPORTED", confidence: "HIGH" }),
+      "Cek fakta: Didukung sumber, keyakinan tinggi",
+    );
+    assert.equal(
+      formatAssessmentPillLabel({ assessment: "CONTRADICTED", confidence: "MEDIUM" }),
+      "Cek fakta: Dibantah sumber, keyakinan sedang",
+    );
+    assert.equal(
+      formatAssessmentPillLabel({ assessment: "UNCLEAR", confidence: null }),
+      "Cek fakta: Belum jelas",
+    );
+  });
+
+  it("ignores a stray Confidence on an UNCLEAR Assessment", () => {
+    const summary = { assessment: "UNCLEAR", confidence: "HIGH" } as const;
+    assert.equal(formatAssessmentPillText(summary), "Belum jelas");
+    assert.equal(formatAssessmentPillLabel(summary), "Cek fakta: Belum jelas");
+    assert.equal(formatConfidenceText(summary), null);
+  });
+
+  it("never shows a percentage", () => {
+    for (const assessment of ASSESSMENTS) {
+      for (const confidence of ["HIGH", "MEDIUM", "LOW", null] as const) {
+        const summary = { assessment, confidence };
+        const text = [
+          formatAssessmentPillText(summary),
+          formatAssessmentPillLabel(summary),
+          formatPreviousStoryFactCheckText(summary),
+          formatConfidenceText(summary) ?? "",
+        ].join(" ");
+        assert.doesNotMatch(text, /%|\d/);
+      }
+    }
+  });
+
+  it("words the previous Storyline link with the predecessor's result", () => {
+    assert.equal(
+      formatPreviousStoryFactCheckText({
+        assessment: "SUPPORTED",
+        confidence: "HIGH",
+      }),
+      "Cerita sebelumnya sudah dicek: Didukung sumber, keyakinan tinggi",
+    );
+    assert.equal(
+      formatPreviousStoryFactCheckText({
+        assessment: "UNCLEAR",
+        confidence: null,
+      }),
+      "Cerita sebelumnya sudah dicek: Belum jelas",
     );
   });
 });

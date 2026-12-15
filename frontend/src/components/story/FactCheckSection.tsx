@@ -25,7 +25,7 @@ import {
 } from "@/lib/factCheck";
 import { broadcastQuota } from "@/lib/quotaSync";
 import { formatWibTime } from "@/lib/wib";
-import { VerdictBadge } from "./VerdictBadge";
+import { AssessmentBadge } from "./AssessmentBadge";
 
 type LoadState = "loading" | "ready" | "hidden";
 type RunState =
@@ -277,7 +277,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
             href={buildFactCheckUrl(previousStoryFactCheck.storyId)}
             className="underline decoration-line-strong underline-offset-[3px] transition-colors hover:text-ink hover:decoration-current"
           >
-            {formatPreviousStoryFactCheckText(previousStoryFactCheck.verdict)}
+            {formatPreviousStoryFactCheckText(previousStoryFactCheck)}
           </Link>
         </p>
       ) : null}
@@ -334,7 +334,7 @@ function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
   return (
     <div className="mt-4">
       <div className="rounded-card border border-line bg-card p-5 shadow-[var(--shadow-card)]">
-        <VerdictBadge verdict={factCheck.verdict} />
+        <AssessmentBadge summary={factCheck} />
 
         <p className="mt-4 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
           Klaim yang diperiksa
