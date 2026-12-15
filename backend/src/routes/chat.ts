@@ -1,3 +1,4 @@
+import { storyDateOf } from "../lib/storyCard.js";
 import { randomUUID } from "node:crypto";
 import { Router, type RequestHandler, type Response } from "express";
 import { z } from "zod";
@@ -44,6 +45,7 @@ const STORY_CHAT_CONTEXT_SELECT = {
   perspectiveComparison: true,
   whatsNew: true,
   digest: { select: { digestDate: true } },
+  customDigest: { select: { dateWib: true, subject: true } },
   topic: { select: { slug: true, name: true } },
   previousStory: {
     select: {
@@ -123,9 +125,9 @@ function buildChatStoryContext(story: StoryWithChatContext): ChatStoryContext {
 
   return {
     id: story.id,
-    digestDate: story.digest.digestDate,
-    topicSlug: story.topic.slug,
-    topicName: story.topic.name,
+    digestDate: storyDateOf(story),
+    topicSlug: story.topic?.slug ?? "custom",
+    topicName: story.topic?.name ?? story.customDigest?.subject ?? "",
     title: story.title,
     summary: story.summary,
     keyPoints: asStringArray(story.keyPoints),
@@ -134,7 +136,7 @@ function buildChatStoryContext(story: StoryWithChatContext): ChatStoryContext {
     whatsNew: story.whatsNew,
     previousStory: story.previousStory
       ? {
-          digestDate: story.previousStory.digest.digestDate,
+          digestDate: storyDateOf(story.previousStory),
           title: story.previousStory.title,
           summary: story.previousStory.summary,
         }
@@ -189,7 +191,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
     const storyId = parseStoryIdParam(req.params["id"]);
 
     const story = await deps.prisma.story.findUnique({
-      where: { id: storyId },
+      where: { id: storyId, customDigestId: null },
       select: { id: true },
     });
     if (!story) {
@@ -253,7 +255,7 @@ export function createStoryChatRouter(deps: StoryChatRouterDeps): Router {
     const storyId = parseStoryIdParam(req.params["id"]);
 
     const story = await deps.prisma.story.findUnique({
-      where: { id: storyId },
+      where: { id: storyId, customDigestId: null },
       select: STORY_CHAT_CONTEXT_SELECT,
     });
     if (!story) {

@@ -31,6 +31,22 @@ export function buildPagination(page: number, limit: number, total: number) {
   };
 }
 
+/**
+ * The WIB date a Story belongs to: its Digest's date, or its Custom Digest's
+ * date for a custom Story. Every Story has exactly one of the two
+ * (`Story_owner_check`).
+ */
+export function storyDateOf(story: {
+  digest: { digestDate: string } | null;
+  customDigest?: { dateWib: string } | null;
+}): string {
+  const date = story.digest?.digestDate ?? story.customDigest?.dateWib;
+  if (date === undefined) {
+    throw new Error("Story has neither a Digest nor a Custom Digest");
+  }
+  return date;
+}
+
 /** Prisma selection for the Story card shown in Digest, bookmark and history lists. */
 export const STORY_CARD_SELECT = {
   id: true,
@@ -40,6 +56,7 @@ export const STORY_CARD_SELECT = {
   whatsNew: true,
   updatedAt: true,
   digest: { select: { digestDate: true } },
+  customDigest: { select: { dateWib: true, subject: true } },
   topic: { select: { id: true, slug: true, name: true } },
   previousStory: {
     select: {
@@ -63,17 +80,18 @@ export type StoryCardRecord = Prisma.StoryGetPayload<{
 export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
   return {
     id: story.id,
-    digestDate: story.digest.digestDate,
+    digestDate: storyDateOf(story),
     title: story.title,
     summary: story.summary,
     whatsNew: story.whatsNew,
     continuesFrom: story.previousStory
       ? {
           id: story.previousStory.id,
-          digestDate: story.previousStory.digest.digestDate,
+          digestDate: storyDateOf(story.previousStory),
         }
       : null,
     topic: story.topic,
+    customTopic: story.customDigest?.subject ?? null,
     sourceCount: story.sourceCount,
     sourceNames: Array.from(
       new Set(story.sourceArticles.map((a) => a.sourceName)),

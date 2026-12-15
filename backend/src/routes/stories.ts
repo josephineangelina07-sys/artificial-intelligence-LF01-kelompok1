@@ -11,6 +11,7 @@ import {
   positiveIntStringSchema,
   resolvePaging,
   STORY_CARD_SELECT,
+  storyDateOf,
   toStoryCard,
 } from "../lib/storyCard.js";
 
@@ -119,7 +120,7 @@ function toStoryLink(link: StoryLinkRecord | null) {
   }
   return {
     id: link.id,
-    digestDate: link.digest.digestDate,
+    digestDate: storyDateOf(link),
     title: link.title,
   };
 }
@@ -394,7 +395,7 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
     const id = requireStoryIdParam(req.params["id"]);
 
     const story = await deps.prisma.story.findUnique({
-      where: { id },
+      where: { id, customDigestId: null },
       select: STORY_DETAIL_SELECT,
     });
 
@@ -418,7 +419,7 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
     res.status(200).json(
       ok({
         id: story.id,
-        digestDate: story.digest.digestDate,
+        digestDate: storyDateOf(story),
         title: story.title,
         summary: story.summary,
         keyPoints: story.keyPoints,

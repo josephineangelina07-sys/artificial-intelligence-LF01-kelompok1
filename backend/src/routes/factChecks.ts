@@ -271,7 +271,7 @@ export function createStoryFactCheckRouter(
 
   async function requireStory(storyId: string) {
     const story = await deps.prisma.story.findUnique({
-      where: { id: storyId },
+      where: { id: storyId, customDigestId: null },
       select: FACT_CHECK_STORY_SELECT,
     });
     if (!story) {
@@ -532,7 +532,7 @@ export function createStoryFactCheckRouter(
   router.get("/:id/fact-check", deps.optionalAuth, async (req, res) => {
     const storyId = parseStoryIdParam(req.params["id"]);
     const story = await deps.prisma.story.findUnique({
-      where: { id: storyId },
+      where: { id: storyId, customDigestId: null },
       select: {
         id: true,
         updatedAt: true,

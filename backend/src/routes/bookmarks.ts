@@ -38,7 +38,7 @@ async function requireStoryId(
     throw new AppError(404, "NOT_FOUND", "Story not found");
   }
   const story = await prisma.story.findUnique({
-    where: { id: rawStoryId },
+    where: { id: rawStoryId, customDigestId: null },
     select: { id: true },
   });
   if (!story) {

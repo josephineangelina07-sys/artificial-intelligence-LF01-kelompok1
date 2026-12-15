@@ -246,10 +246,10 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
         orderBy: { sourceCount: "desc" },
       });
       expect(storedStories).toHaveLength(2);
-      expect(storedStories[0].topic.slug).toBe("ekonomi");
+      expect(storedStories[0].topic?.slug).toBe("ekonomi");
       expect(storedStories[0].sourceCount).toBe(3);
       expect(storedStories[0].sourceArticles).toHaveLength(3);
-      expect(storedStories[1].topic.slug).toBe("teknologi");
+      expect(storedStories[1].topic?.slug).toBe("teknologi");
       expect(storedStories[1].sourceCount).toBe(1);
       expect(storedStories[1].sourceArticles).toHaveLength(1);
 
@@ -422,7 +422,7 @@ describe("POST /api/v1/internal/ingest LLM synthesis & cron HTTP seam", () => {
           include: { topic: true },
         });
         expect(stories).toHaveLength(1);
-        expect(stories[0].topic.slug).toBe("ekonomi");
+        expect(stories[0].topic?.slug).toBe("ekonomi");
 
         const unclustered = await prisma.sourceArticle.findMany({
           where: { storyId: null },

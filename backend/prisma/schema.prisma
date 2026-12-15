@@ -31,6 +31,7 @@ model User {
   factChecks               FactCheck[]      @relation("FactCheckChecker")
   // FactChecks whose result this User ran, while a re-check is PENDING.
   factChecksBeingRechecked FactCheck[]      @relation("FactCheckPreviousChecker")
+  customDigests            CustomDigest[]
 }
 
 model UserTopic {
@@ -64,10 +65,14 @@ model Digest {
   sourceArticles SourceArticle[]
 }
 
+// A Story belongs to exactly one of a Digest (with a canonical Topic) or a
+// Custom Digest (without one). Enforced by the `Story_owner_check` CHECK
+// constraint in raw SQL (ADR-0015).
 model Story {
   id                    String           @id @default(uuid())
-  digestId              String
-  topicId               String
+  digestId              String?
+  customDigestId        String?
+  topicId               String?
   title                 String
   summary               String
   keyPoints             Json
@@ -80,8 +85,9 @@ model Story {
   whatsNew              String?
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
-  digest                Digest           @relation(fields: [digestId], references: [id], onDelete: Cascade)
-  topic                 Topic            @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  digest                Digest?          @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  customDigest          CustomDigest?    @relation(fields: [customDigestId], references: [id], onDelete: Cascade)
+  topic                 Topic?           @relation(fields: [topicId], references: [id], onDelete: Restrict)
   previousStory         Story?           @relation("Storyline", fields: [previousStoryId], references: [id], onDelete: SetNull)
   nextStory             Story?           @relation("Storyline")
   sourceArticles        SourceArticle[]
@@ -92,23 +98,31 @@ model Story {
 
   @@index([digestId, topicId])
   @@index([digestId, sourceCount, updatedAt])
+  @@index([customDigestId])
 }
 
+// A SourceArticle belongs to exactly one of a Digest or a Custom Digest
+// (`SourceArticle_owner_check`). `canonicalUrl` is unique across all Digest
+// articles (`SourceArticle_digest_canonicalUrl_key`, partial, raw SQL) and per
+// Custom Digest, so the same article can appear in both (ADR-0015).
 model SourceArticle {
-  id            String   @id @default(uuid())
-  digestId      String
-  storyId       String?
-  sourceName    String
-  canonicalUrl  String   @unique
-  title         String
-  imageUrl      String?
-  extractedText String?  @db.Text
-  isExcerptOnly Boolean  @default(false)
-  publishedAt   DateTime
-  fetchedAt     DateTime @default(now())
-  digest        Digest   @relation(fields: [digestId], references: [id], onDelete: Cascade)
-  story         Story?   @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  id             String        @id @default(uuid())
+  digestId       String?
+  customDigestId String?
+  storyId        String?
+  sourceName     String
+  canonicalUrl   String
+  title          String
+  imageUrl       String?
+  extractedText  String?       @db.Text
+  isExcerptOnly  Boolean       @default(false)
+  publishedAt    DateTime
+  fetchedAt      DateTime      @default(now())
+  digest         Digest?       @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  customDigest   CustomDigest? @relation(fields: [customDigestId], references: [id], onDelete: Cascade)
+  story          Story?        @relation(fields: [storyId], references: [id], onDelete: SetNull)
 
+  @@unique([customDigestId, canonicalUrl])
   @@index([digestId])
   @@index([storyId])
 }
@@ -253,4 +267,46 @@ model FactCheck {
 
   @@index([status, completedAt(sort: Desc)])
   @@index([assessment, completedAt(sort: Desc)])
+}
+
+enum CustomDigestStatus {
+  REQUESTED
+  COLLECTING
+  SYNTHESISING
+  READY
+  FAILED
+}
+
+enum CustomDigestFailureReason {
+  NO_ARTICLES
+  SEARCH_FAILED
+  SYNTHESIS_FAILED
+  ABANDONED
+}
+
+// The private Stories one paid Custom Topic request produced for its User on
+// one WIB date (ADR-0015). Hidden once `expiresAt` passes and deleted, with
+// its Stories and SourceArticles, by the internal ingest trigger.
+model CustomDigest {
+  id             String                     @id @default(uuid())
+  userId         String                     @db.Uuid
+  subject        String
+  dateWib        String
+  requestedAt    DateTime
+  status         CustomDigestStatus         @default(REQUESTED)
+  failureReason  CustomDigestFailureReason?
+  unitsCharged   Int
+  refunded       Boolean                    @default(false)
+  leaseExpiresAt DateTime
+  finishedAt     DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  user           User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stories        Story[]
+  sourceArticles SourceArticle[]
+
+  @@index([userId, requestedAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
+  @@index([expiresAt])
 }
