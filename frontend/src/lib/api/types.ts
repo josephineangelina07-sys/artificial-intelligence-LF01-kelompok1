@@ -384,3 +384,65 @@ export interface CustomDigestRequestResult {
   customDigest: CustomDigestSummary;
   quota: Quota;
 }
+
+// ---- Custom FactChecks (private, paid FactCheck of a URL or pasted text) ----
+
+export type CustomFactCheckInputKind = "URL" | "TEXT";
+
+export type CustomFactCheckStatus = "PENDING" | "COMPLETED" | "FAILED";
+
+export type CustomFactCheckFailureReason =
+  "PAGE_UNREADABLE" | "CHECK_FAILED" | "ABANDONED";
+
+/** One paid check of a URL or pasted text, visible only to its User. */
+export interface CustomFactCheckSummary {
+  id: string;
+  inputKind: CustomFactCheckInputKind;
+  /** The link as the User typed it; null for pasted text. */
+  sourceUrl: string | null;
+  /** The page's first line or the text's first line; null until read. */
+  title: string | null;
+  status: CustomFactCheckStatus;
+  failureReason: CustomFactCheckFailureReason | null;
+  /** 0 for developer accounts. */
+  unitsCharged: number;
+  refunded: boolean;
+  /** Null until COMPLETED; Confidence is null exactly when UNCLEAR. */
+  assessment: FactCheckAssessment | null;
+  confidence: FactCheckConfidence | null;
+  /** ISO 8601 UTC. */
+  createdAt: string;
+  completedAt: string | null;
+  /** When it is deleted, with the text stored on it. */
+  expiresAt: string;
+}
+
+export interface CustomFactCheckDetail extends CustomFactCheckSummary {
+  /** First characters of the checked text; null once a check has failed. */
+  excerpt: string | null;
+  /** Null until COMPLETED. */
+  claim: string | null;
+  explanation: string | null;
+  evidence: FactCheckEvidence[];
+}
+
+export interface CustomFactCheckList {
+  items: CustomFactCheckSummary[];
+  /** DailyQuota units one check costs. */
+  quotaCost: number;
+  /** Longest pasted text accepted, in characters. */
+  maxTextChars: number;
+  /** False when the backend has no web search key. */
+  available: boolean;
+  /** False when links cannot be read: only pasted text works. */
+  urlAvailable: boolean;
+  quota: Quota;
+}
+
+export interface CustomFactCheckRequestResult {
+  customFactCheck: CustomFactCheckSummary;
+  quota: Quota;
+}
+
+export type CustomFactCheckInput =
+  { kind: "URL"; url: string } | { kind: "TEXT"; text: string };

@@ -122,8 +122,8 @@ Lebar penuh, tinggi 52 px, radius 14 px, latar `accent`, teks putih IBM Plex San
 
 ### Navigasi utama (`BottomNav` & `TopNav`)
 
-- **Mobile (`< 1024px`)**: `BottomNav` dengan latar `card`, garis atas `line`, dan tiga tab: **Beranda** (`/`), **Tersimpan** (`/saved`), **Akun** (`/account`). Ikon garis 20 px + label 11 px (`accent` saat aktif, `ink-soft` saat tidak aktif).
-- **Desktop (`>= 1024px`)**: `TopNav` di bagian atas layar dengan tiga tab yang sama ditambah pintasan ke Pencarian (`/search`).
+- **Mobile (`< 1024px`)**: `BottomNav` dengan latar `card`, garis atas `line`, dan lima tab: **Beranda** (`/`), **Topik Kustom** (`/topik-kustom`), **Cek Fakta** (`/cek-fakta`, ikon `ShieldCheck`), **Tersimpan** (`/saved`), **Akun** (`/account`). Ikon garis 20 px + label 10,5 px (`accent` saat aktif, `ink-soft` saat tidak aktif). Lima kolom sama lebar muat di 360 px; pada 320 px label **Topik Kustom** boleh turun ke dua baris.
+- **Desktop (`>= 1024px`)**: `TopNav` di bagian atas layar dengan lima tab yang sama ditambah pintasan ke Pencarian (`/search`).
 
 ### Panel & bottom sheet AI agent (`ChatThread`)
 
@@ -154,6 +154,7 @@ Wireframe low-fidelity, hierarki komponen, state system, dan mapping endpoint le
 | **Detail `Story`** | `/stories/[id]` | Top bar (kembali, `Bookmark`, bagikan), headline `Fraunces` + dateline (termasuk estimasi baca & jumlah media), deck `summary`, foto hero kondisional, `Perkembangan terbaru` (`whatsNew`), Editorial Brief (`Yang Perlu Kamu Tahu` + `Kenapa ini penting`), `Baca Sumber Lengkap` (kartu pers penerbit), `Perbandingan sumber` sekunder (*collapsed*, hanya saat `>= 2` media), `Linimasa Cerita` (`Storyline`), serta `ChatThread` dengan `suggestedQuestions` spesifik berita (bottom sheet di mobile tanpa `BottomNav`; panel sticky kanan di desktop; mendukung deep-link `?chat=1`). |
 | **Tersimpan** | `/saved` | Sub-tab `Disimpan` (`Bookmark` + filter `Topic`) dan **Riwayat Baca** (`ReadingHistory` + filter tanggal WIB), kartu `compact` (1 kolom mobile, 2 kolom desktop), nav 3 tab (`Tersimpan` aktif). |
 | **Akun** | `/account` | Ajakan Masuk (jika tamu) atau profil `User`, meteran `DailyQuota` (reset `00:00 WIB`), preferensi 8 `Topic`, dan tombol keluar, nav 3 tab (`Akun` aktif). |
+| **Cek Fakta** | `/cek-fakta`, `/cek-fakta/[id]` | Pengecekan privat atas tautan atau teks tempelan ([ADR-0016](docs/adr/0016-private-paid-custom-fact-check-of-url-or-text.md)). Ajakan Masuk untuk tamu; untuk `User`: pilihan **Tautan** / **Teks** (kontrol segmen 44 px), kolom isian, biaya dan sisa `DailyQuota` di samping tombol, langkah konfirmasi yang menyebut biaya dan pengiriman ke pihak ketiga, lalu riwayat 30 hari dengan pil status (ikon + teks) atau `Assessment`. Detail: `Assessment` + `Confidence`, klaim, penjelasan, kartu bukti (`EvidenceChips`), cuplikan yang dicek, dan keadaan gagal dengan pengembalian kuota. Bahasa `Assessment`, bukan "terverifikasi"; nav 5 tab (`Cek Fakta` aktif). |
 | **Masuk / Daftar** | `/login` | Halaman auth standalone (layout *Asymmetric Broadsheet*) dengan Google OAuth, Email + Kata Sandi (`Masuk` / `Daftar` / `Lupa kata sandi`), dan Magic Link, mendukung `?next=` & `?mode=`. |
 | **Atur Ulang Kata Sandi** | `/auth/reset-password` | Penetapan kata sandi baru setelah tautan pemulihan Supabase terverifikasi. |
 | **Auth Callback** | `/auth/callback` | Menangani redirect Google OAuth, konfirmasi email, Magic Link, dan pemulihan kata sandi Supabase, lalu mengarahkan kembali ke `?next=`. |
