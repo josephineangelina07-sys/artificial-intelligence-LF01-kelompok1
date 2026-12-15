@@ -425,7 +425,6 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         completedAt: fixedNow.toISOString(),
         checker: { displayName: "Orlando" },
       });
-      expect(res.body.data.factCheck).not.toHaveProperty("verdict");
       expect(res.body.data.quota).toMatchObject({
         used: 1,
         limit: 15,
@@ -442,7 +441,6 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         checkerId: userAId,
         assessment: "SUPPORTED",
         confidence: "LOW",
-        verdict: null,
         model: "fake-explainer",
       });
       expect(row.evidence).toEqual(res.body.data.factCheck.evidence);
@@ -1948,12 +1946,11 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         assessment: "UNCLEAR",
         confidence: null,
       });
-      // What the previous release reads: a PENDING row with no verdict.
+      // The row is PENDING and still holds the previous result.
       expect(
         await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
       ).toMatchObject({
         status: "PENDING",
-        verdict: null,
         checkerId: userAId,
         previousCheckerId: userCId,
         claim: "Klaim lama.",
@@ -2196,8 +2193,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
     });
   });
 
-  describe("a verdict row written by the previous release", () => {
-    async function seedVerdictRow(storyId: string): Promise<void> {
+  describe("a corrupt COMPLETED row with no Assessment", () => {
+    async function seedCorruptRow(storyId: string): Promise<void> {
       await prisma.user.create({
         data: { id: userBId, email: "b-private@example.com" },
       });
@@ -2212,7 +2209,6 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
           leaseExpiresAt: fixedNow,
           storyUpdatedAtChecked: fixedNow,
           claim: "Klaim lama.",
-          verdict: "VERIFIED",
           explanation: "Terkonfirmasi.",
           evidence: [
             { title: "Lama", url: "https://lama.example.org", siteName: "x" },
@@ -2224,7 +2220,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
     it("shows the Story as unchecked", async () => {
       const { storyId } = await seedStory();
-      await seedVerdictRow(storyId);
+      await seedCorruptRow(storyId);
       const app = buildApp({});
 
       const res = await get(app, storyId);
@@ -2237,12 +2233,12 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         previousStoryFactCheck: null,
         enabled: true,
       });
-      expect(res.text).not.toContain("VERIFIED");
+      expect(res.text).not.toContain("Terkonfirmasi.");
     });
 
     it("lets a new run claim the Story and replace the row, without refunding the old Checker", async () => {
       const { storyId } = await seedStory();
-      await seedVerdictRow(storyId);
+      await seedCorruptRow(storyId);
       const app = buildApp({});
 
       const res = await post(app, storyId);
@@ -2259,7 +2255,6 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         status: "COMPLETED",
         checkerId: userAId,
         assessment: "SUPPORTED",
-        verdict: null,
       });
       expect(await quotaUsed(userAId)).toBe(1);
       expect(await quotaUsed(userBId)).toBe(1);

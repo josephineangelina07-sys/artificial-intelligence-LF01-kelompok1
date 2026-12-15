@@ -202,15 +202,6 @@ model IngestRun {
   @@index([status, leaseExpiresAt])
 }
 
-// Superseded by FactCheckAssessment (ADR-0014) and unused by the code; kept
-// so the previous release still runs. Ticket 06 drops it in a later release.
-enum FactCheckVerdict {
-  VERIFIED
-  NEEDS_CONTEXT
-  MISLEADING
-  UNVERIFIED
-}
-
 enum FactCheckAssessment {
   SUPPORTED
   DISPUTED
@@ -238,10 +229,8 @@ model FactCheck {
   status                FactCheckStatus
   leaseExpiresAt        DateTime
   claim                 String?              @db.Text
-  // Unused since ADR-0014; dropped by ticket 06.
-  verdict               FactCheckVerdict?
-  // Null while PENDING. A COMPLETED row with a null assessment was written by
-  // the previous release and counts as no FactCheck.
+  // Null while PENDING. A COMPLETED row with a null assessment is corrupt and
+  // counts as no FactCheck.
   assessment            FactCheckAssessment?
   // Null while PENDING and for an UNCLEAR assessment.
   confidence            FactCheckConfidence?
@@ -263,6 +252,5 @@ model FactCheck {
   previousChecker       User?                @relation("FactCheckPreviousChecker", fields: [previousCheckerId], references: [id], onDelete: SetNull)
 
   @@index([status, completedAt(sort: Desc)])
-  @@index([verdict, completedAt(sort: Desc)])
   @@index([assessment, completedAt(sort: Desc)])
 }

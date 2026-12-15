@@ -59,7 +59,6 @@ const FACT_CHECK_SELECT = {
   status: true,
   leaseExpiresAt: true,
   claim: true,
-  verdict: true,
   assessment: true,
   confidence: true,
   explanation: true,
@@ -87,9 +86,8 @@ const evidenceSchema = z.array(
 
 /**
  * The current result: a COMPLETED row, or the previous result a PENDING
- * re-check keeps readable, credited to its own Checker. A COMPLETED row
- * written by the release before ADR-0014 (deploy window or rollback) counts
- * as no FactCheck at all.
+ * re-check keeps readable, credited to its own Checker. A corrupt COMPLETED
+ * row with no assessment counts as no FactCheck at all.
  */
 function toFactCheck(record: FactCheckRecord) {
   if (
@@ -124,7 +122,6 @@ function toFactCheck(record: FactCheckRecord) {
 function toRecheckStatus(
   record: {
     assessment: FactCheckRecord["assessment"];
-    verdict: FactCheckRecord["verdict"];
     confidence: FactCheckRecord["confidence"];
     completedAt: FactCheckRecord["completedAt"];
     storyUpdatedAtChecked: Date;
@@ -157,7 +154,7 @@ function toRecheckStatus(
 const PREVIOUS_STORY_FACT_CHECK_SELECT = {
   id: true,
   factCheck: {
-    select: { assessment: true, confidence: true, verdict: true },
+    select: { assessment: true, confidence: true },
   },
 } satisfies Prisma.StorySelect;
 
@@ -353,7 +350,7 @@ export function createStoryFactCheckRouter(
     };
 
     // A lost race re-reads the row once; the winner's claim is then visible.
-    // Clearing a row from the previous release, or restoring the result of
+    // Clearing a corrupt COMPLETED row, or restoring the result of
     // an expired re-check, takes one more pass.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const current = await deps.prisma.factCheck.findUnique({
@@ -361,7 +358,6 @@ export function createStoryFactCheckRouter(
         select: {
           id: true,
           status: true,
-          verdict: true,
           assessment: true,
           confidence: true,
           completedAt: true,
@@ -394,17 +390,12 @@ export function createStoryFactCheckRouter(
 
       if (current.status === "COMPLETED") {
         if (!hasFactCheckResult(current)) {
-          // A verdict row from the previous release counts as no FactCheck.
-          // Delete it (compare-and-set on its id and its verdict-era fields)
-          // and claim the Story afresh, so the old verdict column is never
-          // written. Its Checker is not refunded: that unit bought a
+          // A corrupt COMPLETED row with no assessment counts as no
+          // FactCheck. Delete it (compare-and-set on its id) and claim the
+          // Story afresh. Its Checker is not refunded: that unit bought a
           // delivered result.
           await deps.prisma.factCheck.deleteMany({
-            where: {
-              id: current.id,
-              status: "COMPLETED",
-              OR: [{ assessment: null }, { verdict: { not: null } }],
-            },
+            where: { id: current.id, status: "COMPLETED", assessment: null },
           });
           continue;
         }

@@ -14,3 +14,7 @@
 ## Comments
 
 **2026-12-15 (migration review of ticket 02):** If production rolls back from ticket 02 to the previous release, Stories checked by the new release show no fact-check. Those rows have `verdict` NULL, and the old code answers a new run with 409. They stay that way until ticket 02 is redeployed. This is acceptable degradation for the expand step. Don't ship this ticket while a rollback past ticket 02 is still possible.
+
+**2026-12-15 (split into two releases):** The code from tickets 01–05 still had `verdict` in its Prisma schema and read it, so dropping the column in the next release would have broken that code during the deploy window. The ticket is now two commits:
+1. **Stop using `verdict`** (schema and code, no migration). This is merged into `main` with tickets 01–05, so the release that ships them never touches the column.
+2. **Drop the column** (migration only). It stays on branch `fact-check-drop-verdict`. Merge it in a later release, once production runs step 1 and a rollback past it is no longer needed.

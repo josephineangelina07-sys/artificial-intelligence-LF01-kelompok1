@@ -52,7 +52,7 @@ export const STORY_CARD_SELECT = {
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   },
   factCheck: {
-    select: { assessment: true, confidence: true, verdict: true },
+    select: { assessment: true, confidence: true },
   },
 } satisfies Prisma.StorySelect;
 
@@ -84,7 +84,7 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
     updatedAt: story.updatedAt,
     // Only a current result earns a pill: a COMPLETED FactCheck, or the
     // previous result kept during a re-check. A first run still PENDING, or
-    // a verdict row from the previous release, shows nothing.
+    // a corrupt COMPLETED row with no assessment, shows nothing.
     factCheckSummary:
       story.factCheck &&
       story.factCheck.assessment !== null &&

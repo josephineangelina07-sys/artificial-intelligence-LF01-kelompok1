@@ -1,7 +1,6 @@
 import type {
   FactCheckAssessment,
   FactCheckConfidence,
-  FactCheckVerdict,
 } from "../../generated/prisma/client.js";
 
 const HOUR_MS = 60 * 60_000;
@@ -10,14 +9,13 @@ const HOUR_MS = 60 * 60_000;
  * Whether a FactCheck row carries a current result. That is true for a
  * COMPLETED row, and for a row PENDING a re-check, which keeps the previous
  * result readable until the new one lands. A row with a null `assessment`
- * (a first run, or a verdict row from the release before ADR-0014) or with
- * a `verdict` (written by that release) counts as no result.
+ * (a first run still PENDING, or a corrupt COMPLETED row) counts as no
+ * result.
  */
 export function hasFactCheckResult(record: {
   assessment: FactCheckAssessment | null;
-  verdict: FactCheckVerdict | null;
 }): boolean {
-  return record.assessment !== null && record.verdict === null;
+  return record.assessment !== null;
 }
 
 export type RecheckReason = "STORY_UPDATED" | "WEAK_RESULT";
