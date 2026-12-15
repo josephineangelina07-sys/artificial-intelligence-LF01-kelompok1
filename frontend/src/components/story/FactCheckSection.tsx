@@ -35,17 +35,23 @@ import { QuotaBadge } from "@/components/chat/QuotaBadge";
 import { extractRateLimitQuota } from "@/lib/chatHelpers";
 import {
   buildFactCheckUrl,
+  canAffordFactCheck,
+  DEFAULT_FACT_CHECK_QUOTA_COST,
   extractConflictFactCheck,
   FACT_CHECK_POLL_INTERVAL_MS,
   FACT_CHECK_SECTION_ID,
   formatCheckerLine,
+  formatConfirmCostText,
   formatFactCheckDissent,
   formatFactCheckReason,
   formatPreviousStoryFactCheckText,
+  formatQuotaCostText,
+  formatQuotaShortfallText,
   formatRecheckCooldownHint,
   formatRecheckProgressText,
   getRecheckOffer,
   isFactCheckPendingResponse,
+  parseQuotaCost,
   parseRecheckStatus,
   RECHECK_NOT_ALLOWED,
   shouldShowStaleNote,
@@ -53,7 +59,6 @@ import {
   STALE_FACT_CHECK_NOTE,
 } from "@/lib/factCheck";
 import { broadcastQuota } from "@/lib/quotaSync";
-import { formatWibTime } from "@/lib/wib";
 import { AssessmentBadge } from "./AssessmentBadge";
 import { EvidenceChips } from "./EvidenceChips";
 
@@ -62,7 +67,7 @@ type RunState =
   | { kind: "idle" }
   | { kind: "running" }
   | { kind: "error"; message: string }
-  | { kind: "rate-limited"; resetsAt: string | null };
+  | { kind: "rate-limited"; quota: Quota | null };
 
 const LOGIN_REASON_RUN = "Masuk ke NewsBit untuk menjalankan cek fakta.";
 const LOGIN_REASON_RECHECK = "Masuk ke NewsBit untuk memeriksa ulang cek fakta.";
@@ -86,6 +91,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
   const [run, setRun] = useState<RunState>({ kind: "idle" });
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [quota, setQuota] = useState<Quota | null>(null);
+  const [quotaCost, setQuotaCost] = useState(DEFAULT_FACT_CHECK_QUOTA_COST);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const authed = status === "authenticated";
 
@@ -99,6 +105,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
     setRecheck(parseRecheckStatus(data.recheck));
     setRecheckReadAt(Date.now());
     setPreviousStoryFactCheck(data.previousStoryFactCheck);
+    setQuotaCost(parseQuotaCost(data.quotaCost));
     setLoad("ready");
   }, []);
 
@@ -210,6 +217,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         setRun({ kind: "idle" });
       } else if (err.status === 409 || err.code === "CONFLICT") {
         const conflict = extractConflictFactCheck(err.details);
+        setQuotaCost(conflict.quotaCost);
         setRun({ kind: "idle" });
         if (conflict.factCheck) {
           setFactCheck(conflict.factCheck);
@@ -226,7 +234,8 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
           setQuota(q);
           broadcastQuota(q);
         }
-        setRun({ kind: "rate-limited", resetsAt: q?.resetsAt ?? null });
+        // Nothing was charged; `remaining` may still be above 0.
+        setRun({ kind: "rate-limited", quota: q });
       } else if (err.status === 502 || err.code === "AI_PROVIDER_ERROR") {
         setRun({
           kind: "error",
@@ -239,11 +248,21 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
     }
   }, [refetch, runWithAuth, storyId]);
 
+  // Only a signed-in reader with a known quota can fall short; the
+  // backend still answers 429 when the quota isn't known yet.
+  const affordable = !authed || canAffordFactCheck(quota, quotaCost);
+  // The 429 alert already says it; don't repeat it as the quiet line.
+  const shortfall =
+    !affordable && run.kind !== "rate-limited"
+      ? formatQuotaShortfallText(quota, quotaCost)
+      : null;
+
   const handlePress = () => {
     if (!authed) {
       openLoginPrompt(factCheck ? LOGIN_REASON_RECHECK : LOGIN_REASON_RUN);
       return;
     }
+    if (!affordable) return;
     setConfirmOpen(true);
   };
 
@@ -301,6 +320,9 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
             availableAt={recheck.availableAt}
             running={running}
             quota={quota}
+            quotaCost={quotaCost}
+            affordable={affordable}
+            shortfall={shortfall}
             triggerRef={triggerRef}
             onPress={handlePress}
           />
@@ -331,7 +353,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
               ref={triggerRef}
               type="button"
               onClick={handlePress}
-              disabled={running || pending}
+              disabled={running || pending || !affordable}
               className="inline-flex h-11 items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {running ? (
@@ -346,8 +368,9 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
               )}
               <span>{running ? "Memeriksa…" : "Cek fakta"}</span>
             </button>
-            {quota ? <QuotaBadge quota={quota} /> : null}
+            {quota ? <QuotaBadge quota={quota} cost={quotaCost} /> : null}
           </div>
+          {shortfall && !pending ? <QuotaShortfallNote text={shortfall} /> : null}
         </div>
       )}
 
@@ -391,14 +414,14 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
           role="alert"
           className="mt-3 rounded-card border border-accent/35 bg-card p-4 text-sm leading-5 text-ink"
         >
-          Kuota harian habis. Reset pukul{" "}
-          {(run.resetsAt && formatWibTime(run.resetsAt)) || "00:00 WIB"}.
+          {formatQuotaShortfallText(run.quota, quotaCost)}
         </p>
       ) : null}
 
       <ConfirmDialog
         open={confirmOpen}
         recheck={factCheck !== null}
+        quotaCost={quotaCost}
         onCancel={() => {
           setConfirmOpen(false);
           triggerRef.current?.focus();
@@ -545,6 +568,11 @@ interface RecheckOfferProps {
   availableAt: string | null;
   running: boolean;
   quota: Quota | null;
+  quotaCost: number;
+  /** False when a signed-in reader's known quota is below the cost. */
+  affordable: boolean;
+  /** Why the reader can't re-check now; null to show the cost line. */
+  shortfall: string | null;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onPress: () => void;
 }
@@ -555,6 +583,9 @@ function RecheckOffer({
   availableAt,
   running,
   quota,
+  quotaCost,
+  affordable,
+  shortfall,
   triggerRef,
   onPress,
 }: RecheckOfferProps) {
@@ -566,7 +597,7 @@ function RecheckOffer({
             ref={triggerRef}
             type="button"
             onClick={onPress}
-            disabled={running}
+            disabled={running || !affordable}
             className="inline-flex h-11 items-center justify-center gap-2 rounded-card border border-line-strong bg-card px-4 text-[15px] font-semibold text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-60"
           >
             {running ? (
@@ -581,11 +612,16 @@ function RecheckOffer({
             )}
             <span>{running ? "Memeriksa ulang…" : "Periksa ulang"}</span>
           </button>
-          {quota ? <QuotaBadge quota={quota} /> : null}
+          {quota ? <QuotaBadge quota={quota} cost={quotaCost} /> : null}
         </div>
-        <p className="mt-2 max-w-[60ch] px-1 text-[13px] leading-5 text-ink-soft">
-          Memakai 1 kuota harian. Hasil baru bisa dilihat semua pembaca.
-        </p>
+        {shortfall ? (
+          <QuotaShortfallNote text={shortfall} />
+        ) : affordable ? (
+          <p className="mt-2 max-w-[60ch] px-1 text-[13px] leading-5 text-ink-soft">
+            {formatQuotaCostText(quotaCost)}. Hasil baru bisa dilihat semua
+            pembaca.
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -619,10 +655,27 @@ function RecheckOffer({
   );
 }
 
+/** Quiet line under a disabled run or re-check button. */
+function QuotaShortfallNote({ text }: { text: string }) {
+  return (
+    <p className="mt-2 flex max-w-[60ch] items-start gap-1.5 px-1 text-[13px] leading-5 text-ink-soft">
+      <Clock
+        size={14}
+        strokeWidth={1.7}
+        className="mt-[3px] shrink-0"
+        aria-hidden="true"
+      />
+      <span>{text}</span>
+    </p>
+  );
+}
+
 interface ConfirmDialogProps {
   open: boolean;
   /** Re-checking an existing result rather than running the first one. */
   recheck: boolean;
+  /** DailyQuota units this run costs. */
+  quotaCost: number;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -634,6 +687,7 @@ function ConfirmDialog(props: ConfirmDialogProps) {
 
 function ConfirmModal({
   recheck,
+  quotaCost,
   onCancel,
   onConfirm,
 }: Omit<ConfirmDialogProps, "open">) {
@@ -696,7 +750,7 @@ function ConfirmModal({
         <div id={descId} className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft">
           {recheck ? (
             <>
-              <p>Pemeriksaan ulang ini memakai 1 kuota harian.</p>
+              <p>{formatConfirmCostText(quotaCost, true)}</p>
               <p>
                 Hasil baru menggantikan hasil saat ini dan bisa dilihat semua
                 pembaca. Nama kamu akan tampil sebagai pemeriksa.
@@ -704,7 +758,7 @@ function ConfirmModal({
             </>
           ) : (
             <>
-              <p>Pemeriksaan ini memakai 1 kuota harian.</p>
+              <p>{formatConfirmCostText(quotaCost, false)}</p>
               <p>Nama kamu akan tampil sebagai pemeriksa.</p>
             </>
           )}

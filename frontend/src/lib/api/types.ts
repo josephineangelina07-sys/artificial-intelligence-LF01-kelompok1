@@ -308,6 +308,8 @@ export interface FactCheckState {
   previousStoryFactCheck: PreviousStoryFactCheck | null;
   /** False when the backend has no web search key: hide the section. */
   enabled: boolean;
+  /** DailyQuota units one run or re-check costs (3 by default). */
+  quotaCost: number;
 }
 
 export interface FactCheckRunResult {
@@ -320,6 +322,9 @@ export interface FactCheckConflictDetails {
   factCheck: FactCheck | null;
   pending: boolean;
   recheck: FactCheckRecheckStatus;
+  previousStoryFactCheck: PreviousStoryFactCheck | null;
+  enabled: boolean;
+  quotaCost: number;
 }
 
 /** `202`: another reader holds the claim; nothing was charged. Poll GET. */
