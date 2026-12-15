@@ -1,11 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import Link from "next/link";
 import {
   ChevronDown,
+  Clock,
   ExternalLink,
+  History,
   Loader2,
+  RefreshCw,
   ShieldCheck,
   Split,
   X,
@@ -15,6 +25,8 @@ import {
   getStoryFactCheck,
   runStoryFactCheck,
   type FactCheck,
+  type FactCheckRecheckStatus,
+  type FactCheckState,
   type PreviousStoryFactCheck,
   type Quota,
 } from "@/lib/api";
@@ -30,8 +42,15 @@ import {
   formatFactCheckDissent,
   formatFactCheckReason,
   formatPreviousStoryFactCheckText,
+  formatRecheckCooldownHint,
+  formatRecheckProgressText,
+  getRecheckOffer,
   isFactCheckPendingResponse,
+  parseRecheckStatus,
+  RECHECK_NOT_ALLOWED,
+  shouldShowStaleNote,
   splitShownEvidence,
+  STALE_FACT_CHECK_NOTE,
 } from "@/lib/factCheck";
 import { broadcastQuota } from "@/lib/quotaSync";
 import { formatWibTime } from "@/lib/wib";
@@ -45,6 +64,9 @@ type RunState =
   | { kind: "error"; message: string }
   | { kind: "rate-limited"; resetsAt: string | null };
 
+const LOGIN_REASON_RUN = "Masuk ke NewsBit untuk menjalankan cek fakta.";
+const LOGIN_REASON_RECHECK = "Masuk ke NewsBit untuk memeriksa ulang cek fakta.";
+
 interface FactCheckSectionProps {
   storyId: string;
 }
@@ -54,6 +76,11 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
   const [load, setLoad] = useState<LoadState>("loading");
   const [factCheck, setFactCheck] = useState<FactCheck | null>(null);
   const [pending, setPending] = useState(false);
+  const [recheck, setRecheck] =
+    useState<FactCheckRecheckStatus>(RECHECK_NOT_ALLOWED);
+  // When `recheck` was last read, so the cooldown hint compares against a
+  // stable time rather than the render clock.
+  const [recheckReadAt, setRecheckReadAt] = useState(0);
   const [previousStoryFactCheck, setPreviousStoryFactCheck] =
     useState<PreviousStoryFactCheck | null>(null);
   const [run, setRun] = useState<RunState>({ kind: "idle" });
@@ -62,20 +89,26 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const authed = status === "authenticated";
 
+  const applyState = useCallback((data: FactCheckState) => {
+    if (!data.enabled) {
+      setLoad("hidden");
+      return;
+    }
+    setFactCheck(data.factCheck);
+    setPending(data.pending);
+    setRecheck(parseRecheckStatus(data.recheck));
+    setRecheckReadAt(Date.now());
+    setPreviousStoryFactCheck(data.previousStoryFactCheck);
+    setLoad("ready");
+  }, []);
+
   const refetch = useCallback(
     async (signal?: AbortSignal) => {
       const data = await getStoryFactCheck(storyId, accessToken, signal);
       if (signal?.aborted) return;
-      if (!data.enabled) {
-        setLoad("hidden");
-        return;
-      }
-      setFactCheck(data.factCheck);
-      setPending(data.pending);
-      setPreviousStoryFactCheck(data.previousStoryFactCheck);
-      setLoad("ready");
+      applyState(data);
     },
-    [accessToken, storyId],
+    [accessToken, applyState, storyId],
   );
 
   useEffect(() => {
@@ -83,24 +116,16 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
     const controller = new AbortController();
     getStoryFactCheck(storyId, accessToken, controller.signal)
       .then((data) => {
-        if (controller.signal.aborted) return;
-        if (!data.enabled) {
-          setLoad("hidden");
-          return;
-        }
-        setFactCheck(data.factCheck);
-        setPending(data.pending);
-        setPreviousStoryFactCheck(data.previousStoryFactCheck);
-        setLoad("ready");
+        if (!controller.signal.aborted) applyState(data);
       })
       .catch(() => {
         if (!controller.signal.aborted) setLoad("hidden");
       });
     return () => controller.abort();
-  }, [accessToken, status, storyId]);
+  }, [accessToken, applyState, status, storyId]);
 
-  // While another reader's run holds the claim, re-read every few seconds
-  // until its result lands (or its claim is released). Paused while the page
+  // While another reader's run (or re-check) holds the claim, re-read every
+  // few seconds until its result lands (or its claim is released). Paused while the page
   // is hidden; stopped on unmount.
   const polling = load === "ready" && pending;
   useEffect(() => {
@@ -141,13 +166,16 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
     };
   }, [polling, refetch]);
 
+  // One flow for the first run and a re-check: the backend decides which
+  // from the row it holds. The previous result stays in state throughout, so
+  // a failed re-check (502: restored and refunded) leaves it on screen.
   const startRun = useCallback(async () => {
     setConfirmOpen(false);
     setRun({ kind: "running" });
     try {
       const result = await runWithAuth(
         (token) => runStoryFactCheck(storyId, token),
-        { promptReason: "Masuk ke NewsBit untuk menjalankan cek fakta." },
+        { promptReason: LOGIN_REASON_RUN },
       );
       if (!result) {
         setRun({ kind: "idle" });
@@ -156,14 +184,19 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
       if (isFactCheckPendingResponse(result)) {
         // Another reader got there first; nothing was charged.
         setPending(true);
+        setRecheck(RECHECK_NOT_ALLOWED);
         setRun({ kind: "idle" });
         return;
       }
       setFactCheck(result.factCheck);
       setPending(false);
+      setRecheck(RECHECK_NOT_ALLOWED);
       setQuota(result.quota);
       broadcastQuota(result.quota);
       setRun({ kind: "idle" });
+      // The 201 body has no `recheck`; re-read it (e.g. a weak result's
+      // cooldown hint).
+      refetch().catch(() => {});
     } catch (err: unknown) {
       if (!(err instanceof ApiError)) {
         setRun({
@@ -180,7 +213,9 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
         setRun({ kind: "idle" });
         if (conflict.factCheck) {
           setFactCheck(conflict.factCheck);
-          setPending(false);
+          setPending(conflict.pending);
+          setRecheck(conflict.recheck);
+          setRecheckReadAt(Date.now());
         } else {
           setPending(conflict.pending);
           refetch().catch(() => {});
@@ -206,7 +241,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
 
   const handlePress = () => {
     if (!authed) {
-      openLoginPrompt("Masuk ke NewsBit untuk menjalankan cek fakta.");
+      openLoginPrompt(factCheck ? LOGIN_REASON_RECHECK : LOGIN_REASON_RUN);
       return;
     }
     setConfirmOpen(true);
@@ -215,6 +250,13 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
   if (load === "hidden") return null;
 
   const running = run.kind === "running";
+  // A re-check in flight, ours or another reader's: the old result stays.
+  const rechecking = factCheck !== null && (running || pending);
+  const recheckOffer = getRecheckOffer(recheck, {
+    signedIn: authed,
+    pending,
+    now: new Date(recheckReadAt),
+  });
 
   return (
     <section
@@ -235,7 +277,34 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
           className="mt-4 h-28 rounded-card bg-line/60 motion-safe:animate-pulse"
         />
       ) : factCheck ? (
-        <FactCheckCard factCheck={factCheck} />
+        <>
+          <div aria-live="polite" role="status" className="mt-4 empty:hidden">
+            {rechecking ? (
+              <p className="flex max-w-[60ch] items-start gap-2 rounded-card bg-bubble-agent px-4 py-3 text-[14px] leading-5 text-ink">
+                <Loader2
+                  size={16}
+                  strokeWidth={1.7}
+                  className="mt-0.5 shrink-0 text-ink-soft motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
+                <span>{formatRecheckProgressText(!running)}</span>
+              </p>
+            ) : null}
+          </div>
+          <FactCheckCard
+            factCheck={factCheck}
+            stale={shouldShowStaleNote(recheck)}
+            busy={rechecking}
+          />
+          <RecheckOffer
+            offer={recheckOffer}
+            availableAt={recheck.availableAt}
+            running={running}
+            quota={quota}
+            triggerRef={triggerRef}
+            onPress={handlePress}
+          />
+        </>
       ) : (
         <div className="mt-3">
           {pending ? (
@@ -294,7 +363,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
       ) : null}
 
       <div aria-live="polite" role="status" className="mt-3 empty:hidden">
-        {running ? (
+        {running && !factCheck ? (
           <p className="text-sm text-ink-soft">
             Memeriksa fakta… ini bisa memakan waktu 10–20 detik.
           </p>
@@ -329,6 +398,7 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
 
       <ConfirmDialog
         open={confirmOpen}
+        recheck={factCheck !== null}
         onCancel={() => {
           setConfirmOpen(false);
           triggerRef.current?.focus();
@@ -342,7 +412,15 @@ export function FactCheckSection({ storyId }: FactCheckSectionProps) {
 /** Evidence cards shown before "show more"; contradicting ones never hide. */
 const EVIDENCE_LIMIT = 6;
 
-function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
+interface FactCheckCardProps {
+  factCheck: FactCheck;
+  /** The Story was updated in place after this check. */
+  stale: boolean;
+  /** A re-check is running; this result is about to be replaced. */
+  busy: boolean;
+}
+
+function FactCheckCard({ factCheck, stale, busy }: FactCheckCardProps) {
   const [showAll, setShowAll] = useState(false);
   const { shown, hidden } = splitShownEvidence(
     factCheck.evidence,
@@ -356,8 +434,19 @@ function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
   );
 
   return (
-    <div className="mt-4">
+    <div className="mt-4" aria-busy={busy || undefined}>
       <div className="rounded-card border border-line bg-card p-5 shadow-[var(--shadow-card)]">
+        {stale ? (
+          <p className="mb-3 flex items-center gap-1.5 text-[13px] leading-5 text-ink-soft">
+            <History
+              size={14}
+              strokeWidth={1.7}
+              className="shrink-0"
+              aria-hidden="true"
+            />
+            <span>{STALE_FACT_CHECK_NOTE}</span>
+          </p>
+        ) : null}
         <AssessmentBadge summary={factCheck} />
 
         {reason || dissent ? (
@@ -451,8 +540,89 @@ function FactCheckCard({ factCheck }: { factCheck: FactCheck }) {
   );
 }
 
+interface RecheckOfferProps {
+  offer: ReturnType<typeof getRecheckOffer>;
+  availableAt: string | null;
+  running: boolean;
+  quota: Quota | null;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  onPress: () => void;
+}
+
+/** "Periksa ulang", a Guest's sign-in link, or the weak-result cooldown hint. */
+function RecheckOffer({
+  offer,
+  availableAt,
+  running,
+  quota,
+  triggerRef,
+  onPress,
+}: RecheckOfferProps) {
+  if (offer === "button") {
+    return (
+      <div className="mt-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={onPress}
+            disabled={running}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-card border border-line-strong bg-card px-4 text-[15px] font-semibold text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {running ? (
+              <Loader2
+                size={18}
+                strokeWidth={1.7}
+                className="motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+            ) : (
+              <RefreshCw size={18} strokeWidth={1.7} aria-hidden="true" />
+            )}
+            <span>{running ? "Memeriksa ulang…" : "Periksa ulang"}</span>
+          </button>
+          {quota ? <QuotaBadge quota={quota} /> : null}
+        </div>
+        <p className="mt-2 max-w-[60ch] px-1 text-[13px] leading-5 text-ink-soft">
+          Memakai 1 kuota harian. Hasil baru bisa dilihat semua pembaca.
+        </p>
+      </div>
+    );
+  }
+
+  if (offer === "sign-in") {
+    return (
+      <p className="mt-3 px-1 text-[13px] leading-5 text-ink-soft">
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={onPress}
+          className="font-semibold text-ink underline decoration-line-strong underline-offset-[3px] transition-colors hover:decoration-current"
+        >
+          Masuk
+        </button>{" "}
+        untuk memeriksa ulang cek fakta ini.
+      </p>
+    );
+  }
+
+  const hint =
+    offer === "cooldown" && availableAt
+      ? formatRecheckCooldownHint(availableAt)
+      : null;
+  if (!hint) return null;
+  return (
+    <p className="mt-1.5 flex items-center gap-1.5 px-1 text-[12px] leading-4 text-ink-soft/80">
+      <Clock size={13} strokeWidth={1.7} className="shrink-0" aria-hidden="true" />
+      <span>{hint}</span>
+    </p>
+  );
+}
+
 interface ConfirmDialogProps {
   open: boolean;
+  /** Re-checking an existing result rather than running the first one. */
+  recheck: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -462,7 +632,11 @@ function ConfirmDialog(props: ConfirmDialogProps) {
   return <ConfirmModal {...props} />;
 }
 
-function ConfirmModal({ onCancel, onConfirm }: Omit<ConfirmDialogProps, "open">) {
+function ConfirmModal({
+  recheck,
+  onCancel,
+  onConfirm,
+}: Omit<ConfirmDialogProps, "open">) {
   const titleId = useId();
   const descId = useId();
   const confirmRef = useRef<HTMLButtonElement | null>(null);
@@ -508,7 +682,7 @@ function ConfirmModal({ onCancel, onConfirm }: Omit<ConfirmDialogProps, "open">)
             id={titleId}
             className="font-display text-xl font-semibold leading-7 text-ink"
           >
-            Jalankan cek fakta?
+            {recheck ? "Periksa ulang cek fakta?" : "Jalankan cek fakta?"}
           </h2>
           <button
             type="button"
@@ -520,8 +694,20 @@ function ConfirmModal({ onCancel, onConfirm }: Omit<ConfirmDialogProps, "open">)
           </button>
         </div>
         <div id={descId} className="mt-2 space-y-1.5 text-[15px] leading-6 text-ink-soft">
-          <p>Pemeriksaan ini memakai 1 kuota harian.</p>
-          <p>Nama kamu akan tampil sebagai pemeriksa.</p>
+          {recheck ? (
+            <>
+              <p>Pemeriksaan ulang ini memakai 1 kuota harian.</p>
+              <p>
+                Hasil baru menggantikan hasil saat ini dan bisa dilihat semua
+                pembaca. Nama kamu akan tampil sebagai pemeriksa.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>Pemeriksaan ini memakai 1 kuota harian.</p>
+              <p>Nama kamu akan tampil sebagai pemeriksa.</p>
+            </>
+          )}
         </div>
         <div className="mt-5 flex flex-col gap-2.5 sm:flex-row-reverse">
           <button
@@ -530,7 +716,7 @@ function ConfirmModal({ onCancel, onConfirm }: Omit<ConfirmDialogProps, "open">)
             onClick={onConfirm}
             className="inline-flex h-11 flex-1 items-center justify-center rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
           >
-            Ya, periksa
+            {recheck ? "Ya, periksa ulang" : "Ya, periksa"}
           </button>
           <button
             type="button"

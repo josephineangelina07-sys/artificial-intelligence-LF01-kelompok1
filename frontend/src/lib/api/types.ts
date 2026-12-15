@@ -282,9 +282,28 @@ export interface PreviousStoryFactCheck extends FactCheckSummary {
   storyId: string;
 }
 
+/** Why a COMPLETED FactCheck may be re-checked now (ADR-0014). */
+export type FactCheckRecheckReason = "STORY_UPDATED" | "WEAK_RESULT";
+
+/**
+ * Whether a re-check is allowed now. The same for every caller, Guests
+ * included. All false/null while a run is pending.
+ */
+export interface FactCheckRecheckStatus {
+  allowed: boolean;
+  reason: FactCheckRecheckReason | null;
+  /**
+   * ISO 8601 UTC. Set for Belum jelas and Rendah results: `completedAt` plus
+   * the cooldown, even after it has passed. Null otherwise.
+   */
+  availableAt: string | null;
+}
+
 export interface FactCheckState {
+  /** While a re-check is pending, this is the previous result, still shown. */
   factCheck: FactCheck | null;
   pending: boolean;
+  recheck: FactCheckRecheckStatus;
   /** The previous Storyline Story's Assessment and Confidence, linked and never inherited. */
   previousStoryFactCheck: PreviousStoryFactCheck | null;
   /** False when the backend has no web search key: hide the section. */
@@ -294,6 +313,13 @@ export interface FactCheckState {
 export interface FactCheckRunResult {
   factCheck: FactCheck;
   quota: Quota;
+}
+
+/** `409 CONFLICT` `error.details`: the current state when a run isn't allowed. */
+export interface FactCheckConflictDetails {
+  factCheck: FactCheck | null;
+  pending: boolean;
+  recheck: FactCheckRecheckStatus;
 }
 
 /** `202`: another reader holds the claim; nothing was charged. Poll GET. */

@@ -5,6 +5,7 @@ import type {
   FactCheckEvidence,
   FactCheckEvidenceStance,
   FactCheckPendingResult,
+  FactCheckRecheckStatus,
   FactCheckRunResult,
   FactCheckSummary,
 } from "./api/types.ts";
@@ -334,13 +335,84 @@ export function formatCheckerLine(
   return time ? `Diperiksa oleh ${name} · ${time}` : `Diperiksa oleh ${name}`;
 }
 
-/** Reads `{ factCheck, pending }` out of a 409 CONFLICT `details`. */
+// ---- Re-check (ADR-0014) ----
+
+/** What GET returns while a run is pending, and the safe default. */
+export const RECHECK_NOT_ALLOWED: FactCheckRecheckStatus = {
+  allowed: false,
+  reason: null,
+  availableAt: null,
+};
+
+/** Reads a `recheck` object defensively; anything malformed is "not allowed". */
+export function parseRecheckStatus(value: unknown): FactCheckRecheckStatus {
+  if (!value || typeof value !== "object") return RECHECK_NOT_ALLOWED;
+  const v = value as Record<string, unknown>;
+  const reason =
+    v.reason === "STORY_UPDATED" || v.reason === "WEAK_RESULT"
+      ? v.reason
+      : null;
+  return {
+    allowed: v.allowed === true,
+    reason,
+    availableAt: typeof v.availableAt === "string" ? v.availableAt : null,
+  };
+}
+
+/** Muted note on the card, shown to every reader, Guests included. */
+export const STALE_FACT_CHECK_NOTE = "Diperiksa sebelum pembaruan terakhir";
+
+/** True when the Story was updated in place after its FactCheck. */
+export function shouldShowStaleNote(recheck: FactCheckRecheckStatus): boolean {
+  return recheck.reason === "STORY_UPDATED";
+}
+
+/**
+ * What a reader is offered under a COMPLETED FactCheck:
+ * - `button`: "Periksa ulang" (signed in, re-check allowed);
+ * - `sign-in`: a quiet sign-in link (Guest, re-check allowed);
+ * - `cooldown`: "Bisa diperiksa ulang mulai …" (weak result, cooldown running);
+ * - `none`: nothing (Sedang or Tinggi on an unchanged Story, or a run pending).
+ */
+export type RecheckOffer = "button" | "sign-in" | "cooldown" | "none";
+
+export function getRecheckOffer(
+  recheck: FactCheckRecheckStatus,
+  opts: { signedIn: boolean; pending: boolean; now: Date },
+): RecheckOffer {
+  if (opts.pending) return "none";
+  if (recheck.allowed) return opts.signedIn ? "button" : "sign-in";
+  if (recheck.availableAt) {
+    const at = new Date(recheck.availableAt).getTime();
+    if (!Number.isNaN(at) && at > opts.now.getTime()) return "cooldown";
+  }
+  return "none";
+}
+
+/** "Bisa diperiksa ulang mulai 15 Des, 21.12" (WIB); null when invalid. */
+export function formatRecheckCooldownHint(availableAt: string): string | null {
+  const time = formatFactCheckTime(availableAt);
+  return time ? `Bisa diperiksa ulang mulai ${time}` : null;
+}
+
+/**
+ * Status line above the previous result while a re-check runs. The old
+ * result stays visible until the new one lands.
+ */
+export function formatRecheckProgressText(byOtherReader: boolean): string {
+  return byOtherReader
+    ? "Sedang diperiksa ulang oleh pembaca lain. Hasil di bawah tetap tampil sampai hasil baru siap."
+    : "Sedang diperiksa ulang, biasanya 10–20 detik. Hasil di bawah tetap tampil sampai hasil baru siap.";
+}
+
+/** Reads `{ factCheck, pending, recheck }` out of a 409 CONFLICT `details`. */
 export function extractConflictFactCheck(details: unknown): {
   factCheck: FactCheck | null;
   pending: boolean;
+  recheck: FactCheckRecheckStatus;
 } {
   if (!details || typeof details !== "object") {
-    return { factCheck: null, pending: false };
+    return { factCheck: null, pending: false, recheck: RECHECK_NOT_ALLOWED };
   }
   const d = details as Record<string, unknown>;
   const fc = d.factCheck;
@@ -351,5 +423,6 @@ export function extractConflictFactCheck(details: unknown): {
   return {
     factCheck: valid ? (fc as FactCheck) : null,
     pending: d.pending === true,
+    recheck: parseRecheckStatus(d.recheck),
   };
 }

@@ -11,15 +11,23 @@ import {
   formatFactCheckDissent,
   formatFactCheckReason,
   formatPreviousStoryFactCheckText,
+  formatRecheckCooldownHint,
+  formatRecheckProgressText,
+  getRecheckOffer,
   getAssessmentDisplay,
   getConfidenceLabel,
   getEvidenceStanceDisplay,
   getSourceTierLabel,
   isFactCheckPendingResponse,
+  parseRecheckStatus,
+  RECHECK_NOT_ALLOWED,
+  shouldShowStaleNote,
   splitShownEvidence,
+  STALE_FACT_CHECK_NOTE,
 } from "./factCheck.ts";
 import type {
   FactCheckEvidence,
+  FactCheckRecheckStatus,
   FactCheckEvidenceStance,
   SourceTier,
 } from "./api/types.ts";
@@ -126,22 +134,150 @@ describe("formatCheckerLine", () => {
 });
 
 describe("extractConflictFactCheck", () => {
-  it("reads factCheck and pending from details", () => {
+  it("reads factCheck, pending and recheck from details", () => {
     const fc = { assessment: "SUPPORTED", confidence: "HIGH" };
-    const out = extractConflictFactCheck({ factCheck: fc, pending: false });
+    const out = extractConflictFactCheck({
+      factCheck: fc,
+      pending: false,
+      recheck: { allowed: false, reason: null, availableAt: null },
+    });
     assert.equal(out.factCheck?.assessment, "SUPPORTED");
     assert.equal(out.pending, false);
+    assert.deepEqual(out.recheck, RECHECK_NOT_ALLOWED);
+  });
+
+  it("carries an allowed re-check through", () => {
+    const out = extractConflictFactCheck({
+      factCheck: { assessment: "UNCLEAR", confidence: null },
+      pending: false,
+      recheck: {
+        allowed: true,
+        reason: "WEAK_RESULT",
+        availableAt: "2026-12-15T08:00:00.000Z",
+      },
+    });
+    assert.deepEqual(out.recheck, {
+      allowed: true,
+      reason: "WEAK_RESULT",
+      availableAt: "2026-12-15T08:00:00.000Z",
+    });
   });
 
   it("tolerates missing or malformed details", () => {
     assert.deepEqual(extractConflictFactCheck(undefined), {
       factCheck: null,
       pending: false,
+      recheck: RECHECK_NOT_ALLOWED,
     });
     assert.deepEqual(extractConflictFactCheck({ factCheck: null, pending: true }), {
       factCheck: null,
       pending: true,
+      recheck: RECHECK_NOT_ALLOWED,
     });
+  });
+});
+
+describe("parseRecheckStatus", () => {
+  it("treats anything malformed as not allowed", () => {
+    assert.deepEqual(parseRecheckStatus(undefined), RECHECK_NOT_ALLOWED);
+    assert.deepEqual(parseRecheckStatus("yes"), RECHECK_NOT_ALLOWED);
+    assert.deepEqual(
+      parseRecheckStatus({ allowed: "true", reason: "OTHER", availableAt: 5 }),
+      RECHECK_NOT_ALLOWED,
+    );
+  });
+});
+
+const NOW = new Date("2026-12-15T10:00:00.000Z");
+const FUTURE = "2026-12-15T14:12:00.000Z";
+const PAST = "2026-12-15T04:00:00.000Z";
+
+function recheck(
+  allowed: boolean,
+  reason: FactCheckRecheckStatus["reason"],
+  availableAt: string | null,
+): FactCheckRecheckStatus {
+  return { allowed, reason, availableAt };
+}
+
+describe("shouldShowStaleNote", () => {
+  it("shows only when the Story was updated after the check", () => {
+    assert.equal(shouldShowStaleNote(recheck(true, "STORY_UPDATED", null)), true);
+    assert.equal(shouldShowStaleNote(recheck(true, "STORY_UPDATED", FUTURE)), true);
+    assert.equal(shouldShowStaleNote(recheck(true, "WEAK_RESULT", PAST)), false);
+    assert.equal(shouldShowStaleNote(RECHECK_NOT_ALLOWED), false);
+    assert.equal(STALE_FACT_CHECK_NOTE, "Diperiksa sebelum pembaruan terakhir");
+  });
+});
+
+describe("getRecheckOffer", () => {
+  const signedIn = { signedIn: true, pending: false, now: NOW };
+  const guest = { signedIn: false, pending: false, now: NOW };
+
+  it("offers the button to a signed-in reader when allowed", () => {
+    assert.equal(getRecheckOffer(recheck(true, "STORY_UPDATED", null), signedIn), "button");
+    assert.equal(getRecheckOffer(recheck(true, "WEAK_RESULT", PAST), signedIn), "button");
+  });
+
+  it("offers a Guest the sign-in link instead of the button", () => {
+    assert.equal(getRecheckOffer(recheck(true, "STORY_UPDATED", null), guest), "sign-in");
+    assert.equal(getRecheckOffer(recheck(true, "WEAK_RESULT", PAST), guest), "sign-in");
+  });
+
+  it("shows the cooldown hint for a weak result before availableAt", () => {
+    assert.equal(getRecheckOffer(recheck(false, null, FUTURE), signedIn), "cooldown");
+    assert.equal(getRecheckOffer(recheck(false, null, FUTURE), guest), "cooldown");
+  });
+
+  it("offers nothing for Sedang or Tinggi on an unchanged Story", () => {
+    assert.equal(getRecheckOffer(RECHECK_NOT_ALLOWED, signedIn), "none");
+    assert.equal(getRecheckOffer(RECHECK_NOT_ALLOWED, guest), "none");
+  });
+
+  it("offers nothing once availableAt passed without permission, or when invalid", () => {
+    assert.equal(getRecheckOffer(recheck(false, null, PAST), signedIn), "none");
+    assert.equal(
+      getRecheckOffer(recheck(false, null, NOW.toISOString()), signedIn),
+      "none",
+    );
+    assert.equal(getRecheckOffer(recheck(false, null, "nope"), signedIn), "none");
+  });
+
+  it("offers nothing while a run is pending", () => {
+    assert.equal(
+      getRecheckOffer(recheck(true, "STORY_UPDATED", null), { ...signedIn, pending: true }),
+      "none",
+    );
+    assert.equal(
+      getRecheckOffer(recheck(false, null, FUTURE), { ...signedIn, pending: true }),
+      "none",
+    );
+  });
+});
+
+describe("formatRecheckProgressText", () => {
+  it("says the old result stays while the re-check runs", () => {
+    assert.match(formatRecheckProgressText(false), /^Sedang diperiksa ulang, /);
+    assert.match(
+      formatRecheckProgressText(true),
+      /^Sedang diperiksa ulang oleh pembaca lain\./,
+    );
+    for (const text of [formatRecheckProgressText(false), formatRecheckProgressText(true)]) {
+      assert.match(text, /Hasil di bawah tetap tampil/);
+    }
+  });
+});
+
+describe("formatRecheckCooldownHint", () => {
+  it("writes the WIB time the re-check opens", () => {
+    assert.equal(
+      formatRecheckCooldownHint(FUTURE),
+      "Bisa diperiksa ulang mulai 15 Des, 21.12",
+    );
+  });
+
+  it("returns null for an invalid time", () => {
+    assert.equal(formatRecheckCooldownHint("nope"), null);
   });
 });
 
