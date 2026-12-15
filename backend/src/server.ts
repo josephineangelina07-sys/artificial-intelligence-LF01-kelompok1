@@ -51,7 +51,10 @@ import {
   parseTrustProxy,
   type RateLimitConfig,
 } from "./lib/httpGuards.js";
-import { parseDailyQuotaLimit } from "./lib/quota.js";
+import {
+  parseDailyQuotaLimit,
+  parseUnlimitedQuotaEmails,
+} from "./lib/quota.js";
 
 const logger = createLogger();
 
@@ -78,6 +81,16 @@ try {
     error: formatErrorReason(err),
   });
   process.exit(1);
+}
+
+const unlimitedQuotaEmails = parseUnlimitedQuotaEmails(
+  process.env["UNLIMITED_QUOTA_EMAILS"],
+);
+if (unlimitedQuotaEmails.size > 0) {
+  // Log only the count: the emails themselves are PII.
+  logger.info("Unlimited DailyQuota enabled", {
+    unlimitedQuotaEmailCount: unlimitedQuotaEmails.size,
+  });
 }
 
 const rawPort = process.env["PORT"];
@@ -211,6 +224,7 @@ const app = createApp({
   logger,
   authVerifier,
   dailyQuotaLimit,
+  unlimitedQuotaEmails,
   factCheckRecheckCooldownHours,
   factCheckQuotaCost,
   ingestSecret,

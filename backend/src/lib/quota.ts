@@ -15,6 +15,8 @@ export interface QuotaStatus {
   limit: number;
   remaining: number;
   resetsAt: string;
+  /** True for a User on `UNLIMITED_QUOTA_EMAILS`; `remaining` then equals `limit`. */
+  unlimited: boolean;
 }
 
 export function parseDailyQuotaLimit(raw: string | undefined): number {
@@ -30,16 +32,44 @@ export function parseDailyQuotaLimit(raw: string | undefined): number {
   return parsed;
 }
 
+/**
+ * Parses `UNLIMITED_QUOTA_EMAILS`: comma-separated emails, trimmed and
+ * lowercased, blank entries dropped. Unset or blank means nobody.
+ */
+export function parseUnlimitedQuotaEmails(
+  raw: string | undefined,
+): ReadonlySet<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0),
+  );
+}
+
+/**
+ * Whether a User's DailyQuota is lifted. `email` must be the verified email
+ * from the auth token, never a value the client sent.
+ */
+export function hasUnlimitedQuota(
+  unlimitedQuotaEmails: ReadonlySet<string>,
+  email: string,
+): boolean {
+  return unlimitedQuotaEmails.has(email.trim().toLowerCase());
+}
+
 export function buildQuotaStatus(
   used: number,
   limit: number,
   now: Date,
+  unlimited: boolean,
 ): QuotaStatus {
   return {
     used,
     limit,
-    remaining: Math.max(0, limit - used),
+    remaining: unlimited ? limit : Math.max(0, limit - used),
     resetsAt: getNextWibMidnightIso(now),
+    unlimited,
   };
 }
 
@@ -48,6 +78,7 @@ export async function getUserQuotaStatus(
   userId: string,
   dailyQuotaLimit: number,
   now: Date,
+  unlimited: boolean,
 ): Promise<QuotaStatus> {
   const dateWib = getWibDateString(now);
   const dailyQuota = await prisma.dailyQuota.findUnique({
@@ -60,7 +91,12 @@ export async function getUserQuotaStatus(
     select: { usedCount: true },
   });
 
-  return buildQuotaStatus(dailyQuota?.usedCount ?? 0, dailyQuotaLimit, now);
+  return buildQuotaStatus(
+    dailyQuota?.usedCount ?? 0,
+    dailyQuotaLimit,
+    now,
+    unlimited,
+  );
 }
 
 export type ReserveDailyQuotaResult =
@@ -75,7 +111,13 @@ async function rejectReservation(
   now: Date,
   dateWib: string,
 ): Promise<ReserveDailyQuotaResult> {
-  const status = await getUserQuotaStatus(prisma, userId, dailyQuotaLimit, now);
+  const status = await getUserQuotaStatus(
+    prisma,
+    userId,
+    dailyQuotaLimit,
+    now,
+    false,
+  );
   // A rejection means fewer than `units` were left, even if a refund landed
   // since; never report enough remaining for this reservation.
   const used = Math.max(status.used, dailyQuotaLimit - units + 1);
@@ -83,7 +125,7 @@ async function rejectReservation(
   return {
     reserved: false,
     dateWib,
-    quota: buildQuotaStatus(used, dailyQuotaLimit, now),
+    quota: buildQuotaStatus(used, dailyQuotaLimit, now, false),
   };
 }
 

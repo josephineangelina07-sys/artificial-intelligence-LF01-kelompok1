@@ -301,6 +301,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
             used: 4,
             limit: 15,
             remaining: 11,
+            unlimited: false,
             resetsAt: "2026-12-03T17:00:00.000Z",
           },
         },
@@ -471,6 +472,7 @@ describe("Story ChatThread & Grounded SSE Streaming HTTP seam", () => {
         used: 1,
         limit: 15,
         remaining: 14,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
 

@@ -50,7 +50,10 @@ import {
   parseMaxGeneralArticles,
 } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
-import { parseDailyQuotaLimit } from "./lib/quota.js";
+import {
+  parseDailyQuotaLimit,
+  parseUnlimitedQuotaEmails,
+} from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
 import {
   createErrorHandler,
@@ -73,6 +76,11 @@ export interface AppDeps {
   logger?: Logger;
   authVerifier?: AuthVerifier;
   dailyQuotaLimit?: number;
+  /**
+   * Users whose verified email is listed skip DailyQuota. Build it with
+   * `parseUnlimitedQuotaEmails`; unset reads `UNLIMITED_QUOTA_EMAILS`.
+   */
+  unlimitedQuotaEmails?: ReadonlySet<string>;
   /** Unset reads `FACT_CHECK_RECHECK_COOLDOWN_HOURS`. */
   factCheckRecheckCooldownHours?: number;
   /** Unset reads `FACT_CHECK_QUOTA_COST`. */
@@ -105,6 +113,9 @@ export function createApp(deps: AppDeps): Express {
   const dailyQuotaLimit =
     deps.dailyQuotaLimit ??
     parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
+  const unlimitedQuotaEmails =
+    deps.unlimitedQuotaEmails ??
+    parseUnlimitedQuotaEmails(process.env["UNLIMITED_QUOTA_EMAILS"]);
   const resolvedIngestConfig: IngestConfig = {
     ...deps.ingestConfig,
     maxArticlesPerTopic:
@@ -200,6 +211,7 @@ export function createApp(deps: AppDeps): Express {
       prisma: deps.prisma,
       requireAuth,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       now,
       storyChatAgent:
         deps.storyChatAgent ??
@@ -220,6 +232,7 @@ export function createApp(deps: AppDeps): Express {
       requireAuth,
       optionalAuth,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       recheckCooldownHours:
         deps.factCheckRecheckCooldownHours ??
         parseFactCheckRecheckCooldownHours(
@@ -268,6 +281,7 @@ export function createApp(deps: AppDeps): Express {
     createUsersRouter({
       prisma: deps.prisma,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       now,
     }),
   );

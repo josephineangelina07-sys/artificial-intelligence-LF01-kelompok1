@@ -24,6 +24,7 @@ import type { Logger } from "../lib/logger.js";
 import {
   getUserQuotaStatus,
   getWibDateString,
+  hasUnlimitedQuota,
   refundDailyQuota,
   reserveDailyQuota,
 } from "../lib/quota.js";
@@ -33,6 +34,7 @@ export interface StoryFactCheckRouterDeps {
   requireAuth: RequestHandler;
   optionalAuth: RequestHandler;
   dailyQuotaLimit: number;
+  unlimitedQuotaEmails: ReadonlySet<string>;
   /** Hours after an UNCLEAR or LOW result before it may be re-checked. */
   recheckCooldownHours: number;
   /** DailyQuota units one run costs: charged, and refunded, per run. */
@@ -484,7 +486,9 @@ export function createStoryFactCheckRouter(
 
   /**
    * Best effort: gives the crashed run's Checker back the units it reserved.
-   * They were reserved on the WIB day the lease started.
+   * They were reserved on the WIB day the lease started. An unlimited
+   * Checker reserved nothing but is refunded too: the row does not record
+   * that, and the refund is floored at 0.
    */
   async function refundStaleChecker(
     storyId: string,
@@ -654,27 +658,42 @@ export function createStoryFactCheckRouter(
       return true;
     };
 
-    let reservation: Awaited<ReturnType<typeof reserveDailyQuota>>;
-    try {
-      reservation = await reserveDailyQuota(
-        deps.prisma,
-        authUser.id,
-        deps.dailyQuotaLimit,
-        deps.now(),
-        deps.quotaCost,
-      );
-    } catch (err: unknown) {
-      await releaseClaim();
-      throw err;
-    }
-    if (!reservation.reserved) {
-      await releaseClaim();
-      throw new AppError(
-        429,
-        "RATE_LIMITED",
-        "Daily AI quota exceeded",
-        reservation.quota,
-      );
+    // An unlimited User is never charged, so a failed run refunds nothing.
+    const unlimited = hasUnlimitedQuota(
+      deps.unlimitedQuotaEmails,
+      authUser.email,
+    );
+    let reservedDateWib: string | null = null;
+    if (unlimited) {
+      deps.logger.info("Unlimited DailyQuota used", {
+        userId: authUser.id,
+        storyId: story.id,
+        feature: "factCheck",
+      });
+    } else {
+      let reservation: Awaited<ReturnType<typeof reserveDailyQuota>>;
+      try {
+        reservation = await reserveDailyQuota(
+          deps.prisma,
+          authUser.id,
+          deps.dailyQuotaLimit,
+          deps.now(),
+          deps.quotaCost,
+        );
+      } catch (err: unknown) {
+        await releaseClaim();
+        throw err;
+      }
+      if (!reservation.reserved) {
+        await releaseClaim();
+        throw new AppError(
+          429,
+          "RATE_LIMITED",
+          "Daily AI quota exceeded",
+          reservation.quota,
+        );
+      }
+      reservedDateWib = reservation.dateWib;
     }
 
     let factCheck: NonNullable<ReturnType<typeof toFactCheck>>;
@@ -756,18 +775,18 @@ export function createStoryFactCheckRouter(
       // reclaimer has already refunded these units.
       const stillOurs = await releaseClaim();
       try {
-        if (stillOurs) {
+        if (stillOurs && reservedDateWib !== null) {
           await refundDailyQuota(
             deps.prisma,
             authUser.id,
-            reservation.dateWib,
+            reservedDateWib,
             deps.quotaCost,
           );
         }
       } catch (refundErr: unknown) {
         deps.logger.error("Failed to refund DailyQuota", {
           storyId: story.id,
-          dateWib: reservation.dateWib,
+          dateWib: reservedDateWib,
           errorName:
             refundErr instanceof Error ? refundErr.name : "UnknownError",
         });
@@ -785,6 +804,7 @@ export function createStoryFactCheckRouter(
       authUser.id,
       deps.dailyQuotaLimit,
       deps.now(),
+      unlimited,
     );
     res.status(201).json(ok({ factCheck, quota }));
   });

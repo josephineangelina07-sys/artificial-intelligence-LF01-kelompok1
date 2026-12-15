@@ -147,6 +147,7 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `SUPABASE_URL` | Same project URL as `NEXT_PUBLIC_SUPABASE_URL`. |
 | `SUPABASE_ANON_KEY` | Same anon key as `NEXT_PUBLIC_SUPABASE_ANON_KEY`. |
 | `DAILY_QUOTA_LIMIT` | `15` (default), adjust if the Story Chat quota should differ. |
+| `UNLIMITED_QUOTA_EMAILS` | Empty (default: nobody). Comma-separated emails of developer **User**s who skip the **DailyQuota**, for example `dev@example.com,qa@example.com`. Matched case-insensitively against the verified Supabase email after trimming; blank entries are ignored. Their chat questions and FactCheck runs are never charged or refunded, and every QuotaStatus they get reports `unlimited: true`. This lifts NewsBit's own DailyQuota only: their calls still cost OpenRouter and Tavily money and still count toward the per-minute rate limits. The backend logs how many emails are configured, never the emails. |
 | `INGEST_SECRET` | A long random string, for example `openssl rand -hex 32`. Must equal the GitHub secret `INGEST_SECRET` (section 3). |
 | `OPENROUTER_API_KEY` | Your OpenRouter key (<https://openrouter.ai/keys>). |
 | `OPENROUTER_MODEL` | `openai/gpt-oss-120b` (default). |

@@ -1569,6 +1569,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         used: 3,
         limit: 3,
         remaining: 0,
+        unlimited: false,
         resetsAt: expect.any(String),
       });
       expect(factChecker.stateClaim).not.toHaveBeenCalled();
@@ -1608,6 +1609,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         used: 13,
         limit: 15,
         remaining: 2,
+        unlimited: false,
         resetsAt: expect.any(String),
       });
       expect(factChecker.stateClaim).not.toHaveBeenCalled();
