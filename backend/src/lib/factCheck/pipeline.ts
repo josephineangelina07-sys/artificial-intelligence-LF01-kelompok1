@@ -63,6 +63,8 @@ export interface FactCheckPipelineResult {
   droppedOwnSourceCount: number;
   droppedPublisherSiteCount: number;
   siteCounts: FactCheckSiteCounts;
+  /** Stance batches whose sources were labelled IRRELEVANT after failing. */
+  degradedBatches: number;
   usage: FactCheckLlmUsage | null;
 }
 
@@ -229,6 +231,7 @@ export async function runFactCheckPipeline(
   const stances: SourceStance[] = [];
   let labellerModel: string | null = null;
   let labellerUsage: FactCheckLlmUsage | undefined;
+  let degradedBatches = 0;
   if (candidates.length > 0) {
     const labelled = await input.stanceLabeller.label(
       { claim: stated.claim, sources: candidates },
@@ -247,6 +250,7 @@ export async function runFactCheckPipeline(
     stances.push(...labelled.stances);
     labellerModel = labelled.model ?? null;
     labellerUsage = labelled.usage;
+    degradedBatches = labelled.degradedBatches ?? 0;
   }
 
   let position = 0;
@@ -307,6 +311,7 @@ export async function runFactCheckPipeline(
     droppedOwnSourceCount,
     droppedPublisherSiteCount,
     siteCounts,
+    degradedBatches,
     usage: sumFactCheckUsage([stated.usage, labellerUsage, explained?.usage]),
   };
 }

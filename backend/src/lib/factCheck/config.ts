@@ -5,6 +5,11 @@ export const DEFAULT_FACT_CHECK_MAX_TOKENS = 1_024;
  * reasoning alone can pass 1,024 tokens, so it gets its own budget.
  */
 export const DEFAULT_FACT_CHECK_STANCE_MAX_TOKENS = 4_096;
+/**
+ * Sources per stance-labelling call. Batches run in parallel, and a batch
+ * that fails is labelled IRRELEVANT instead of failing the whole run.
+ */
+export const DEFAULT_FACT_CHECK_STANCE_BATCH_SIZE = 4;
 
 /** Hours after an UNCLEAR or LOW result before it may be re-checked (ADR-0014). */
 export const DEFAULT_FACT_CHECK_RECHECK_COOLDOWN_HOURS = 6;
@@ -67,6 +72,68 @@ export function parseFactCheckStanceMaxTokens(raw: string | undefined): number {
     raw,
     DEFAULT_FACT_CHECK_STANCE_MAX_TOKENS,
     "FACT_CHECK_STANCE_MAX_TOKENS",
+  );
+}
+
+export function parseFactCheckStanceBatchSize(raw: string | undefined): number {
+  return parsePositiveIntEnv(
+    raw,
+    DEFAULT_FACT_CHECK_STANCE_BATCH_SIZE,
+    "FACT_CHECK_STANCE_BATCH_SIZE",
+  );
+}
+
+/** Model for stance labelling only; `undefined` (unset or blank) means `OPENROUTER_MODEL`. */
+export function parseFactCheckStanceModel(
+  raw: string | undefined,
+): string | undefined {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/** OpenRouter provider slug, such as `deepinfra` or `deepinfra/fp4`. */
+const OPENROUTER_PROVIDER_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
+function parseOpenRouterProviderList(
+  raw: string | undefined,
+  envName: string,
+): string[] | undefined {
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const names = raw.split(",").map((name) => name.trim());
+  if (names.some((name) => !OPENROUTER_PROVIDER_NAME.test(name))) {
+    throw new Error(`Invalid ${envName} environment variable: ${raw}`);
+  }
+  return names;
+}
+
+/**
+ * OpenRouter `provider.order` and `provider.ignore` for the fact-check JSON
+ * calls. A list left `undefined` is not sent.
+ */
+export interface FactCheckProviderRouting {
+  order?: string[];
+  ignore?: string[];
+}
+
+/** `OPENROUTER_FACT_CHECK_PROVIDER_ORDER`; `undefined` when unset or blank. */
+export function parseFactCheckProviderOrder(
+  raw: string | undefined,
+): string[] | undefined {
+  return parseOpenRouterProviderList(
+    raw,
+    "OPENROUTER_FACT_CHECK_PROVIDER_ORDER",
+  );
+}
+
+/** `OPENROUTER_FACT_CHECK_PROVIDER_IGNORE`; `undefined` when unset or blank. */
+export function parseFactCheckProviderIgnore(
+  raw: string | undefined,
+): string[] | undefined {
+  return parseOpenRouterProviderList(
+    raw,
+    "OPENROUTER_FACT_CHECK_PROVIDER_IGNORE",
   );
 }
 

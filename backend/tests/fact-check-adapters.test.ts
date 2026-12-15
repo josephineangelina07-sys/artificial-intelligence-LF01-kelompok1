@@ -16,9 +16,13 @@ vi.mock("openai", () => ({
 
 import {
   parseFactCheckMaxTokens,
+  parseFactCheckProviderIgnore,
+  parseFactCheckProviderOrder,
   parseFactCheckQuotaCost,
   parseFactCheckRecheckCooldownHours,
+  parseFactCheckStanceBatchSize,
   parseFactCheckStanceMaxTokens,
+  parseFactCheckStanceModel,
   parseTavilyApiKey,
 } from "../src/lib/factCheck/config.js";
 import {
@@ -28,6 +32,7 @@ import {
   UnusableCompletionError,
 } from "../src/lib/factCheck/openrouter.js";
 import {
+  createDefaultStanceLabeller,
   createOpenRouterStanceLabeller,
   STANCE_RESPONSE_SCHEMA,
 } from "../src/lib/factCheck/stanceLabeller.js";
@@ -40,6 +45,7 @@ function completion(
   content: string,
   usage?: Record<string, number>,
   finishReason?: string,
+  provider?: string,
 ) {
   return {
     choices: [
@@ -49,8 +55,33 @@ function completion(
       },
     ],
     ...(usage ? { usage } : {}),
+    ...(provider ? { provider } : {}),
   };
 }
+
+interface LogEntry {
+  message: string;
+  context?: Record<string, unknown>;
+}
+
+function createRecordingLogger() {
+  const infos: LogEntry[] = [];
+  const warns: LogEntry[] = [];
+  return {
+    infos,
+    warns,
+    logger: {
+      info: (message: string, context?: Record<string, unknown>) =>
+        infos.push({ message, context }),
+      warn: (message: string, context?: Record<string, unknown>) =>
+        warns.push({ message, context }),
+      error: () => {},
+    },
+  };
+}
+
+const SECRET_CONTENT = "KONTEN-RAHASIA";
+const RETRY_WARNING = "OpenRouter JSON output unusable; retrying once";
 
 const STORY_INPUT = {
   title: "Judul",
@@ -200,39 +231,326 @@ describe("OpenRouter FactChecker adapter", () => {
     });
   });
 
-  it("rejects malformed JSON, schema violations and a length finish reason without retrying", async () => {
-    const checker = createOpenRouterFactChecker("key", "test/model");
+  const EXPLAIN_INPUT = {
+    claim: "c",
+    assessment: "UNCLEAR",
+    confidence: null,
+    sources: [],
+  } as const;
 
-    createCompletionMock.mockResolvedValueOnce(
-      completion(
-        JSON.stringify({ claim: "c", query: "q" }),
-        undefined,
-        "length",
-      ),
-    );
-    await expect(checker.stateClaim(STORY_INPUT, {})).rejects.toMatchObject({
-      name: "UnusableCompletionError",
-      reason: "length",
+  const UNUSABLE_OUTPUTS = [
+    ["invalid_json", () => completion(`{"claim":"${SECRET_CONTENT}`)],
+    [
+      "schema_mismatch",
+      () => completion(JSON.stringify({ claim: SECRET_CONTENT })),
+    ],
+    [
+      "length",
+      () =>
+        completion(
+          JSON.stringify({ claim: SECRET_CONTENT, query: "q" }),
+          undefined,
+          "length",
+        ),
+    ],
+  ] as const;
+
+  it.each(UNUSABLE_OUTPUTS)(
+    "stateClaim retries a %s output once, sums both calls' usage, and warns with the provider and token counts but no content",
+    async (reason, unusable) => {
+      createCompletionMock
+        .mockResolvedValueOnce({
+          ...unusable(),
+          usage: {
+            prompt_tokens: 90,
+            completion_tokens: 40,
+            total_tokens: 130,
+          },
+          provider: "BadProvider",
+        })
+        .mockResolvedValueOnce(
+          completion(
+            JSON.stringify({ claim: "BI menahan suku bunga.", query: "bi" }),
+            { prompt_tokens: 90, completion_tokens: 20, total_tokens: 110 },
+            "stop",
+            "GoodProvider",
+          ),
+        );
+      const { logger, warns } = createRecordingLogger();
+      const checker = createOpenRouterFactChecker("key", "test/model", {
+        logger,
+      });
+
+      const result = await checker.stateClaim(STORY_INPUT, {});
+
+      expect(result).toEqual({
+        claim: "BI menahan suku bunga.",
+        query: "bi",
+        model: "test/model",
+        usage: { promptTokens: 180, completionTokens: 60, totalTokens: 240 },
+      });
+      expect(createCompletionMock).toHaveBeenCalledTimes(2);
+      expect(warns).toEqual([
+        {
+          message: RETRY_WARNING,
+          context: {
+            operation: "factCheckClaim",
+            model: "test/model",
+            provider: "BadProvider",
+            reason,
+            promptTokens: 90,
+            completionTokens: 40,
+            totalTokens: 130,
+          },
+        },
+      ]);
+      expect(JSON.stringify(warns)).not.toContain(SECRET_CONTENT);
+    },
+  );
+
+  it.each(UNUSABLE_OUTPUTS)(
+    "explain retries a %s output once and then succeeds",
+    async (reason, unusable) => {
+      createCompletionMock
+        .mockResolvedValueOnce(unusable())
+        .mockResolvedValueOnce(
+          completion(JSON.stringify({ explanation: "Sumber terbelah." })),
+        );
+      const { logger, warns } = createRecordingLogger();
+      const checker = createOpenRouterFactChecker("key", "test/model", {
+        logger,
+      });
+
+      const result = await checker.explain(EXPLAIN_INPUT, {});
+
+      expect(result.explanation).toBe("Sumber terbelah.");
+      expect(createCompletionMock).toHaveBeenCalledTimes(2);
+      expect(warns).toEqual([
+        {
+          message: RETRY_WARNING,
+          context: {
+            operation: "factCheckExplain",
+            model: "test/model",
+            provider: null,
+            reason,
+          },
+        },
+      ]);
+    },
+  );
+
+  it("fails after two unusable outputs in a row, carrying the second reason, its provider and both calls' usage", async () => {
+    createCompletionMock
+      .mockResolvedValueOnce(
+        completion(
+          "not json",
+          { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          "stop",
+          "ProviderA",
+        ),
+      )
+      .mockResolvedValueOnce(
+        completion(
+          JSON.stringify({ claim: "c" }),
+          { prompt_tokens: 10, completion_tokens: 7, total_tokens: 17 },
+          "stop",
+          "ProviderB",
+        ),
+      );
+    const { logger, warns } = createRecordingLogger();
+    const checker = createOpenRouterFactChecker("key", "test/model", {
+      logger,
     });
-    expect(createCompletionMock).toHaveBeenCalledTimes(1);
 
-    createCompletionMock.mockResolvedValueOnce(completion("not json"));
-    await expect(checker.stateClaim(STORY_INPUT, {})).rejects.toThrow();
-
-    createCompletionMock.mockResolvedValueOnce(
-      completion(JSON.stringify({ claim: "ok" })),
+    const err = await checker.stateClaim(STORY_INPUT, {}).then(
+      () => null,
+      (e: unknown) => e,
     );
-    await expect(checker.stateClaim(STORY_INPUT, {})).rejects.toThrow();
 
-    createCompletionMock.mockResolvedValueOnce(
+    expect(err).toBeInstanceOf(UnusableCompletionError);
+    expect(err).toMatchObject({
+      operation: "factCheckClaim",
+      reason: "schema_mismatch",
+      provider: "ProviderB",
+      usage: { promptTokens: 20, completionTokens: 12, totalTokens: 32 },
+    });
+    expect((err as Error).message).toContain("ProviderB");
+    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+    expect(warns).toHaveLength(1);
+  });
+
+  it("rejects an explanation that is blank after trimming, after one retry", async () => {
+    createCompletionMock.mockResolvedValue(
       completion(JSON.stringify({ explanation: "   " })),
     );
+    const checker = createOpenRouterFactChecker("key", "test/model");
+
+    await expect(checker.explain(EXPLAIN_INPUT, {})).rejects.toMatchObject({
+      reason: "schema_mismatch",
+    });
+    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["stateClaim", "explain"] as const)(
+    "%s does not retry an HTTP error",
+    async (method) => {
+      const httpError = Object.assign(new Error("502 Bad Gateway"), {
+        status: 502,
+      });
+      createCompletionMock.mockRejectedValueOnce(httpError);
+      const { logger, warns } = createRecordingLogger();
+      const checker = createOpenRouterFactChecker("key", "test/model", {
+        logger,
+      });
+
+      const pending =
+        method === "stateClaim"
+          ? checker.stateClaim(STORY_INPUT, {})
+          : checker.explain(EXPLAIN_INPUT, {});
+
+      await expect(pending).rejects.toBe(httpError);
+      expect(createCompletionMock).toHaveBeenCalledTimes(1);
+      expect(warns).toHaveLength(0);
+    },
+  );
+
+  it("does not retry once the abort signal has fired", async () => {
+    const controller = new AbortController();
+    createCompletionMock.mockImplementationOnce(async () => {
+      controller.abort();
+      return completion("not json");
+    });
+    const checker = createOpenRouterFactChecker("key", "test/model");
+
     await expect(
-      checker.explain(
-        { claim: "c", assessment: "UNCLEAR", confidence: null, sources: [] },
-        {},
-      ),
-    ).rejects.toThrow();
+      checker.stateClaim(STORY_INPUT, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(createCompletionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs the upstream provider and outcome of every completion, usable or not", async () => {
+    createCompletionMock
+      .mockResolvedValueOnce(
+        completion(
+          "not json",
+          { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          "stop",
+          "BadProvider",
+        ),
+      )
+      .mockResolvedValueOnce(
+        completion(
+          JSON.stringify({ claim: "c", query: "q" }),
+          { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 },
+          "stop",
+          "GoodProvider",
+        ),
+      );
+    const { logger, infos } = createRecordingLogger();
+    const checker = createOpenRouterFactChecker("key", "test/model", {
+      logger,
+    });
+
+    await checker.stateClaim(STORY_INPUT, {});
+
+    expect(infos).toEqual([
+      {
+        message: "OpenRouter completion usage",
+        context: {
+          operation: "factCheckClaim",
+          model: "test/model",
+          provider: "BadProvider",
+          outcome: "invalid_json",
+          promptTokens: 10,
+          completionTokens: 5,
+          totalTokens: 15,
+        },
+      },
+      {
+        message: "OpenRouter completion usage",
+        context: {
+          operation: "factCheckClaim",
+          model: "test/model",
+          provider: "GoodProvider",
+          outcome: "ok",
+          promptTokens: 10,
+          completionTokens: 6,
+          totalTokens: 16,
+        },
+      },
+    ]);
+  });
+
+  it("logs a null provider when the response has none or a non-string one", async () => {
+    createCompletionMock
+      .mockResolvedValueOnce(
+        completion(JSON.stringify({ claim: "c", query: "q" })),
+      )
+      .mockResolvedValueOnce({
+        ...completion(JSON.stringify({ claim: "c", query: "q" })),
+        provider: 42,
+      });
+    const { logger, infos } = createRecordingLogger();
+    const checker = createOpenRouterFactChecker("key", "test/model", {
+      logger,
+    });
+
+    await checker.stateClaim(STORY_INPUT, {});
+    await checker.stateClaim(STORY_INPUT, {});
+
+    expect(infos.map((entry) => entry.context?.["provider"])).toEqual([
+      null,
+      null,
+    ]);
+  });
+
+  it("sends provider order and ignore when set, keeping require_parameters", async () => {
+    createCompletionMock.mockResolvedValue(
+      completion(JSON.stringify({ claim: "c", query: "q" })),
+    );
+    const checker = createOpenRouterFactChecker("key", "test/model", {
+      providerRouting: {
+        order: ["deepinfra", "together"],
+        ignore: ["novita"],
+      },
+    });
+
+    await checker.stateClaim(STORY_INPUT, {});
+
+    expect(createCompletionMock.mock.calls[0][0]).toMatchObject({
+      provider: {
+        require_parameters: true,
+        allow_fallbacks: true,
+        order: ["deepinfra", "together"],
+        ignore: ["novita"],
+      },
+    });
+  });
+
+  it("sends only one routing list when the other is unset, and neither by default", async () => {
+    createCompletionMock.mockResolvedValue(
+      completion(JSON.stringify({ claim: "c", query: "q" })),
+    );
+
+    await createOpenRouterFactChecker("key", "test/model", {
+      providerRouting: { ignore: ["novita"] },
+    }).stateClaim(STORY_INPUT, {});
+    await createOpenRouterFactChecker("key", "test/model", {
+      providerRouting: { order: undefined, ignore: undefined },
+    }).stateClaim(STORY_INPUT, {});
+    await createOpenRouterFactChecker("key", "test/model").stateClaim(
+      STORY_INPUT,
+      {},
+    );
+
+    const providers = createCompletionMock.mock.calls.map(
+      ([params]) => (params as { provider: unknown }).provider,
+    );
+    expect(providers).toEqual([
+      { require_parameters: true, allow_fallbacks: true, ignore: ["novita"] },
+      { require_parameters: true, allow_fallbacks: true },
+      { require_parameters: true, allow_fallbacks: true },
+    ]);
   });
 
   it("passes the abort signal to the client", async () => {
@@ -263,20 +581,6 @@ describe("OpenRouter StanceLabeller adapter", () => {
     siteName: `site${n}.example.org`,
   }));
 
-  function createRecordingLogger() {
-    const warns: Array<{ message: string; context?: Record<string, unknown> }> =
-      [];
-    return {
-      warns,
-      logger: {
-        info: () => {},
-        warn: (message: string, context?: Record<string, unknown>) =>
-          warns.push({ message, context }),
-        error: () => {},
-      },
-    };
-  }
-
   it("sends the strict stance schema with delimited untrusted sources and returns one stance per source", async () => {
     createCompletionMock.mockResolvedValue(
       completion(
@@ -304,6 +608,7 @@ describe("OpenRouter StanceLabeller adapter", () => {
 
     expect(result).toEqual({
       stances: ["SUPPORTS", "CONTRADICTS", "SUPPORTS", "IRRELEVANT"],
+      degradedBatches: 0,
       model: "test/model",
       usage: { promptTokens: 40, completionTokens: 12, totalTokens: 52 },
     });
@@ -373,6 +678,7 @@ describe("OpenRouter StanceLabeller adapter", () => {
           "Stance labeller returned out-of-range or missing source indices",
         context: {
           model: "test/model",
+          batchIndex: 0,
           sourceCount: 4,
           outOfRangeCount: 2,
           missingCount: 2,
@@ -384,7 +690,6 @@ describe("OpenRouter StanceLabeller adapter", () => {
   const GOOD_LABELS = JSON.stringify({
     labels: [1, 2, 3, 4].map((index) => ({ index, stance: "SUPPORTS" })),
   });
-  const SECRET_CONTENT = "KONTEN-RAHASIA";
   const TRUNCATED_LABELS = `{"labels":[{"index":1,"stance":"SUPP ${SECRET_CONTENT}`;
 
   it("defaults max_tokens to the 4096 stance budget, separate from the claim and explain budget", async () => {
@@ -427,6 +732,7 @@ describe("OpenRouter StanceLabeller adapter", () => {
 
     expect(result).toEqual({
       stances: ["SUPPORTS", "SUPPORTS", "SUPPORTS", "SUPPORTS"],
+      degradedBatches: 0,
       model: "test/model",
       usage: { promptTokens: 1800, completionTokens: 1624, totalTokens: 3424 },
     });
@@ -438,11 +744,12 @@ describe("OpenRouter StanceLabeller adapter", () => {
     }
     expect(warns).toEqual([
       {
-        message: "Stance labeller output unusable; retrying once",
+        message: RETRY_WARNING,
         context: {
+          operation: "factCheckStance",
           model: "test/model",
+          provider: null,
           reason: "invalid_json",
-          sourceCount: 4,
           promptTokens: 900,
           completionTokens: 1024,
           totalTokens: 1924,
@@ -502,8 +809,13 @@ describe("OpenRouter StanceLabeller adapter", () => {
     expect(createCompletionMock).toHaveBeenCalledTimes(2);
     expect(warns).toEqual([
       {
-        message: "Stance labeller output unusable; retrying once",
-        context: { model: "test/model", reason: "length", sourceCount: 4 },
+        message: RETRY_WARNING,
+        context: {
+          operation: "factCheckStance",
+          model: "test/model",
+          provider: null,
+          reason: "length",
+        },
       },
     ]);
   });
@@ -573,6 +885,348 @@ describe("OpenRouter StanceLabeller adapter", () => {
 
     expect(createCompletionMock.mock.calls[0][1]).toEqual({
       signal: controller.signal,
+    });
+  });
+
+  const TEN_SOURCES = Array.from({ length: 10 }, (_, idx) => ({
+    title: `Judul ${idx + 1}`,
+    url: `https://site${idx + 1}.example.org/${idx + 1}`,
+    snippet: `${SECRET_CONTENT} ${idx + 1}`,
+    siteName: `site${idx + 1}.example.org`,
+  }));
+
+  type CompletionParams = {
+    model: string;
+    max_tokens: number;
+    messages: Array<{ role: string; content: string }>;
+  };
+
+  function promptIndices(params: CompletionParams): number[] {
+    return [
+      ...params.messages[1].content.matchAll(/<source index="(\d+)">/g),
+    ].map((match) => Number(match[1]));
+  }
+
+  /**
+   * Answers each batch call by the indices in its prompt: `stanceOf` sets
+   * the label per global index; a batch whose first index is in `failing`
+   * gets unusable output every time.
+   */
+  function answerByBatch(
+    stanceOf: (index: number) => string,
+    failing: readonly number[] = [],
+  ) {
+    createCompletionMock.mockImplementation(
+      async (params: CompletionParams) => {
+        const indices = promptIndices(params);
+        if (failing.includes(indices[0])) {
+          return completion(
+            "not json",
+            { prompt_tokens: 50, completion_tokens: 5, total_tokens: 55 },
+            "stop",
+            "BadProvider",
+          );
+        }
+        return completion(
+          JSON.stringify({
+            labels: indices.map((index) => ({
+              index,
+              stance: stanceOf(index),
+            })),
+          }),
+          { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 },
+          "stop",
+          "GoodProvider",
+        );
+      },
+    );
+  }
+
+  const stanceByIndex = (index: number) =>
+    index % 3 === 0
+      ? "CONTRADICTS"
+      : index % 3 === 1
+        ? "SUPPORTS"
+        : "IRRELEVANT";
+
+  it("splits 10 sources into parallel batches of 4, 4 and 2, numbered globally, each with the stance budget", async () => {
+    answerByBatch(stanceByIndex);
+    const labeller = createOpenRouterStanceLabeller("key", "test/model", {
+      maxTokens: 3000,
+    });
+
+    const result = await labeller.label(
+      { claim: "c", sources: TEN_SOURCES },
+      {},
+    );
+
+    const calls = createCompletionMock.mock.calls as Array<[CompletionParams]>;
+    expect(calls.map(([params]) => promptIndices(params))).toEqual([
+      [1, 2, 3, 4],
+      [5, 6, 7, 8],
+      [9, 10],
+    ]);
+    for (const [params] of calls) {
+      expect(params.max_tokens).toBe(3000);
+      expect(params.messages[1].content).toContain("Claim: c");
+    }
+    expect(result).toEqual({
+      stances: TEN_SOURCES.map((_, idx) => stanceByIndex(idx + 1)),
+      degradedBatches: 0,
+      model: "test/model",
+      usage: { promptTokens: 300, completionTokens: 30, totalTokens: 330 },
+    });
+  });
+
+  it("starts every batch before any finishes", async () => {
+    const releases: Array<() => void> = [];
+    createCompletionMock.mockImplementation(
+      (params: CompletionParams) =>
+        new Promise((resolve) => {
+          releases.push(() =>
+            resolve(
+              completion(
+                JSON.stringify({
+                  labels: promptIndices(params).map((index) => ({
+                    index,
+                    stance: "SUPPORTS",
+                  })),
+                }),
+              ),
+            ),
+          );
+        }),
+    );
+    const labeller = createOpenRouterStanceLabeller("key", "test/model");
+
+    const pending = labeller.label({ claim: "c", sources: TEN_SOURCES }, {});
+    await vi.waitFor(() => {
+      expect(createCompletionMock).toHaveBeenCalledTimes(3);
+    });
+    for (const release of releases) {
+      release();
+    }
+
+    expect((await pending).stances).toHaveLength(10);
+  });
+
+  it("honours a custom batch size, and makes one call for fewer sources than a batch", async () => {
+    answerByBatch(() => "SUPPORTS");
+
+    await createOpenRouterStanceLabeller("key", "test/model", {
+      batchSize: 3,
+    }).label({ claim: "c", sources: TEN_SOURCES }, {});
+    const sizes = (
+      createCompletionMock.mock.calls as Array<[CompletionParams]>
+    ).map(([params]) => promptIndices(params).length);
+    expect(sizes).toEqual([3, 3, 3, 1]);
+
+    createCompletionMock.mockClear();
+    await createOpenRouterStanceLabeller("key", "test/model").label(
+      { claim: "c", sources: TEN_SOURCES.slice(0, 3) },
+      {},
+    );
+    expect(createCompletionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a label whose index belongs to another batch", async () => {
+    createCompletionMock.mockImplementation(
+      async (params: CompletionParams) => {
+        const indices = promptIndices(params);
+        // Every batch also claims index 1, which only batch 0 owns.
+        return completion(
+          JSON.stringify({
+            labels: [
+              { index: 1, stance: "CONTRADICTS" },
+              ...indices.map((index) => ({ index, stance: "SUPPORTS" })),
+            ],
+          }),
+        );
+      },
+    );
+    const { logger, warns } = createRecordingLogger();
+    const labeller = createOpenRouterStanceLabeller("key", "test/model", {
+      logger,
+    });
+
+    const result = await labeller.label(
+      { claim: "c", sources: TEN_SOURCES },
+      {},
+    );
+
+    expect(result.stances[0]).toBe("CONTRADICTS");
+    expect(result.stances.slice(1)).toEqual(Array(9).fill("SUPPORTS"));
+    expect(warns.map((entry) => entry.context?.["batchIndex"]).sort()).toEqual([
+      1, 2,
+    ]);
+  });
+
+  it("labels a batch that fails after its retry IRRELEVANT, keeps the other batches' labels, counts it and warns without content", async () => {
+    answerByBatch(() => "SUPPORTS", [5]);
+    const { logger, warns } = createRecordingLogger();
+    const labeller = createOpenRouterStanceLabeller("key", "test/model", {
+      logger,
+    });
+
+    const result = await labeller.label(
+      { claim: SECRET_CONTENT, sources: TEN_SOURCES },
+      {},
+    );
+
+    expect(result).toEqual({
+      stances: [
+        ...Array(4).fill("SUPPORTS"),
+        ...Array(4).fill("IRRELEVANT"),
+        ...Array(2).fill("SUPPORTS"),
+      ],
+      degradedBatches: 1,
+      model: "test/model",
+      // Both good batches plus both attempts of the failed one.
+      usage: { promptTokens: 300, completionTokens: 30, totalTokens: 330 },
+    });
+    expect(createCompletionMock).toHaveBeenCalledTimes(4);
+    expect(warns.filter((entry) => entry.message === RETRY_WARNING)).toEqual([
+      {
+        message: RETRY_WARNING,
+        context: {
+          operation: "factCheckStance",
+          model: "test/model",
+          provider: "BadProvider",
+          reason: "invalid_json",
+          promptTokens: 50,
+          completionTokens: 5,
+          totalTokens: 55,
+        },
+      },
+    ]);
+    expect(warns.filter((entry) => entry.message !== RETRY_WARNING)).toEqual([
+      {
+        message: "Stance batch failed; its sources count as IRRELEVANT",
+        context: {
+          model: "test/model",
+          batchIndex: 1,
+          sourceCount: 4,
+          reason: "invalid_json",
+          provider: "BadProvider",
+        },
+      },
+    ]);
+    expect(JSON.stringify(warns)).not.toContain(SECRET_CONTENT);
+  });
+
+  it("degrades a batch whose call hits an HTTP error, without retrying it", async () => {
+    const httpError = Object.assign(new Error("502 Bad Gateway"), {
+      status: 502,
+    });
+    createCompletionMock.mockImplementation(
+      async (params: CompletionParams) => {
+        const indices = promptIndices(params);
+        if (indices[0] === 9) {
+          throw httpError;
+        }
+        return completion(
+          JSON.stringify({
+            labels: indices.map((index) => ({ index, stance: "SUPPORTS" })),
+          }),
+        );
+      },
+    );
+    const { logger, warns } = createRecordingLogger();
+    const labeller = createOpenRouterStanceLabeller("key", "test/model", {
+      logger,
+    });
+
+    const result = await labeller.label(
+      { claim: "c", sources: TEN_SOURCES },
+      {},
+    );
+
+    expect(result.stances.slice(8)).toEqual(["IRRELEVANT", "IRRELEVANT"]);
+    expect(result.degradedBatches).toBe(1);
+    expect(createCompletionMock).toHaveBeenCalledTimes(3);
+    expect(warns).toEqual([
+      {
+        message: "Stance batch failed; its sources count as IRRELEVANT",
+        context: {
+          model: "test/model",
+          batchIndex: 2,
+          sourceCount: 2,
+          reason: "request_failed",
+          errorName: "Error",
+        },
+      },
+    ]);
+  });
+
+  it("throws when every batch fails after its retry", async () => {
+    answerByBatch(() => "SUPPORTS", [1, 5, 9]);
+    const { logger, warns } = createRecordingLogger();
+    const labeller = createOpenRouterStanceLabeller("key", "test/model", {
+      logger,
+    });
+
+    await expect(
+      labeller.label({ claim: "c", sources: TEN_SOURCES }, {}),
+    ).rejects.toMatchObject({
+      name: "UnusableCompletionError",
+      operation: "factCheckStance",
+      reason: "invalid_json",
+      provider: "BadProvider",
+    });
+    expect(createCompletionMock).toHaveBeenCalledTimes(6);
+    expect(warns.every((entry) => entry.message === RETRY_WARNING)).toBe(true);
+  });
+
+  describe("default labeller", () => {
+    beforeEach(() => {
+      vi.stubEnv("OPENROUTER_API_KEY", "key");
+      vi.stubEnv("OPENROUTER_MODEL", "main/model");
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("uses FACT_CHECK_STANCE_MODEL for stance labelling when set", async () => {
+      answerByBatch(() => "SUPPORTS");
+      const labeller = createDefaultStanceLabeller({
+        model: parseFactCheckStanceModel(" stance/model "),
+      });
+
+      const result = await labeller.label({ claim: "c", sources: SOURCES }, {});
+
+      expect(result.model).toBe("stance/model");
+      expect(createCompletionMock.mock.calls[0][0]).toMatchObject({
+        model: "stance/model",
+      });
+    });
+
+    it("falls back to OPENROUTER_MODEL when FACT_CHECK_STANCE_MODEL is unset", async () => {
+      answerByBatch(() => "SUPPORTS");
+      const labeller = createDefaultStanceLabeller({
+        model: parseFactCheckStanceModel(undefined),
+      });
+
+      await labeller.label({ claim: "c", sources: SOURCES }, {});
+
+      expect(createCompletionMock.mock.calls[0][0]).toMatchObject({
+        model: "main/model",
+      });
+    });
+
+    it("passes batch size and provider routing through", async () => {
+      answerByBatch(() => "SUPPORTS");
+      const labeller = createDefaultStanceLabeller({
+        batchSize: 5,
+        providerRouting: { order: ["deepinfra"] },
+      });
+
+      await labeller.label({ claim: "c", sources: TEN_SOURCES }, {});
+
+      expect(createCompletionMock).toHaveBeenCalledTimes(2);
+      expect(createCompletionMock.mock.calls[0][0]).toMatchObject({
+        provider: { require_parameters: true, order: ["deepinfra"] },
+      });
     });
   });
 });
@@ -778,6 +1432,53 @@ describe("FactCheck env parsing", () => {
       );
     }
   });
+
+  it("defaults FACT_CHECK_STANCE_BATCH_SIZE to 4 and fails fast on bad values", () => {
+    expect(parseFactCheckStanceBatchSize(undefined)).toBe(4);
+    expect(parseFactCheckStanceBatchSize("")).toBe(4);
+    expect(parseFactCheckStanceBatchSize(" ")).toBe(4);
+    expect(parseFactCheckStanceBatchSize("6")).toBe(6);
+    for (const bad of ["0", "-1", "2.5", "four", "Infinity"]) {
+      expect(() => parseFactCheckStanceBatchSize(bad)).toThrow(
+        /FACT_CHECK_STANCE_BATCH_SIZE/,
+      );
+    }
+  });
+
+  it("treats a blank FACT_CHECK_STANCE_MODEL as unset and trims a set one", () => {
+    expect(parseFactCheckStanceModel(undefined)).toBeUndefined();
+    expect(parseFactCheckStanceModel("   ")).toBeUndefined();
+    expect(parseFactCheckStanceModel(" openai/gpt-oss-20b ")).toBe(
+      "openai/gpt-oss-20b",
+    );
+  });
+
+  it.each([
+    ["OPENROUTER_FACT_CHECK_PROVIDER_ORDER", parseFactCheckProviderOrder],
+    ["OPENROUTER_FACT_CHECK_PROVIDER_IGNORE", parseFactCheckProviderIgnore],
+  ] as const)(
+    "parses %s as trimmed comma-separated provider names and fails fast on bad values",
+    (envName, parse) => {
+      expect(parse(undefined)).toBeUndefined();
+      expect(parse("")).toBeUndefined();
+      expect(parse("  ")).toBeUndefined();
+      expect(parse("deepinfra")).toEqual(["deepinfra"]);
+      expect(parse(" deepinfra , Together,deepinfra/fp4 ")).toEqual([
+        "deepinfra",
+        "Together",
+        "deepinfra/fp4",
+      ]);
+      for (const bad of [
+        "deepinfra,,together",
+        "deepinfra,",
+        ",",
+        "deep infra",
+        "a;b",
+      ]) {
+        expect(() => parse(bad)).toThrow(new RegExp(envName));
+      }
+    },
+  );
 
   it("treats a blank TAVILY_API_KEY as unset", () => {
     expect(parseTavilyApiKey(undefined)).toBeUndefined();
