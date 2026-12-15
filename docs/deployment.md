@@ -155,6 +155,7 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `TAVILY_API_KEY` | Tavily web search key (<https://app.tavily.com>). Leave empty to switch Story fact-checks off. |
 | `FACT_CHECK_MAX_TOKENS` | `1024` (default). `max_tokens` for the fact-check LLM calls. |
 | `FACT_CHECK_RECHECK_COOLDOWN_HOURS` | `6` (default). Hours after a Belum jelas (`UNCLEAR`) or Rendah (`LOW`) FactCheck before any signed-in User may re-check it. A Story updated in place can be re-checked at once. Must be a positive integer; the backend refuses to start otherwise. |
+| `FACT_CHECK_QUOTA_COST` | `3` (default). **DailyQuota** units one FactCheck run costs, for a first run and a re-check alike. A run is refused with 429 unless the **User** has that many units left, and a failed run refunds all of them. Chat questions still cost 1. Must be a positive integer; the backend refuses to start otherwise. |
 | `ENABLE_IN_PROCESS_CRON` | `false`. The GitHub Actions workflow [daily-ingest.yml](../.github/workflows/daily-ingest.yml) triggers every IngestRun; the server must not also schedule one. |
 | `RATE_LIMIT_PUBLIC_PER_MINUTE` | `120` (default). |
 | `RATE_LIMIT_INGEST_PER_MINUTE` | `6` (default). |

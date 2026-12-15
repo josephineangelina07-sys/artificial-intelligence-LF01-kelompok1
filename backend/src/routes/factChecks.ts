@@ -35,6 +35,8 @@ export interface StoryFactCheckRouterDeps {
   dailyQuotaLimit: number;
   /** Hours after an UNCLEAR or LOW result before it may be re-checked. */
   recheckCooldownHours: number;
+  /** DailyQuota units one run costs: charged, and refunded, per run. */
+  quotaCost: number;
   now: () => Date;
   factChecker: FactChecker;
   stanceLabeller: StanceLabeller;
@@ -285,6 +287,7 @@ export function createStoryFactCheckRouter(
     return {
       factCheck: record ? toFactCheck(record) : null,
       pending,
+      quotaCost: deps.quotaCost,
       recheck:
         record && !pending
           ? toRecheckStatus(
@@ -392,7 +395,7 @@ export function createStoryFactCheckRouter(
         if (!hasFactCheckResult(current)) {
           // A corrupt COMPLETED row with no assessment counts as no
           // FactCheck. Delete it (compare-and-set on its id) and claim the
-          // Story afresh. Its Checker is not refunded: that unit bought a
+          // Story afresh. Its Checker is not refunded: those units bought a
           // delivered result.
           await deps.prisma.factCheck.deleteMany({
             where: { id: current.id, status: "COMPLETED", assessment: null },
@@ -480,8 +483,8 @@ export function createStoryFactCheckRouter(
   }
 
   /**
-   * Best effort: gives the crashed run's Checker back the unit it reserved.
-   * The unit was reserved on the WIB day the lease started.
+   * Best effort: gives the crashed run's Checker back the units it reserved.
+   * They were reserved on the WIB day the lease started.
    */
   async function refundStaleChecker(
     storyId: string,
@@ -499,6 +502,7 @@ export function createStoryFactCheckRouter(
           deps.prisma,
           stale.checkerId,
           getWibDateString(claimedAt),
+          deps.quotaCost,
         );
         staleCheckerRefunded = true;
       } catch (err: unknown) {
@@ -581,7 +585,7 @@ export function createStoryFactCheckRouter(
     const isRecheck = claim.recheckReason !== null;
 
     // A PENDING row whose `checkerId` is set means "this Checker may still
-    // hold a reserved unit": whoever reclaims the expired row refunds it.
+    // hold reserved units": whoever reclaims the expired row refunds them.
     // So a runner that gives up first disowns its claim (compare-and-set
     // `checkerId` to null), and refunds itself only if that succeeded.
     // Otherwise a reclaimer has already refunded it, or will.
@@ -657,6 +661,7 @@ export function createStoryFactCheckRouter(
         authUser.id,
         deps.dailyQuotaLimit,
         deps.now(),
+        deps.quotaCost,
       );
     } catch (err: unknown) {
       await releaseClaim();
@@ -748,11 +753,16 @@ export function createStoryFactCheckRouter(
       });
 
       // Refund only if the claim was still ours; if it was reclaimed, the
-      // reclaimer has already refunded this unit.
+      // reclaimer has already refunded these units.
       const stillOurs = await releaseClaim();
       try {
         if (stillOurs) {
-          await refundDailyQuota(deps.prisma, authUser.id, reservation.dateWib);
+          await refundDailyQuota(
+            deps.prisma,
+            authUser.id,
+            reservation.dateWib,
+            deps.quotaCost,
+          );
         }
       } catch (refundErr: unknown) {
         deps.logger.error("Failed to refund DailyQuota", {

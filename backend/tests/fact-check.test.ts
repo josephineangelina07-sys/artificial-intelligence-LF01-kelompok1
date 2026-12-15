@@ -268,6 +268,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
     webSearcher?: WebSearcher | null;
     logger?: Logger;
     dailyQuotaLimit?: number;
+    factCheckQuotaCost?: number;
     now?: () => Date;
   }) {
     return createApp({
@@ -276,6 +277,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       authVerifier,
       now: options.now ?? (() => fixedNow),
       dailyQuotaLimit: options.dailyQuotaLimit ?? 15,
+      factCheckQuotaCost: options.factCheckQuotaCost,
       factChecker: options.factChecker ?? createFakeFactChecker(),
       stanceLabeller: options.stanceLabeller ?? createFakeStanceLabeller(),
       webSearcher:
@@ -291,6 +293,18 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       select: { usedCount: true },
     });
     return row?.usedCount ?? 0;
+  }
+
+  /** Units `userId` has already used today (2026-12-14 WIB). */
+  async function seedQuota(userId: string, usedCount: number) {
+    await prisma.user.upsert({
+      where: { id: userId },
+      create: { id: userId, email: `${userId}@example.com` },
+      update: {},
+    });
+    await prisma.dailyQuota.create({
+      data: { userId, dateWib: "2026-12-14", usedCount },
+    });
   }
 
   const post = (
@@ -334,6 +348,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
           factCheck: null,
           pending: false,
           recheck: NO_RECHECK,
+          quotaCost: 3,
           previousStoryFactCheck: null,
           enabled: true,
         },
@@ -373,6 +388,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         factCheck: null,
         pending: false,
         recheck: NO_RECHECK,
+        quotaCost: 3,
         previousStoryFactCheck: null,
         enabled: false,
       });
@@ -380,7 +396,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
   });
 
   describe("happy path", () => {
-    it("runs the check, stores a COMPLETED row, spends one unit and credits the Checker without leaking the email", async () => {
+    it("runs the check, stores a COMPLETED row, spends 3 DailyQuota units and credits the Checker without leaking the email", async () => {
       const { storyId } = await seedStory();
       const { logger, infos } = createRecordingLogger();
       const factChecker = createFakeFactChecker();
@@ -426,9 +442,9 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         checker: { displayName: "Orlando" },
       });
       expect(res.body.data.quota).toMatchObject({
-        used: 1,
+        used: 3,
         limit: 15,
-        remaining: 14,
+        remaining: 12,
       });
       expect(JSON.stringify(res.body)).not.toContain("private@example.com");
       expect(JSON.stringify(res.body)).not.toContain(SECRET_SNIPPET);
@@ -449,7 +465,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         (await prisma.story.findUniqueOrThrow({ where: { id: storyId } }))
           .updatedAt,
       );
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
 
       const [searchQuery, searchOptions] = searcher.search.mock.calls[0];
       expect(searchQuery).toBe("bi rate 6 persen");
@@ -509,7 +525,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         confidence: "LOW",
         checker: { displayName: "Orlando" },
       });
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
     });
 
     it("falls back to 'Pembaca NewsBit' when the Checker has no display name", async () => {
@@ -1131,7 +1147,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(factChecker.explain).not.toHaveBeenCalled();
     });
 
-    it("gives UNCLEAR with the fixed explanation, skips labelling and explaining, and still spends the unit when no evidence remains", async () => {
+    it("gives UNCLEAR with the fixed explanation, skips labelling and explaining, and still spends the 3 units when no evidence remains", async () => {
       const ownUrl = "https://www.cnnindonesia.com/ekonomi/bi-rate-6-persen";
       const { storyId } = await seedStory({ sourceUrls: [ownUrl] });
       const factChecker = createFakeFactChecker();
@@ -1154,8 +1170,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       });
       expect(stanceLabeller.label).not.toHaveBeenCalled();
       expect(factChecker.explain).not.toHaveBeenCalled();
-      expect(await quotaUsed(userAId)).toBe(1);
-      expect(res.body.data.quota.used).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
+      expect(res.body.data.quota.used).toBe(3);
     });
 
     it("gives UNCLEAR without labelling when the search returns nothing", async () => {
@@ -1349,7 +1365,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       });
     });
 
-    it("completes on the general results alone with a warn log when the fact-checker search fails, spending one unit", async () => {
+    it("completes on the general results alone with a warn log when the fact-checker search fails, spending 3 units", async () => {
       const { storyId } = await seedStory();
       const { logger, infos, warns } = createRecordingLogger();
       const webSearcher = {
@@ -1368,7 +1384,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(
         res.body.data.factCheck.evidence.map((e: { url: string }) => e.url),
       ).toEqual([REUTERS, blog(1)]);
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
       expect(warns).toContainEqual({
         message: "Fact-checker search failed",
         context: { storyId, errorName: "Error" },
@@ -1470,7 +1486,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       ["explain throws", failingExplain],
       ["the explanation is empty after sanitising", emptyExplanation],
     ])(
-      "returns 502 AI_PROVIDER_ERROR, refunds the unit and leaves no row when %s",
+      "returns 502 AI_PROVIDER_ERROR, refunds the 3 units and leaves no row when %s",
       async (_name, build) => {
         const { storyId } = await seedStory();
         const { logger, errors } = createRecordingLogger();
@@ -1500,7 +1516,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect((await post(app, storyId)).status).toBe(502);
       expect((await post(app, storyId)).status).toBe(201);
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
     });
 
     it("aborts the run at the 60 second total budget, refunds and returns 502", async () => {
@@ -1541,7 +1557,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       });
       const { storyId: secondStory } = await seedStory();
       const factChecker = createFakeFactChecker();
-      const app = buildApp({ factChecker, dailyQuotaLimit: 1 });
+      const app = buildApp({ factChecker, dailyQuotaLimit: 3 });
       expect((await post(app, firstStory)).status).toBe(201);
       factChecker.stateClaim.mockClear();
 
@@ -1550,8 +1566,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.status).toBe(429);
       expect(res.body.error.code).toBe("RATE_LIMITED");
       expect(res.body.error.details).toEqual({
-        used: 1,
-        limit: 1,
+        used: 3,
+        limit: 3,
         remaining: 0,
         resetsAt: expect.any(String),
       });
@@ -1559,7 +1575,91 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(
         await prisma.factCheck.count({ where: { storyId: secondStory } }),
       ).toBe(0);
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
+    });
+
+    it("runs with exactly 3 units left and leaves 0", async () => {
+      const { storyId } = await seedStory();
+      await seedQuota(userAId, 12);
+      const app = buildApp({});
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.quota).toMatchObject({
+        used: 15,
+        limit: 15,
+        remaining: 0,
+      });
+      expect(await quotaUsed(userAId)).toBe(15);
+    });
+
+    it("returns 429 with only 2 units left, charging nothing and leaving no row", async () => {
+      const { storyId } = await seedStory();
+      await seedQuota(userAId, 13);
+      const factChecker = createFakeFactChecker();
+      const app = buildApp({ factChecker });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(429);
+      expect(res.body.error.code).toBe("RATE_LIMITED");
+      expect(res.body.error.details).toEqual({
+        used: 13,
+        limit: 15,
+        remaining: 2,
+        resetsAt: expect.any(String),
+      });
+      expect(factChecker.stateClaim).not.toHaveBeenCalled();
+      expect(await prisma.factCheck.count()).toBe(0);
+      expect(await quotaUsed(userAId)).toBe(13);
+      expect((await get(app, storyId)).body.data).toMatchObject({
+        factCheck: null,
+        pending: false,
+      });
+    });
+
+    it("refunds exactly 3 units when a run fails, keeping earlier usage", async () => {
+      const { storyId } = await seedStory();
+      await seedQuota(userAId, 5);
+      const factChecker = createFakeFactChecker();
+      factChecker.explain.mockRejectedValue(new Error("llm down"));
+      const app = buildApp({ factChecker });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(502);
+      expect(await quotaUsed(userAId)).toBe(5);
+      expect(await prisma.factCheck.count()).toBe(0);
+    });
+
+    it("charges, refunds and shows a custom cost from the factCheckQuotaCost dep", async () => {
+      const { storyId: firstStory } = await seedStory({
+        digestDate: "2026-12-13",
+      });
+      const { storyId: secondStory } = await seedStory();
+      await seedQuota(userBId, 11);
+      const factChecker = createFakeFactChecker();
+      const app = buildApp({ factChecker, factCheckQuotaCost: 5 });
+
+      expect((await get(app, firstStory)).body.data.quotaCost).toBe(5);
+
+      const ran = await post(app, firstStory);
+      expect(ran.status).toBe(201);
+      expect(ran.body.data.quota).toMatchObject({ used: 5, remaining: 10 });
+      expect(await quotaUsed(userAId)).toBe(5);
+
+      factChecker.explain.mockRejectedValueOnce(new Error("llm down"));
+      expect((await post(app, secondStory)).status).toBe(502);
+      expect(await quotaUsed(userAId)).toBe(5);
+
+      const refused = await post(app, secondStory, "token-b");
+      expect(refused.status).toBe(429);
+      expect(refused.body.error.details).toMatchObject({
+        used: 11,
+        remaining: 4,
+      });
+      expect(await quotaUsed(userBId)).toBe(11);
     });
 
     it("returns 429 when the daily limit is zero", async () => {
@@ -1587,6 +1687,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.status).toBe(409);
       expect(res.body.error.code).toBe("CONFLICT");
       expect(res.body.error.details.pending).toBe(false);
+      expect(res.body.error.details.quotaCost).toBe(3);
       expect(res.body.error.details.factCheck).toMatchObject({
         storyId,
         assessment: "SUPPORTED",
@@ -1788,6 +1889,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
               completedAt.getTime() + COOLDOWN_MS,
             ).toISOString(),
           },
+          quotaCost: 3,
         });
         expect(factChecker.stateClaim).not.toHaveBeenCalled();
         expect(await quotaUsed(userAId)).toBe(0);
@@ -1796,7 +1898,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         ).toMatchObject({ status: "COMPLETED", checkerId: userCId });
       });
 
-      it("is re-checked once 6 hours have passed: the new result and Checker replace it and the new Checker pays one unit", async () => {
+      it("is re-checked once 6 hours have passed: the new result and Checker replace it and the new Checker pays 3 units", async () => {
         const { storyId } = await seedStory();
         const { storyUpdatedAtChecked } = await seedResult(storyId, {
           assessment,
@@ -1816,8 +1918,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
           completedAt: fixedNow.toISOString(),
           checker: { displayName: "Orlando" },
         });
-        expect(res.body.data.quota).toMatchObject({ used: 1 });
-        expect(await quotaUsed(userAId)).toBe(1);
+        expect(res.body.data.quota).toMatchObject({ used: 3 });
+        expect(await quotaUsed(userAId)).toBe(3);
         expect(await quotaUsed(userCId)).toBe(0);
         const rows = await prisma.factCheck.findMany({ where: { storyId } });
         expect(rows).toHaveLength(1);
@@ -1893,7 +1995,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         claim: CLAIM,
         checker: { displayName: "Orlando" },
       });
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
       expect(
         await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
       ).toMatchObject({
@@ -1971,12 +2073,12 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         },
         pending: false,
       });
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
       expect(await quotaUsed(userBId)).toBe(0);
       expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
     });
 
-    it("restores the old result and Checker and refunds the unit when the re-check fails", async () => {
+    it("restores the old result and Checker and refunds the 3 units when the re-check fails", async () => {
       const { storyId } = await seedStory();
       const completedAt = new Date(fixedNow.getTime() - COOLDOWN_MS);
       const { storyUpdatedAtChecked } = await seedResult(storyId, {
@@ -1984,6 +2086,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         confidence: "LOW",
         completedAt,
       });
+      await seedQuota(userAId, 5);
       const factChecker = createFakeFactChecker();
       factChecker.explain.mockRejectedValue(new Error("llm down"));
       const app = buildApp({ factChecker });
@@ -1992,7 +2095,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect(res.status).toBe(502);
       expect(res.body.error.code).toBe("AI_PROVIDER_ERROR");
-      expect(await quotaUsed(userAId)).toBe(0);
+      expect(await quotaUsed(userAId)).toBe(5);
       expect(
         await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
       ).toMatchObject({
@@ -2037,13 +2140,39 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       );
     });
 
+    it("restores the old result and charges nothing when the re-checking reader has only 2 units left", async () => {
+      const { storyId } = await seedStory();
+      await seedResult(storyId, {
+        assessment: "UNCLEAR",
+        confidence: null,
+        completedAt: new Date(fixedNow.getTime() - COOLDOWN_MS),
+      });
+      await seedQuota(userAId, 13);
+      const factChecker = createFakeFactChecker();
+      const app = buildApp({ factChecker });
+
+      const res = await post(app, storyId);
+
+      expect(res.status).toBe(429);
+      expect(factChecker.stateClaim).not.toHaveBeenCalled();
+      expect(await quotaUsed(userAId)).toBe(13);
+      expect(
+        await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
+      ).toMatchObject({
+        status: "COMPLETED",
+        checkerId: userCId,
+        previousCheckerId: null,
+      });
+    });
+
     it("restores the old result when a re-check's lease expires, refunds the stale Checker, and lets the next reader re-check", async () => {
       const { storyId } = await seedStory();
       await prisma.user.create({
         data: { id: userBId, email: "b-private@example.com" },
       });
+      // 3 for the crashed re-check plus 1 chat question.
       await prisma.dailyQuota.create({
-        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 4 },
       });
       await seedResult(storyId, {
         assessment: "UNCLEAR",
@@ -2083,8 +2212,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.body.data.factCheck.checker).toEqual({
         displayName: "Orlando",
       });
-      expect(await quotaUsed(userBId)).toBe(0);
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
       expect(warns).toContainEqual(
         expect.objectContaining({
           message: "Reclaimed expired FactCheck lease",
@@ -2101,8 +2230,9 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       await prisma.user.create({
         data: { id: userBId, email: "b-private@example.com" },
       });
+      // 3 for the crashed re-check plus 1 chat question.
       await prisma.dailyQuota.create({
-        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 4 },
       });
       const completedAt = new Date(fixedNow.getTime() - COOLDOWN_MS);
       await seedResult(storyId, {
@@ -2127,7 +2257,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect(res.status).toBe(502);
       expect(await quotaUsed(userAId)).toBe(0);
-      expect(await quotaUsed(userBId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(1);
       expect(
         await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
       ).toMatchObject({
@@ -2164,7 +2294,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         },
         { interval: 5 },
       );
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
 
       clock = new Date(fixedNow.getTime() + LEASE_MS);
       expect((await get(app, storyId)).body.data).toMatchObject({
@@ -2176,12 +2306,12 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect(reader.status).toBe(201);
       expect(await quotaUsed(userAId)).toBe(0);
-      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(3);
 
       openGate();
       expect((await slow).status).toBe(502);
       expect(await quotaUsed(userAId)).toBe(0);
-      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(3);
       expect(
         await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
       ).toMatchObject({
@@ -2199,7 +2329,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         data: { id: userBId, email: "b-private@example.com" },
       });
       await prisma.dailyQuota.create({
-        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 3 },
       });
       await prisma.factCheck.create({
         data: {
@@ -2230,6 +2360,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         factCheck: null,
         pending: false,
         recheck: NO_RECHECK,
+        quotaCost: 3,
         previousStoryFactCheck: null,
         enabled: true,
       });
@@ -2256,8 +2387,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         checkerId: userAId,
         assessment: "SUPPORTED",
       });
-      expect(await quotaUsed(userAId)).toBe(1);
-      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
+      expect(await quotaUsed(userBId)).toBe(3);
     });
   });
 
@@ -2271,8 +2402,9 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       await prisma.user.create({
         data: { id: userBId, email: "b-private@example.com" },
       });
+      // 3 for the claim plus 1 chat question.
       await prisma.dailyQuota.create({
-        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 1 },
+        data: { userId: userBId, dateWib: "2026-12-14", usedCount: 4 },
       });
       await prisma.factCheck.create({
         data: {
@@ -2322,7 +2454,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       const firstRes = await first;
 
       expect(firstRes.status).toBe(201);
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
       expect(await quotaUsed(userBId)).toBe(0);
       expect((await get(app, storyId)).body.data).toMatchObject({
         factCheck: {
@@ -2345,7 +2477,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.body.data).toEqual({ status: "PENDING" });
       expect(factChecker.stateClaim).not.toHaveBeenCalled();
       expect(await quotaUsed(userAId)).toBe(0);
-      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(4);
     });
 
     it("turns GET pending off when the lease expires, then lets the next reader reclaim the row and refunds the stale Checker", async () => {
@@ -2374,8 +2506,8 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.body.data.factCheck.checker).toEqual({
         displayName: "Orlando",
       });
-      expect(await quotaUsed(userBId)).toBe(0);
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
       expect(
         await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
       ).toMatchObject({ status: "COMPLETED", checkerId: userAId });
@@ -2385,6 +2517,25 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
           message: "Reclaimed expired FactCheck lease",
         }),
       );
+    });
+
+    it("refunds a stale Checker who has fewer than 3 units used down to 0, never below", async () => {
+      const { storyId } = await seedStory();
+      await seedQuota(userBId, 1);
+      await prisma.factCheck.create({
+        data: {
+          storyId,
+          checkerId: userBId,
+          status: "PENDING",
+          leaseExpiresAt: new Date(fixedNow.getTime() - 1),
+          storyUpdatedAtChecked: new Date(),
+        },
+      });
+      const app = buildApp({});
+
+      expect((await post(app, storyId)).status).toBe(201);
+      expect(await quotaUsed(userBId)).toBe(0);
+      expect(await quotaUsed(userAId)).toBe(3);
     });
 
     it("reclaims an expired lease whose Checker was deleted", async () => {
@@ -2403,7 +2554,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       const res = await post(app, storyId);
 
       expect(res.status).toBe(201);
-      expect(await quotaUsed(userAId)).toBe(1);
+      expect(await quotaUsed(userAId)).toBe(3);
     });
 
     it("leaves no PENDING row when a reclaimed run fails, and the stale Checker stays refunded", async () => {
@@ -2418,7 +2569,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(res.status).toBe(502);
       expect(await prisma.factCheck.count()).toBe(0);
       expect(await quotaUsed(userAId)).toBe(0);
-      expect(await quotaUsed(userBId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(1);
       expect((await get(app, storyId)).body.data).toMatchObject({
         factCheck: null,
         pending: false,
@@ -2434,7 +2585,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect(res.status).toBe(429);
       expect(await prisma.factCheck.count()).toBe(0);
-      expect(await quotaUsed(userBId)).toBe(0);
+      expect(await quotaUsed(userBId)).toBe(1);
     });
 
     function gateStateClaim(factChecker: FakeFactChecker): () => void {
@@ -2448,17 +2599,6 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         return defaultStateClaim(story, options);
       });
       return open;
-    }
-
-    async function seedQuota(userId: string, usedCount: number) {
-      await prisma.user.upsert({
-        where: { id: userId },
-        create: { id: userId, email: `${userId}@example.com` },
-        update: {},
-      });
-      await prisma.dailyQuota.create({
-        data: { userId, dateWib: "2026-12-14", usedCount },
-      });
     }
 
     it("lets exactly one of two simultaneous first claims run, sending the loser of the insert race to 202", async () => {
@@ -2484,13 +2624,14 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(statuses.sort()).toEqual([201, 202]);
       expect(findSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
       expect(factChecker.stateClaim).toHaveBeenCalledTimes(1);
-      expect((await quotaUsed(userAId)) + (await quotaUsed(userBId))).toBe(1);
+      expect((await quotaUsed(userAId)) + (await quotaUsed(userBId))).toBe(3);
       expect(await prisma.factCheck.count()).toBe(1);
     });
 
     it("refunds the stale Checker exactly once when two readers race to reclaim one expired lease", async () => {
       const { storyId } = await seedStory();
-      await seedQuota(userCId, 2);
+      // 3 for the stale claim plus 1 chat question.
+      await seedQuota(userCId, 4);
       await prisma.factCheck.create({
         data: {
           storyId,
@@ -2525,7 +2666,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
       expect(
         warns.filter((w) => w.message === "Reclaimed expired FactCheck lease"),
       ).toHaveLength(1);
-      expect((await quotaUsed(userAId)) + (await quotaUsed(userBId))).toBe(1);
+      expect((await quotaUsed(userAId)) + (await quotaUsed(userBId))).toBe(3);
     });
 
     it("does not refund a failed run twice when releasing its claim fails and the row is reclaimed later", async () => {
@@ -2550,7 +2691,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect(res.status).toBe(201);
       expect(await quotaUsed(userAId)).toBe(3);
-      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(3);
     });
 
     it("drops a run's late result after its lease was reclaimed, without refunding it twice", async () => {
@@ -2576,7 +2717,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
         },
         { interval: 5 },
       );
-      expect(await quotaUsed(userAId)).toBe(4);
+      expect(await quotaUsed(userAId)).toBe(6);
 
       clock = new Date(fixedNow.getTime() + LEASE_MS);
       const reclaimer = await post(app, storyId, "token-b");
@@ -2588,7 +2729,7 @@ describe("Story FactCheck HTTP seam (single runner)", () => {
 
       expect(slowRes.status).toBe(502);
       expect(await quotaUsed(userAId)).toBe(3);
-      expect(await quotaUsed(userBId)).toBe(1);
+      expect(await quotaUsed(userBId)).toBe(3);
       expect(
         await prisma.factCheck.findUniqueOrThrow({ where: { storyId } }),
       ).toMatchObject({ status: "COMPLETED", checkerId: userBId });
