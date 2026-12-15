@@ -14,6 +14,9 @@ import {
   parseFactCheckProviderIgnore,
   parseFactCheckProviderOrder,
   parseFactCheckQuotaCost,
+  parseStandaloneFactCheckMaxTextChars,
+  parseStandaloneFactCheckQuotaCost,
+  parseStandaloneFactCheckRetentionDays,
   parseFactCheckRecheckCooldownHours,
   parseFactCheckStanceBatchSize,
   parseFactCheckStanceMaxTokens,
@@ -33,6 +36,12 @@ import {
   createTavilyWebSearcher,
   type WebSearcher,
 } from "./lib/factCheck/tavily.js";
+import {
+  createTavilyPageExtractor,
+  type PageExtractor,
+} from "./lib/factCheck/tavilyExtract.js";
+import type { CustomFactCheckConfig } from "./lib/factCheck/standalone.js";
+import { createCustomFactChecksRouter } from "./routes/customFactChecks.js";
 import {
   createPerMinuteRateLimiter,
   DEFAULT_INGEST_RATE_LIMIT_PER_MINUTE,
@@ -122,6 +131,13 @@ export interface AppDeps {
    * `TAVILY_API_KEY`.
    */
   webSearcher?: WebSearcher | null;
+  /**
+   * `null` switches Custom FactChecks of a URL off (pasted text still works);
+   * unset reads `TAVILY_API_KEY`.
+   */
+  pageExtractor?: PageExtractor | null;
+  /** Unset reads the `STANDALONE_FACT_CHECK_*` environment variables. */
+  customFactCheckConfig?: CustomFactCheckConfig;
   ingestConfig?: IngestConfig;
   rateLimits?: RateLimitConfig;
   /** Value for Express's `trust proxy` setting; off by default. */
@@ -154,6 +170,12 @@ export function createApp(deps: AppDeps): Express {
       ? deps.webSearcher
       : tavilyApiKey
         ? createTavilyWebSearcher(tavilyApiKey)
+        : null;
+  const pageExtractor =
+    deps.pageExtractor !== undefined
+      ? deps.pageExtractor
+      : tavilyApiKey
+        ? createTavilyPageExtractor(tavilyApiKey)
         : null;
   const now = deps.now ?? (() => new Date());
   const { requireAuth, optionalAuth } = createAuthMiddleware({
@@ -259,6 +281,29 @@ export function createApp(deps: AppDeps): Express {
     ),
   });
 
+  const factChecker =
+    deps.factChecker ??
+    createDefaultFactChecker({
+      maxTokens: parseFactCheckMaxTokens(process.env["FACT_CHECK_MAX_TOKENS"]),
+      logger,
+      providerRouting: factCheckProviderRouting(),
+    });
+  const stanceLabeller =
+    deps.stanceLabeller ??
+    createDefaultStanceLabeller({
+      maxTokens:
+        deps.factCheckStanceMaxTokens ??
+        parseFactCheckStanceMaxTokens(
+          process.env["FACT_CHECK_STANCE_MAX_TOKENS"],
+        ),
+      batchSize: parseFactCheckStanceBatchSize(
+        process.env["FACT_CHECK_STANCE_BATCH_SIZE"],
+      ),
+      model: parseFactCheckStanceModel(process.env["FACT_CHECK_STANCE_MODEL"]),
+      logger,
+      providerRouting: factCheckProviderRouting(),
+    });
+
   app.use(
     "/api/v1/stories",
     createStoryFactCheckRouter({
@@ -276,32 +321,8 @@ export function createApp(deps: AppDeps): Express {
         deps.factCheckQuotaCost ??
         parseFactCheckQuotaCost(process.env["FACT_CHECK_QUOTA_COST"]),
       now,
-      factChecker:
-        deps.factChecker ??
-        createDefaultFactChecker({
-          maxTokens: parseFactCheckMaxTokens(
-            process.env["FACT_CHECK_MAX_TOKENS"],
-          ),
-          logger,
-          providerRouting: factCheckProviderRouting(),
-        }),
-      stanceLabeller:
-        deps.stanceLabeller ??
-        createDefaultStanceLabeller({
-          maxTokens:
-            deps.factCheckStanceMaxTokens ??
-            parseFactCheckStanceMaxTokens(
-              process.env["FACT_CHECK_STANCE_MAX_TOKENS"],
-            ),
-          batchSize: parseFactCheckStanceBatchSize(
-            process.env["FACT_CHECK_STANCE_BATCH_SIZE"],
-          ),
-          model: parseFactCheckStanceModel(
-            process.env["FACT_CHECK_STANCE_MODEL"],
-          ),
-          logger,
-          providerRouting: factCheckProviderRouting(),
-        }),
+      factChecker,
+      stanceLabeller,
       webSearcher,
       logger,
     }),
@@ -327,6 +348,33 @@ export function createApp(deps: AppDeps): Express {
       dailyQuotaLimit,
       unlimitedQuotaEmails,
       now,
+    }),
+  );
+
+  app.use(
+    "/api/v1/fact-checks",
+    createCustomFactChecksRouter({
+      prisma: deps.prisma,
+      logger,
+      requireAuth,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      webSearcher,
+      pageExtractor,
+      factChecker,
+      stanceLabeller,
+      now,
+      config: deps.customFactCheckConfig ?? {
+        quotaCost: parseStandaloneFactCheckQuotaCost(
+          process.env["STANDALONE_FACT_CHECK_QUOTA_COST"],
+        ),
+        maxTextChars: parseStandaloneFactCheckMaxTextChars(
+          process.env["STANDALONE_FACT_CHECK_MAX_TEXT_CHARS"],
+        ),
+        retentionDays: parseStandaloneFactCheckRetentionDays(
+          process.env["STANDALONE_FACT_CHECK_RETENTION_DAYS"],
+        ),
+      },
     }),
   );
 

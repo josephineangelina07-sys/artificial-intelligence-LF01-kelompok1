@@ -14,6 +14,7 @@ CREATE TYPE "CustomFactCheckFailureReason" AS ENUM ('PAGE_UNREADABLE', 'CHECK_FA
 CREATE TABLE "CustomFactCheck" (
     "id" TEXT NOT NULL,
     "userId" UUID NOT NULL,
+    "dateWib" TEXT NOT NULL,
     "inputKind" "CustomFactCheckInputKind" NOT NULL,
     "sourceUrl" TEXT,
     "inputText" TEXT,

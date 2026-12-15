@@ -340,8 +340,10 @@ enum CustomFactCheckFailureReason {
 model CustomFactCheck {
   id             String                        @id @default(uuid())
   userId         String                        @db.Uuid
+  // WIB date the units were reserved on, so a refund goes back to that day.
+  dateWib        String
   inputKind      CustomFactCheckInputKind
-  // Normalised for comparison; null for TEXT.
+  // The URL as typed, trimmed; null for TEXT.
   sourceUrl      String?                       @db.Text
   inputText      String?                       @db.Text
   title          String?
