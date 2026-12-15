@@ -4,11 +4,11 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The existing secret-protected cleanup that purges expired Custom Digests also deletes expired Custom FactChecks
-- [ ] The list and detail reads hide an expired item even before it is purged
-- [ ] The test seeds an expired and a live item and checks both the purge and the reads
+- [x] The existing secret-protected ingest trigger that purges expired Custom Digests also deletes expired Custom FactChecks (and sweeps abandoned ones, refunding them)
+- [x] The list and detail reads hide an expired item even before it is purged
+- [x] The test seeds an expired and a live item and checks both the purge and the reads
 
 ## Notes
 

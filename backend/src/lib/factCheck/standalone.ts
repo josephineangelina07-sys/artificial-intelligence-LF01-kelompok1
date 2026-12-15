@@ -259,3 +259,38 @@ export async function runCustomFactCheck(
     }
   }
 }
+
+/**
+ * Deletes Custom FactChecks past their expiry, with the pasted or extracted
+ * text stored on them. Returns how many were deleted. Never logs input.
+ */
+export async function deleteExpiredCustomFactChecks(
+  deps: Pick<FailDeps, "prisma" | "now">,
+): Promise<number> {
+  const deleted = await deps.prisma.customFactCheck.deleteMany({
+    where: { expiresAt: { lte: deps.now() } },
+  });
+  return deleted.count;
+}
+
+/**
+ * Housekeeping run by the internal ingest trigger: fails abandoned checks and
+ * deletes expired ones (ADR-0016). Logs and swallows any failure, so it never
+ * fails the ingest.
+ */
+export async function runCustomFactCheckHousekeeping(
+  deps: FailDeps,
+): Promise<void> {
+  try {
+    const abandoned = await failAbandonedCustomFactChecks(deps);
+    const deleted = await deleteExpiredCustomFactChecks(deps);
+    deps.logger.info("Custom FactCheck housekeeping finished", {
+      abandoned,
+      deleted,
+    });
+  } catch (err: unknown) {
+    deps.logger.error("Custom FactCheck housekeeping failed", {
+      errorName: err instanceof Error ? err.name : "UnknownError",
+    });
+  }
+}
