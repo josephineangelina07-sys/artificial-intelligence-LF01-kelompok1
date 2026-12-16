@@ -65,6 +65,7 @@ import {
   parseMaxGeneralArticles,
 } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
+import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import {
   parseDailyQuotaLimit,
   parseUnlimitedQuotaEmails,
@@ -91,6 +92,17 @@ import {
   createDefaultCustomTopicSynthesizer,
   type CustomTopicSynthesizer,
 } from "./lib/ingest/openrouter.js";
+import {
+  readSubjectConfigFromEnv,
+  type SubjectConfig,
+} from "./lib/subjects/config.js";
+import {
+  createDefaultSubjectClassifier,
+  createPrismaSubjectLookup,
+  createSubjectKeywordGuard,
+  type SubjectKeywordGuard,
+} from "./lib/subjects/keywordGuard.js";
+import { createSubjectsRouter } from "./routes/subjects.js";
 
 export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
 
@@ -123,6 +135,14 @@ export interface AppDeps {
   customTopicSynthesizer?: CustomTopicSynthesizer;
   /** Unset reads the `CUSTOM_DIGEST_*` environment variables. */
   customDigestConfig?: CustomDigestConfig;
+  /**
+   * The Subject keyword guard (ADR-0017). `null` means no LLM is configured,
+   * so Subjects cannot be created and search reports them unavailable; unset
+   * builds one on the OpenRouter client when `OPENROUTER_API_KEY` is set.
+   */
+  subjectKeywordGuard?: SubjectKeywordGuard | null;
+  /** Unset reads the `SUBJECT_*` environment variables. */
+  subjectConfig?: SubjectConfig;
   storyChatAgent?: StoryChatAgent;
   factChecker?: FactChecker;
   stanceLabeller?: StanceLabeller;
@@ -177,7 +197,22 @@ export function createApp(deps: AppDeps): Express {
       : tavilyApiKey
         ? createTavilyPageExtractor(tavilyApiKey)
         : null;
+  const subjectKeywordGuard =
+    deps.subjectKeywordGuard !== undefined
+      ? deps.subjectKeywordGuard
+      : readOptionalOpenRouterConfigFromEnv()
+        ? createSubjectKeywordGuard({
+            classifier: createDefaultSubjectClassifier({ logger }),
+            subjects: createPrismaSubjectLookup(deps.prisma),
+            logger,
+          })
+        : null;
+  const subjectConfig = deps.subjectConfig ?? readSubjectConfigFromEnv();
   const now = deps.now ?? (() => new Date());
+  const articleExtractor =
+    deps.articleExtractor ?? createReadabilityArticleExtractor();
+  const customTopicSynthesizer =
+    deps.customTopicSynthesizer ?? createDefaultCustomTopicSynthesizer(logger);
   const { requireAuth, optionalAuth } = createAuthMiddleware({
     prisma: deps.prisma,
     authVerifier,
@@ -214,6 +249,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/api/v1/history", publicRateLimiter);
   app.use("/api/v1/users", publicRateLimiter);
   app.use("/api/v1/custom-digests", publicRateLimiter);
+  app.use("/api/v1/subjects", publicRateLimiter);
   app.post("/api/v1/internal/ingest", ingestRateLimiter);
   app.get("/api/v1/internal/ingest/:runId", publicRateLimiter);
 
@@ -248,6 +284,10 @@ export function createApp(deps: AppDeps): Express {
       optionalAuth,
       now,
       logger,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      subjectConfig,
+      subjectsConfigured: webSearcher !== null && subjectKeywordGuard !== null,
     }),
   );
 
@@ -387,13 +427,28 @@ export function createApp(deps: AppDeps): Express {
       dailyQuotaLimit,
       unlimitedQuotaEmails,
       webSearcher,
-      articleExtractor:
-        deps.articleExtractor ?? createReadabilityArticleExtractor(),
-      customTopicSynthesizer:
-        deps.customTopicSynthesizer ??
-        createDefaultCustomTopicSynthesizer(logger),
+      articleExtractor,
+      customTopicSynthesizer,
       now,
       config: deps.customDigestConfig ?? readCustomDigestConfigFromEnv(),
+    }),
+  );
+
+  app.use(
+    "/api/v1/subjects",
+    createSubjectsRouter({
+      prisma: deps.prisma,
+      logger,
+      requireAuth,
+      optionalAuth,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      webSearcher,
+      keywordGuard: subjectKeywordGuard,
+      articleExtractor,
+      customTopicSynthesizer,
+      now,
+      config: subjectConfig,
     }),
   );
 
@@ -405,12 +460,12 @@ export function createApp(deps: AppDeps): Express {
       ingestSecret: deps.ingestSecret,
       feedRegistry: deps.feedRegistry ?? loadFeedRegistry(),
       rssFetcher: deps.rssFetcher ?? createDefaultRssFetcher(),
-      articleExtractor:
-        deps.articleExtractor ?? createReadabilityArticleExtractor(),
+      articleExtractor,
       storySynthesizer:
         deps.storySynthesizer ?? createDefaultStorySynthesizer(logger),
       now,
       ingestConfig: resolvedIngestConfig,
+      subjectConfig,
     }),
   );
 

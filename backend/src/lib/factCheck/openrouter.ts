@@ -240,8 +240,15 @@ export function sumFactCheckUsage(
   return total;
 }
 
+/**
+ * Operations sent through the strict JSON completer. Named for FactCheck,
+ * which introduced it; the Subject keyword guard (ADR-0017) reuses it.
+ */
 export type FactCheckOperation =
-  "factCheckClaim" | "factCheckStance" | "factCheckExplain";
+  | "factCheckClaim"
+  | "factCheckStance"
+  | "factCheckExplain"
+  | "subjectKeywordGuard";
 
 /**
  * Why a completion that did arrive cannot be used: it hit `max_tokens`

@@ -44,8 +44,10 @@ const STORY_CHAT_CONTEXT_SELECT = {
   brief: true,
   perspectiveComparison: true,
   whatsNew: true,
+  updatedAt: true,
   digest: { select: { digestDate: true } },
   customDigest: { select: { dateWib: true, subject: true } },
+  subject: { select: { id: true, title: true } },
   topic: { select: { slug: true, name: true } },
   previousStory: {
     select: {
@@ -126,8 +128,12 @@ function buildChatStoryContext(story: StoryWithChatContext): ChatStoryContext {
   return {
     id: story.id,
     digestDate: storyDateOf(story),
-    topicSlug: story.topic?.slug ?? "custom",
-    topicName: story.topic?.name ?? story.customDigest?.subject ?? "",
+    topicSlug: story.topic?.slug ?? (story.subject ? "subject" : "custom"),
+    topicName:
+      story.topic?.name ??
+      story.subject?.title ??
+      story.customDigest?.subject ??
+      "",
     title: story.title,
     summary: story.summary,
     keyPoints: asStringArray(story.keyPoints),

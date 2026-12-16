@@ -18,9 +18,11 @@ import type {
   HistoryItem,
   Me,
   Paginated,
-  StoryCard,
   StoryDetail,
   StorylineEntry,
+  StorySearchResponse,
+  SubjectDetail,
+  SubjectRequestResult,
   Topic,
   TopicSlug,
 } from "./types";
@@ -66,12 +68,16 @@ export interface SearchStoriesQuery {
   limit?: number;
 }
 
-/** Searches Stories across all Digests (relevance-first); does not record ReadingHistory. */
+/**
+ * Searches Stories across all Digests and Subjects (relevance-first); does not
+ * record ReadingHistory. Also returns matching Subjects and what creating a
+ * new Subject would cost (`subjectCreation.quota` is null for Guests).
+ */
 export function searchStories(
   query: SearchStoriesQuery,
   accessToken?: Token,
-): Promise<Paginated<StoryCard>> {
-  return apiRequest<Paginated<StoryCard>>("/stories", {
+): Promise<StorySearchResponse> {
+  return apiRequest<StorySearchResponse>("/stories", {
     query: { ...query },
     accessToken,
   });
@@ -115,6 +121,17 @@ export function getStoryFactCheck(
     `/stories/${encodeURIComponent(storyId)}/fact-check`,
     { accessToken, signal },
   );
+}
+
+/**
+ * A Subject and its Stories (most recently updated first). Open to Guests;
+ * a signed-in open may start a background refresh of a stale Subject.
+ * `404 NOT_FOUND` when it does not exist (or was deleted after 30 idle days).
+ */
+export function getSubject(id: string, accessToken?: Token) {
+  return apiRequest<SubjectDetail>(`/subjects/${encodeURIComponent(id)}`, {
+    accessToken,
+  });
 }
 
 // ---- Login required ----
@@ -246,4 +263,35 @@ export function requestCustomFactCheck(
     body: input,
     accessToken,
   });
+}
+
+// ---- Subjects (login required to create or retry) ----
+
+/**
+ * Asks NewsBit to cover a keyword (2-60 characters after normalizing).
+ * Resolves with `created: false` (HTTP 200, free) when an existing Subject is
+ * reused, or `created: true` (HTTP 202) with units reserved: poll
+ * `getSubject` until `READY` or `FAILED` (failures are refunded). Rejects with
+ * `400 VALIDATION_ERROR` (`SubjectKeywordErrorDetails`), `422
+ * SUBJECT_REFUSED`, `429 RATE_LIMITED`, `502 SUBJECT_GUARD_FAILED`, `503
+ * SUBJECTS_UNAVAILABLE` or `503 SUBJECT_CEILING_REACHED`; none of them charge.
+ */
+export function createSubject(keyword: string, accessToken: Token) {
+  return apiRequest<SubjectRequestResult>("/subjects", {
+    method: "POST",
+    body: { keyword },
+    accessToken,
+  });
+}
+
+/**
+ * Starts a new job on a `FAILED` Subject (HTTP 202), with the same quota
+ * rules as creation. `409 SUBJECT_NOT_FAILED` otherwise, including while a
+ * job runs.
+ */
+export function retrySubject(id: string, accessToken: Token) {
+  return apiRequest<SubjectRequestResult>(
+    `/subjects/${encodeURIComponent(id)}/retry`,
+    { method: "POST", accessToken },
+  );
 }

@@ -5,6 +5,8 @@ import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
 import { parseStoredStoryBrief } from "../lib/ingest/synthesizer.js";
 import type { Logger } from "../lib/logger.js";
+import { getUserQuotaStatus, hasUnlimitedQuota } from "../lib/quota.js";
+import { WIB_OFFSET_MS } from "../lib/wib.js";
 import {
   buildPagination,
   findBookmarkedStoryIds,
@@ -15,12 +17,23 @@ import {
   toStoryCard,
   visibleStoryWhere,
 } from "../lib/storyCard.js";
+import { countSubjectJobsToday } from "../lib/subjects/ceiling.js";
+import type { SubjectConfig } from "../lib/subjects/config.js";
+import {
+  SUBJECT_SUMMARY_SELECT,
+  toSubjectSummary,
+} from "../lib/subjects/summary.js";
 
 export interface StoriesRouterDeps {
   prisma: PrismaClient;
   optionalAuth: RequestHandler;
   now: () => Date;
   logger: Logger;
+  dailyQuotaLimit: number;
+  unlimitedQuotaEmails: ReadonlySet<string>;
+  subjectConfig: SubjectConfig;
+  /** A web searcher and the Subject LLM are both configured. */
+  subjectsConfigured: boolean;
 }
 
 const MAX_TIMELINE_ENTRIES = 14;
@@ -28,6 +41,7 @@ const MAX_WALK_STEPS = 13;
 const MIN_SEARCH_QUERY_LENGTH = 2;
 const MAX_SEARCH_QUERY_LENGTH = 100;
 const MAX_SEARCH_TOKENS = 10;
+const MAX_SEARCH_SUBJECTS = 5;
 
 const searchStoriesQuerySchema = z.object({
   q: z
@@ -83,6 +97,7 @@ const STORY_DETAIL_SELECT = {
   updatedAt: true,
   digest: { select: { digestDate: true } },
   customDigest: { select: { dateWib: true, subject: true } },
+  subject: { select: { id: true, title: true } },
   topic: { select: { id: true, slug: true, name: true } },
   previousStory: { select: STORY_LINK_SELECT },
   nextStory: { select: STORY_LINK_SELECT },
@@ -179,6 +194,111 @@ async function recordReadingHistory(
   }
 }
 
+/**
+ * A Subject Story has no Storyline (ADR-0017), so its timeline is the Story
+ * alone. Empty when `id` is not a Subject Story.
+ */
+async function findSubjectStoryTimeline(
+  prisma: PrismaClient,
+  id: string,
+): Promise<TimelineCteRow[]> {
+  const story = await prisma.story.findFirst({
+    where: { id, subjectId: { not: null } },
+    select: {
+      id: true,
+      title: true,
+      whatsNew: true,
+      sourceCount: true,
+      updatedAt: true,
+      digest: { select: { digestDate: true } },
+      subject: { select: { id: true } },
+    },
+  });
+  if (!story) {
+    return [];
+  }
+  return [
+    {
+      id: story.id,
+      digestDate: storyDateOf(story),
+      title: story.title,
+      whatsNew: story.whatsNew,
+      sourceCount: story.sourceCount,
+      offset: 0,
+    },
+  ];
+}
+
+/** READY Subjects whose title contains every search token, newest first. */
+async function findSubjectsByTitle(
+  prisma: PrismaClient,
+  likePatterns: readonly string[],
+  now: Date,
+) {
+  const titleMatchesAll = Prisma.join(
+    likePatterns.map(
+      (pattern) => Prisma.sql`sub."title" ILIKE ${pattern} ESCAPE '\\'`,
+    ),
+    " AND ",
+  );
+  const idRows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT sub."id"
+    FROM "Subject" sub
+    WHERE sub."status" = 'READY' AND ${titleMatchesAll}
+    ORDER BY sub."lastCollectedAt" DESC NULLS LAST, sub."id" ASC
+    LIMIT ${MAX_SEARCH_SUBJECTS}
+  `);
+  if (idRows.length === 0) {
+    return [];
+  }
+  const ids = idRows.map((row) => row.id);
+  const rows = await prisma.subject.findMany({
+    where: { id: { in: ids } },
+    select: SUBJECT_SUMMARY_SELECT,
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.flatMap((id) => {
+    const row = byId.get(id);
+    return row ? [toSubjectSummary(row, now)] : [];
+  });
+}
+
+/**
+ * Whether the search page may offer to create a Subject (ADR-0017): web
+ * search and the Subject LLM are configured and today's WIB job ceiling is
+ * not reached. `quota` is the caller's DailyQuota, null for a Guest.
+ */
+async function readSubjectCreation(
+  deps: Pick<
+    StoriesRouterDeps,
+    | "prisma"
+    | "dailyQuotaLimit"
+    | "unlimitedQuotaEmails"
+    | "subjectConfig"
+    | "subjectsConfigured"
+  >,
+  authUser: { id: string; email: string } | undefined,
+  now: Date,
+) {
+  const [available, quota] = await Promise.all([
+    deps.subjectsConfigured
+      ? countSubjectJobsToday(deps.prisma, now).then(
+          (jobs) => jobs < deps.subjectConfig.dailyJobCeiling,
+        )
+      : false,
+    authUser
+      ? getUserQuotaStatus(
+          deps.prisma,
+          authUser.id,
+          deps.dailyQuotaLimit,
+          now,
+          hasUnlimitedQuota(deps.unlimitedQuotaEmails, authUser.email),
+        )
+      : null,
+  ]);
+  return { quotaCost: deps.subjectConfig.quotaCost, available, quota };
+}
+
 export function createStoriesRouter(deps: StoriesRouterDeps): Router {
   const router = Router();
 
@@ -219,17 +339,23 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
     const topicCondition =
       topic !== undefined ? Prisma.sql`AND t."slug" = ${topic}` : Prisma.empty;
 
+    // Digest and Subject Stories are public; Custom Digest Stories never
+    // appear in search. A Topic filter drops Subject Stories (no Topic).
     const fromAndWhere = Prisma.sql`
       FROM "Story" s
-      JOIN "Digest" d ON d."id" = s."digestId"
+      LEFT JOIN "Digest" d ON d."id" = s."digestId"
       ${topicJoin}
       CROSS JOIN (SELECT websearch_to_tsquery('indonesian', ${q}) AS query) tsq
-      WHERE (
+      WHERE (s."digestId" IS NOT NULL OR s."subjectId" IS NOT NULL)
+      AND (
         (numnode(tsq.query) > 0 AND ${tsvExpr} @@ tsq.query)
         OR (${ilikeMatchAll})
       )
       ${topicCondition}
     `;
+    // The Story's WIB date, as `storyDateOf` gives it: the Digest's date, or
+    // the WIB date of `updatedAt` for a Subject Story.
+    const storyDateExpr = Prisma.sql`COALESCE(d."digestDate", to_char(s."updatedAt" + make_interval(secs => ${WIB_OFFSET_MS / 1000}), 'YYYY-MM-DD'))`;
 
     const [countRows, idRows] = await Promise.all([
       deps.prisma.$queryRaw<Array<{ total: number }>>(Prisma.sql`
@@ -251,7 +377,7 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
             THEN ts_rank_cd(${tsvExpr}, tsq.query)
             ELSE 0
           END DESC,
-          d."digestDate" DESC,
+          ${storyDateExpr} DESC,
           s."updatedAt" DESC,
           s."id" ASC
         LIMIT ${limit}
@@ -278,10 +404,18 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
       });
     }
 
+    const now = deps.now();
+    const [subjects, subjectCreation] = await Promise.all([
+      findSubjectsByTitle(deps.prisma, likePatterns, now),
+      readSubjectCreation(deps, req.authUser, now),
+    ]);
+
     res.status(200).json(
       ok({
         items,
         pagination: buildPagination(page, limit, total),
+        subjects,
+        subjectCreation,
       }),
     );
   });
@@ -361,6 +495,9 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
     `;
 
     if (rows.length === 0) {
+      rows.push(...(await findSubjectStoryTimeline(deps.prisma, id)));
+    }
+    if (rows.length === 0) {
       throw new AppError(404, "NOT_FOUND", "Story not found");
     }
 
@@ -432,6 +569,7 @@ export function createStoriesRouter(deps: StoriesRouterDeps): Router {
         nextStory: toStoryLink(story.nextStory),
         topic: story.topic,
         customTopic: story.customDigest?.subject ?? null,
+        subject: story.subject,
         sourceCount: story.sourceCount,
         imageUrl:
           story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ??

@@ -115,6 +115,12 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
           total: 0,
           totalPages: 0,
         },
+        subjects: [],
+        subjectCreation: {
+          quotaCost: expect.any(Number),
+          available: expect.any(Boolean),
+          quota: null,
+        },
       });
     });
   });
@@ -254,6 +260,7 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
           name: "Teknologi",
         },
         customTopic: null,
+        subject: null,
         sourceCount: 1,
         sourceNames: [],
         imageUrl: null,
@@ -275,6 +282,7 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
           name: "Ekonomi",
         },
         customTopic: null,
+        subject: null,
         sourceCount: 2,
         sourceNames: ["ANTARA", "Detik"],
         imageUrl: null,

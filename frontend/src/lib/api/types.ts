@@ -22,7 +22,12 @@ export type ApiErrorCode =
   | "RATE_LIMITED"
   | "AI_PROVIDER_ERROR"
   | "FEATURE_UNAVAILABLE"
-  | "INTERNAL_ERROR";
+  | "INTERNAL_ERROR"
+  | "SUBJECT_REFUSED"
+  | "SUBJECT_GUARD_FAILED"
+  | "SUBJECTS_UNAVAILABLE"
+  | "SUBJECT_CEILING_REACHED"
+  | "SUBJECT_NOT_FAILED";
 
 export type ApiEnvelope<T> =
   | { success: true; data: T; error: null }
@@ -79,6 +84,12 @@ export interface StorylineEntry {
   isRead: boolean;
 }
 
+/** The Subject a Subject Story belongs to, as shown on its card. */
+export interface SubjectRef {
+  id: string;
+  title: string;
+}
+
 /** Story as shown in lists (Digest, search, bookmarks, history). */
 export interface StoryCard {
   id: string;
@@ -91,6 +102,8 @@ export interface StoryCard {
   topic: TopicRef | null;
   /** The Custom Topic subject for a Custom Digest Story; null otherwise. */
   customTopic: string | null;
+  /** The Subject a Subject Story belongs to; null otherwise. */
+  subject: SubjectRef | null;
   sourceCount: number;
   sourceNames: string[];
   imageUrl: string | null;
@@ -152,6 +165,11 @@ export interface StoryDetail {
   topic: TopicRef | null;
   /** The Custom Topic subject for a Custom Digest Story; null otherwise. */
   customTopic: string | null;
+  /**
+   * The Subject a Subject Story belongs to. Not in the Subjects API contract
+   * for the detail yet: a missing value reads as "not a Subject Story".
+   */
+  subject?: SubjectRef | null;
   sourceCount: number;
   imageUrl: string | null;
   sourceArticles: SourceArticle[];
@@ -446,3 +464,62 @@ export interface CustomFactCheckRequestResult {
 
 export type CustomFactCheckInput =
   { kind: "URL"; url: string } | { kind: "TEXT"; text: string };
+
+// ---- Subjects (shared, public, created on demand from search) ----
+
+export type SubjectStatus =
+  "REQUESTED" | "COLLECTING" | "SYNTHESISING" | "READY" | "FAILED";
+
+export type SubjectFailureReason =
+  "NOT_ENOUGH_COVERAGE" | "SEARCH_FAILED" | "SYNTHESIS_FAILED" | "ABANDONED";
+
+/** A Subject as anyone may see it; its creator is never exposed. */
+export interface SubjectSummary {
+  id: string;
+  title: string;
+  status: SubjectStatus;
+  /** Set only when FAILED. */
+  failureReason: SubjectFailureReason | null;
+  /** ISO 8601 UTC; null until the first READY. */
+  lastCollectedAt: string | null;
+  /** READY and a background refresh is running. */
+  isRefreshing: boolean;
+  storyCount: number;
+}
+
+export interface SubjectDetail {
+  subject: SubjectSummary;
+  /** Most recently updated first. */
+  stories: StoryCard[];
+}
+
+/**
+ * `POST /subjects` and `POST /subjects/:id/retry`. `created: false` with HTTP
+ * 200 means an existing Subject was reused at no cost.
+ */
+export interface SubjectRequestResult {
+  subject: SubjectSummary;
+  created: boolean;
+  quota: Quota;
+}
+
+/** What creating a Subject from search would cost, and whether it can run. */
+export interface SubjectCreation {
+  quotaCost: number;
+  /** False when web search or the LLM is missing, or the daily ceiling is reached. */
+  available: boolean;
+  /** Null for Guests. */
+  quota: Quota | null;
+}
+
+/** `GET /stories?q=`: matching Stories (Subject Stories included) and Subjects. */
+export interface StorySearchResponse extends Paginated<StoryCard> {
+  /** READY Subjects whose title matches the keyword, at most 5. */
+  subjects: SubjectSummary[];
+  subjectCreation: SubjectCreation;
+}
+
+/** `400 VALIDATION_ERROR` `error.details` from `POST /subjects`. */
+export interface SubjectKeywordErrorDetails {
+  reason: "too_short" | "too_long";
+}
