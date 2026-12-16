@@ -211,6 +211,7 @@ describe("Daily Digest and Story Read HTTP seam", () => {
           name: "Ekonomi",
         },
         customTopic: null,
+        subject: null,
         sourceCount: 2,
         sourceNames: ["ANTARA", "Detik"],
         imageUrl: null,

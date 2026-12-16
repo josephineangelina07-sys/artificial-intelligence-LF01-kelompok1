@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { hasFactCheckResult } from "./factCheck/recheck.js";
+import { getWibDateString } from "./wib.js";
 
 export const DEFAULT_PAGE = 1;
 export const DEFAULT_PAGE_LIMIT = 20;
@@ -32,17 +33,24 @@ export function buildPagination(page: number, limit: number, total: number) {
 }
 
 /**
- * The WIB date a Story belongs to: its Digest's date, or its Custom Digest's
- * date for a custom Story. Every Story has exactly one of the two
- * (`Story_owner_check`).
+ * The WIB date a Story belongs to: its Digest's date, its Custom Digest's
+ * date for a custom Story, or the WIB date it was last updated for a Subject
+ * Story (ADR-0017). Every Story has exactly one owner (`Story_owner_check`).
  */
 export function storyDateOf(story: {
   digest: { digestDate: string } | null;
   customDigest?: { dateWib: string } | null;
+  subject?: { id: string } | null;
+  updatedAt?: Date;
 }): string {
-  const date = story.digest?.digestDate ?? story.customDigest?.dateWib;
+  const date =
+    story.digest?.digestDate ??
+    story.customDigest?.dateWib ??
+    (story.subject && story.updatedAt
+      ? getWibDateString(story.updatedAt)
+      : undefined);
   if (date === undefined) {
-    throw new Error("Story has neither a Digest nor a Custom Digest");
+    throw new Error("Story has no Digest, Custom Digest or Subject date");
   }
   return date;
 }
@@ -77,6 +85,7 @@ export const STORY_CARD_SELECT = {
   updatedAt: true,
   digest: { select: { digestDate: true } },
   customDigest: { select: { dateWib: true, subject: true } },
+  subject: { select: { id: true, title: true } },
   topic: { select: { id: true, slug: true, name: true } },
   previousStory: {
     select: {
@@ -112,6 +121,7 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
       : null,
     topic: story.topic,
     customTopic: story.customDigest?.subject ?? null,
+    subject: story.subject,
     sourceCount: story.sourceCount,
     sourceNames: Array.from(
       new Set(story.sourceArticles.map((a) => a.sourceName)),
