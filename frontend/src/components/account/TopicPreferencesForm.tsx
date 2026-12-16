@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { updateMyTopics, type Topic, type TopicSlug } from "@/lib/api";
+import { getTopicTheme } from "@/lib/topicTheme";
 import { useAuth } from "@/components/auth/AuthProvider";
 
 interface TopicPreferencesFormProps {
@@ -66,40 +67,55 @@ export function TopicPreferencesForm({
   return (
     <section
       aria-labelledby="topics-pref-heading"
-      className="rounded-card border border-line bg-card p-5 shadow-[var(--shadow-card)]"
+      className="rounded-hero border border-line bg-card p-6 lg:p-7"
     >
-      <p
-        id="topics-pref-heading"
-        className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft"
-      >
-        PREFERENSI TOPIK
-      </p>
-      <p className="mt-1.5 text-[15px] leading-[23px] text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          id="topics-pref-heading"
+          className="font-display text-[21px] font-extrabold leading-[1.2] tracking-[-0.02em] text-ink"
+        >
+          Preferensi Topik
+        </h2>
+        <span className="rounded-full bg-paper px-3 py-1 font-mono text-xs font-medium text-ink-soft">
+          {selected.length} dipilih
+        </span>
+      </div>
+      <p className="mt-1.5 text-[15px] leading-[1.55] text-ink-soft">
         Pilih topik untuk mempersonalisasi filter &ldquo;Untuk Kamu&rdquo; di
         Beranda.
       </p>
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4">
-        <div className="grid grid-cols-2 gap-2.5">
+      <form onSubmit={(e) => void handleSubmit(e)} className="mt-5">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {allTopics.map((topic) => {
             const isChecked = selected.includes(topic.slug);
+            const theme = getTopicTheme(topic.slug);
             return (
               <button
                 key={topic.id}
                 type="button"
                 aria-pressed={isChecked}
                 onClick={() => toggleSlug(topic.slug)}
-                className={`flex min-h-11 items-center gap-2.5 rounded-card border px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
+                style={
                   isChecked
-                    ? "border-accent bg-accent/10 text-ink"
-                    : "border-line-strong bg-paper text-ink-soft hover:border-ink hover:text-ink"
+                    ? {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.borderStrong,
+                        color: theme.badgeText,
+                      }
+                    : undefined
+                }
+                className={`flex min-h-13 items-center gap-2.5 rounded-[18px] border px-3.5 py-3 text-left text-sm font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] ${
+                  isChecked
+                    ? ""
+                    : "border-line-strong bg-paper text-ink hover:border-obsidian hover:bg-white"
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border ${
+                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
                     isChecked
-                      ? "border-accent bg-accent text-white"
+                      ? "border-obsidian bg-obsidian text-white"
                       : "border-line-strong bg-card"
                   }`}
                 >
@@ -114,7 +130,7 @@ export function TopicPreferencesForm({
         {feedback ? (
           <p
             role={feedback.type === "error" ? "alert" : "status"}
-            className={`mt-3 text-sm font-medium ${
+            className={`mt-4 text-sm font-semibold ${
               feedback.type === "error" ? "text-accent" : "text-source-text"
             }`}
           >
@@ -125,7 +141,7 @@ export function TopicPreferencesForm({
         <button
           type="submit"
           disabled={saving}
-          className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-card bg-accent px-5 text-[15px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-60"
+          className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-full bg-obsidian px-6 text-[15px] font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-obsidian-hover active:scale-[0.985] disabled:opacity-60 sm:w-auto sm:min-w-[220px]"
         >
           {saving ? "Menyimpan..." : "Simpan Preferensi"}
         </button>

@@ -27,7 +27,7 @@ export function HistoryDateFilter({
         id="history-date-select"
         value={selectedDate}
         onChange={(e) => onChange(e.target.value)}
-        className="h-10 rounded-full border border-line-strong bg-card px-4 text-sm font-semibold text-ink focus:border-ink focus:outline-none"
+        className="h-11 rounded-full border border-line-strong bg-card px-4 text-sm font-semibold text-ink transition-colors hover:border-obsidian focus:border-accent focus:outline-none"
       >
         <option value="" className="bg-card text-ink">
           Semua tanggal WIB
@@ -44,7 +44,7 @@ export function HistoryDateFilter({
         <button
           type="button"
           onClick={() => onChange("")}
-          className="inline-flex h-10 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
+          className="inline-flex h-11 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink-soft transition-colors hover:border-obsidian hover:text-ink"
         >
           Reset
         </button>

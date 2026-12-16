@@ -1,34 +1,52 @@
 @import "tailwindcss";
 
 :root {
-  /* Color */
-  --paper: #f5f0e6;
-  --card: #fbf8f1;
-  --ink: #2a2420;
-  --ink-soft: #6b6055;
-  --accent: #a8452b;
-  --source-text: #3f5b3b;
-  --source-bg: #eaeedf;
-  --line: #e3dac8;
-  --line-strong: #d9ceb8;
-  --bubble-agent: #f0e9da;
-  --scrim: rgba(42, 36, 32, 0.45);
+  /* Core Surfaces & Ink */
+  --paper: #f5f4f0;
+  --card: #ffffff;
+  --ink: #151619;
+  --ink-soft: #5c616b;
 
-  /* Shape */
-  --radius-card: 14px;
-  --radius-bubble: 16px;
-  --radius-sheet: 22px;
-  --radius-source: 6px;
+  /* Interactive & AI Intelligence Accents */
+  --obsidian: #151619;
+  --obsidian-hover: #272930;
+  --accent: #5046e5;
+  --accent-soft: #eef0ff;
+
+  /* Publisher Verification Chips */
+  --source-bg: #eef2ef;
+  --source-text: #1f4d3a;
+
+  /* Borders & Overlays */
+  --line: #e6e4dd;
+  --line-strong: #d3d0c7;
+  --bubble-agent: #f7f7fa;
+  --scrim: rgba(21, 22, 25, 0.48);
+
+  /* Radii */
+  --radius-card: 24px;
+  --radius-deck: 26px;
+  --radius-hero: 28px;
+  --radius-media: 18px;
+  --radius-bubble: 18px;
+  --radius-sheet: 28px;
+  --radius-source: 9999px;
 
   /* Elevation */
-  --shadow-card: 0 1px 2px rgba(60, 45, 25, 0.08), 0 2px 6px rgba(60, 45, 25, 0.04);
-  --shadow-card-hover: 0 4px 12px rgba(60, 45, 25, 0.11), 0 2px 4px rgba(60, 45, 25, 0.06);
-  --shadow-popover: 0 8px 24px rgba(42, 36, 32, 0.12);
-  --shadow-cta: 0 6px 16px rgba(120, 50, 25, 0.25);
+  --shadow-card: 0 1px 2px rgba(21, 22, 25, 0.04), 0 4px 12px rgba(21, 22, 25, 0.04);
+  --shadow-card-hover: 0 12px 28px -6px rgba(21, 22, 25, 0.11), 0 4px 10px -2px rgba(21, 22, 25, 0.06);
+  --shadow-dock: 0 16px 36px -6px rgba(21, 22, 25, 0.28), 0 4px 12px rgba(21, 22, 25, 0.14);
+  --shadow-popover: 0 18px 40px -8px rgba(21, 22, 25, 0.16), 0 4px 12px rgba(21, 22, 25, 0.06);
+  --shadow-cta: 0 10px 24px -4px rgba(80, 70, 229, 0.34), 0 2px 6px rgba(80, 70, 229, 0.18);
+
+  /* Motion */
+  --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Spacing */
   --space-screen: 20px;
   --space-card-gap: 14px;
+  --container-desktop: 1520px;
+  --container-auth: 1360px;
 }
 
 @theme inline {
@@ -36,24 +54,31 @@
   --color-card: var(--card);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
+  --color-obsidian: var(--obsidian);
+  --color-obsidian-hover: var(--obsidian-hover);
   --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
   --color-source-text: var(--source-text);
   --color-source-bg: var(--source-bg);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-bubble-agent: var(--bubble-agent);
 
-  --font-display: var(--font-fraunces), Georgia, serif;
-  --font-sans: var(--font-ibm-plex-sans), system-ui, sans-serif;
-  --font-mono: var(--font-ibm-plex-mono), ui-monospace, monospace;
+  --font-display: var(--font-bricolage), system-ui, sans-serif;
+  --font-sans: var(--font-hanken), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 
   --radius-card: var(--radius-card);
+  --radius-deck: var(--radius-deck);
+  --radius-hero: var(--radius-hero);
+  --radius-media: var(--radius-media);
   --radius-bubble: var(--radius-bubble);
   --radius-sheet: var(--radius-sheet);
   --radius-source: var(--radius-source);
 
   --shadow-card: var(--shadow-card);
   --shadow-card-hover: var(--shadow-card-hover);
+  --shadow-dock: var(--shadow-dock);
   --shadow-popover: var(--shadow-popover);
   --shadow-cta: var(--shadow-cta);
 }
@@ -75,7 +100,7 @@
   }
 
   ::selection {
-    background-color: rgba(168, 69, 43, 0.16);
+    background-color: rgba(80, 70, 229, 0.16);
     color: var(--ink);
   }
 
@@ -89,7 +114,6 @@
     outline-offset: 2px;
   }
 
-  /* Subtle warm scrollbar matching paper/line tokens */
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) var(--paper);
@@ -111,6 +135,10 @@
   }
 }
 
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -120,12 +148,82 @@
   display: none;
 }
 
+/* Tactile card surface lift: outer article stays pinned so pointer never flickers */
+.tactile-card-surface {
+  transition:
+    transform 260ms var(--ease-expo-out),
+    box-shadow 260ms var(--ease-expo-out),
+    border-color 180ms ease;
+}
+
+.group:hover > .tactile-card-surface,
+.group:focus-within > .tactile-card-surface {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+/* Smooth popover & dialog entrance */
+@keyframes newsbit-surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes newsbit-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes newsbit-typing-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-surface-in {
+  animation: newsbit-surface-in 200ms var(--ease-expo-out) both;
+}
+
+.animate-sheet-in {
+  animation: newsbit-sheet-in 280ms var(--ease-expo-out) both;
+}
+
+.animate-typing-dot {
+  animation: newsbit-typing-dot 1.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html,
   .scroll-smooth {
     scroll-behavior: auto !important;
   }
 
+  .group:hover > .tactile-card-surface,
+  .group:focus-within > .tactile-card-surface {
+    transform: none;
+  }
+
+  .animate-surface-in,
+  .animate-sheet-in,
+  .animate-typing-dot,
   .animate-pulse,
   .animate-ping {
     animation: none !important;

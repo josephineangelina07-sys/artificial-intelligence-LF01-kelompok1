@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Search, X } from "lucide-react";
 import {
   getTopics,
   searchStories,
@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
+import { getTopicTheme } from "@/lib/topicTheme";
 import { LoadMoreButton } from "@/components/digest/LoadMoreButton";
 import { StoryCard } from "@/components/digest/StoryCard";
 import {
@@ -231,25 +232,26 @@ export function SearchClient() {
   const hasMore = page < state.totalPages;
 
   return (
-    <div className="px-5 pt-4 lg:px-6 lg:pt-8">
-      <form
-        onSubmit={handleSubmit}
-        role="search"
-        className="flex items-center gap-2"
-      >
+    <div className="px-5 pt-5 lg:px-8 lg:pt-8 xl:px-10">
+      <div className="flex items-center gap-3">
         <Link
           href="/"
           aria-label="Kembali ke Beranda"
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line-strong bg-card text-ink transition-colors hover:border-ink"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line-strong bg-card text-ink transition-[border-color,transform] duration-150 hover:border-obsidian active:scale-95"
         >
-          <ArrowLeft size={20} strokeWidth={1.7} aria-hidden="true" />
+          <ArrowLeft size={19} strokeWidth={1.9} aria-hidden="true" />
         </Link>
+        <h1 className="font-display text-[30px] font-extrabold leading-[1.1] tracking-[-0.03em] text-ink lg:text-[36px]">
+          Cari Berita
+        </h1>
+      </div>
 
-        <div className="relative flex min-w-0 flex-1 items-center">
+      <form onSubmit={handleSubmit} role="search" className="mt-4">
+        <div className="relative flex min-w-0 items-center">
           <Search
-            size={18}
-            strokeWidth={1.7}
-            className="pointer-events-none absolute left-4 text-ink-soft"
+            size={19}
+            strokeWidth={1.9}
+            className="pointer-events-none absolute left-4.5 text-ink-soft"
             aria-hidden="true"
           />
           <label htmlFor="search-stories-input" className="sr-only">
@@ -262,17 +264,17 @@ export function SearchClient() {
             maxLength={100}
             autoFocus
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder="Cari berita lintas hari..."
-            className="h-12 w-full rounded-full border border-line-strong bg-card pl-11 pr-11 text-[15px] text-ink placeholder:text-ink-soft focus:border-ink focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+            placeholder="Cari kata kunci judul atau ringkasan lintas hari..."
+            className="h-14 w-full rounded-full border border-line-strong bg-card pl-12 pr-12 text-[16px] text-ink placeholder:text-ink-soft transition-colors focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
           />
           {inputValue.length > 0 ? (
             <button
               type="button"
               onClick={handleClear}
               aria-label="Hapus kata kunci"
-              className="absolute right-1.5 inline-flex h-9 w-9 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-bubble-agent hover:text-ink"
+              className="absolute right-2 inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-paper hover:text-ink"
             >
-              <X size={18} strokeWidth={1.7} aria-hidden="true" />
+              <X size={18} strokeWidth={1.9} aria-hidden="true" />
             </button>
           ) : null}
         </div>
@@ -292,27 +294,48 @@ export function SearchClient() {
         </div>
       ) : null}
 
-      <section className="mt-5">
+      <section className="mt-6">
         {inputValue.trim().length === 0 ? (
-          <div className="rounded-card border border-line bg-card p-6 shadow-[var(--shadow-card)]">
-            <h1 className="font-display text-[20px] font-semibold leading-[28px] text-ink">
-              Cari rangkuman berita
-            </h1>
-            <p className="mt-1.5 text-[15px] leading-[23px] text-ink-soft">
-              Ketik kata kunci judul atau ringkasan berita untuk mencari lintas
-              hari.
+          <div className="rounded-hero border border-line bg-card p-6 sm:p-8">
+            <h2 className="font-display text-[22px] font-extrabold leading-[1.2] tracking-[-0.02em] text-ink">
+              Jelajahi berdasarkan topik
+            </h2>
+            <p className="mt-1.5 max-w-[56ch] text-[15px] leading-[1.6] text-ink-soft">
+              Ketik kata kunci di atas untuk mencari berita lintas edisi, atau
+              langsung buka rangkuman topik hari ini.
             </p>
             {topics.length > 0 ? (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {topics.map((topic) => (
-                  <Link
-                    key={topic.id}
-                    href={`/?topic=${topic.slug}`}
-                    className="inline-flex h-10 items-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-ink"
-                  >
-                    {topic.name}
-                  </Link>
-                ))}
+              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {topics.map((topic) => {
+                  const theme = getTopicTheme(topic.slug);
+                  return (
+                    <Link
+                      key={topic.id}
+                      href={`/?topic=${topic.slug}`}
+                      className="group flex min-h-14 items-center justify-between gap-2 rounded-[18px] border px-4 py-3 font-display text-[15px] font-bold transition-[transform,box-shadow] duration-200 ease-[var(--ease-expo-out)] motion-safe:hover:-translate-y-0.5 hover:shadow-[var(--shadow-card)] active:scale-[0.98]"
+                      style={{
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                        color: theme.badgeText,
+                      }}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: theme.dot }}
+                        />
+                        <span className="truncate">{topic.name}</span>
+                      </span>
+                      <ArrowUpRight
+                        size={16}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        className="shrink-0 opacity-70 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
+                      />
+                    </Link>
+                  );
+                })}
               </div>
             ) : null}
           </div>
@@ -321,7 +344,8 @@ export function SearchClient() {
             Ketik minimal 2 karakter untuk mulai mencari.
           </p>
         ) : isLoading ? (
-          <div className="space-y-[14px]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5">
+            <SkeletonCard variant="default" />
             <SkeletonCard variant="default" />
             <SkeletonCard variant="default" />
             <SkeletonCard variant="default" />
@@ -348,11 +372,11 @@ export function SearchClient() {
           />
         ) : (
           <>
-            <p className="mb-3 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+            <p className="mb-4 font-mono text-xs font-semibold text-ink-soft">
               Menampilkan {state.total} hasil untuk &ldquo;{activeQuery}&rdquo;
             </p>
 
-            <div className="space-y-[14px]">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5">
               {state.items.map((story) => (
                 <StoryCard
                   key={story.id}
@@ -365,7 +389,7 @@ export function SearchClient() {
               ))}
             </div>
 
-            <div className="mt-4">
+            <div className="mt-6">
               <LoadMoreButton
                 hasMore={hasMore}
                 loading={isLoadingMore}

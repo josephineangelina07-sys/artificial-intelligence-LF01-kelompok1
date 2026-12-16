@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T00:15:00+07:00",
+  "title": "Design System: NewsBit",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Stone Pearl Paper",
+        "canonical": "#f5f4f0",
+        "tonalRamp": ["#242320", "#3d3b36", "#595650", "#78746c", "#99948b", "#bab5ac", "#dbd7cf", "#f5f4f0"]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Pure White Sheet",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#262626", "#404040", "#595959", "#737373", "#8c8c8c", "#b3b3b3", "#d9d9d9", "#ffffff"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Obsidian Ink",
+        "canonical": "#151619",
+        "tonalRamp": ["#151619", "#272930", "#3d4049", "#555965", "#707584", "#8e93a2", "#b4b8c2", "#e4e6eb"]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#5c616b",
+        "tonalRamp": ["#1c1e22", "#31343b", "#464b54", "#5c616b", "#777d88", "#949aa5", "#b5bac2", "#dcdfe4"]
+      },
+      "obsidian": {
+        "role": "primary",
+        "displayName": "Obsidian CTA",
+        "canonical": "#151619",
+        "tonalRamp": ["#151619", "#272930", "#3d4049", "#555965", "#707584", "#8e93a2", "#b4b8c2", "#e4e6eb"]
+      },
+      "obsidian-hover": {
+        "role": "primary",
+        "displayName": "Obsidian Hover",
+        "canonical": "#272930",
+        "tonalRamp": ["#151619", "#272930", "#3d4049", "#555965", "#707584", "#8e93a2", "#b4b8c2", "#e4e6eb"]
+      },
+      "accent": {
+        "role": "secondary",
+        "displayName": "Electric Indigo",
+        "canonical": "#5046e5",
+        "tonalRamp": ["#1e1869", "#2f2796", "#4037c2", "#5046e5", "#6f67eb", "#918bf0", "#b8b4f6", "#eef0ff"]
+      },
+      "accent-soft": {
+        "role": "secondary",
+        "displayName": "Soft Indigo Tint",
+        "canonical": "#eef0ff",
+        "tonalRamp": ["#1e1869", "#2f2796", "#4037c2", "#5046e5", "#6f67eb", "#918bf0", "#b8b4f6", "#eef0ff"]
+      },
+      "source-bg": {
+        "role": "tertiary",
+        "displayName": "Sage Mist",
+        "canonical": "#eef2ef",
+        "tonalRamp": ["#163628", "#1f4d3a", "#316952", "#47856b", "#64a187", "#89bda6", "#b6d8c9", "#eef2ef"]
+      },
+      "source-text": {
+        "role": "tertiary",
+        "displayName": "Deep Forest",
+        "canonical": "#1f4d3a",
+        "tonalRamp": ["#163628", "#1f4d3a", "#316952", "#47856b", "#64a187", "#89bda6", "#b6d8c9", "#eef2ef"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline Border",
+        "canonical": "#e6e4dd",
+        "tonalRamp": ["#292825", "#45433e", "#636058", "#827e74", "#a19c90", "#bfb9ad", "#d6d1c6", "#e6e4dd"]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Hairline",
+        "canonical": "#d3d0c7",
+        "tonalRamp": ["#262522", "#403e39", "#5c5952", "#7a766d", "#999489", "#b8b3a6", "#d3d0c7", "#ebe9e2"]
+      },
+      "bubble-agent": {
+        "role": "neutral",
+        "displayName": "Cool Agent Surface",
+        "canonical": "#f7f7fa",
+        "tonalRamp": ["#222229", "#3b3b47", "#575766", "#757587", "#9494a6", "#b4b4c4", "#d6d6e0", "#f7f7fa"]
+      },
+      "topic-nasional": {
+        "role": "tertiary",
+        "displayName": "Buttercream",
+        "canonical": "#fdf2ce",
+        "tonalRamp": ["#423204", "#5c4305", "#82610c", "#b4840b", "#d1a32e", "#e6c367", "#f7e4a6", "#fdf2ce"]
+      },
+      "topic-ekonomi": {
+        "role": "tertiary",
+        "displayName": "Mint Sage",
+        "canonical": "#e0f3ea",
+        "tonalRamp": ["#0d3626", "#124b36", "#1d7a56", "#2c9e72", "#4bb88e", "#7dd1b0", "#c3e4d4", "#e0f3ea"]
+      },
+      "topic-teknologi": {
+        "role": "tertiary",
+        "displayName": "Powder Sky",
+        "canonical": "#dfeefe",
+        "tonalRamp": ["#102f52", "#164273", "#246bce", "#3c85e0", "#64a0eb", "#91bdf2", "#bedaf9", "#dfeefe"]
+      },
+      "topic-internasional": {
+        "role": "tertiary",
+        "displayName": "Soft Lavender",
+        "canonical": "#eae4ff",
+        "tonalRamp": ["#291b57", "#3b287a", "#6044c9", "#785ee0", "#957ee8", "#b3a2f2", "#d2c6fa", "#eae4ff"]
+      },
+      "topic-olahraga": {
+        "role": "tertiary",
+        "displayName": "Warm Peach",
+        "canonical": "#fce7d8",
+        "tonalRamp": ["#4d220b", "#6e3211", "#c25b22", "#d9753d", "#e69263", "#f0b28e", "#f4ceb3", "#fce7d8"]
+      },
+      "topic-hiburan": {
+        "role": "tertiary",
+        "displayName": "Blush Rose",
+        "canonical": "#fde3e8",
+        "tonalRamp": ["#4f1322", "#721c32", "#c4375c", "#db5678", "#e87b97", "#f2a1b6", "#f5c4ce", "#fde3e8"]
+      },
+      "topic-gaya-hidup": {
+        "role": "tertiary",
+        "displayName": "Pistachio",
+        "canonical": "#ecf4dc",
+        "tonalRamp": ["#24360b", "#354f11", "#5b871f", "#76a635", "#93bf56", "#b2d482", "#d4e4b5", "#ecf4dc"]
+      },
+      "topic-otomotif": {
+        "role": "tertiary",
+        "displayName": "Mist Periwinkle",
+        "canonical": "#e3ebf5",
+        "tonalRamp": ["#17283d", "#233b5c", "#3d6499", "#5580ba", "#789fd1", "#9ebce3", "#c7d6ea", "#e3ebf5"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Screen titles and Story Detail headlines." },
+      "headline": { "displayName": "Headline", "purpose": "Lead Bento headlines and major section titles." },
+      "title": { "displayName": "Title", "purpose": "Grid, brief, and compact StoryCard titles." },
+      "body": { "displayName": "Body", "purpose": "Editorial Brief narrative prose, summary decks, and chat replies." },
+      "label": { "displayName": "Label", "purpose": "Pill CTAs, TopicChipBar items, and navigation tabs." },
+      "mono": { "displayName": "Meta / Mono", "purpose": "Tabular WIB timestamps, DailyQuota counters, and ReadingRuler progress." }
+    },
+    "shadows": [
+      { "name": "card", "value": "0 1px 2px rgba(21, 22, 25, 0.05), 0 4px 12px rgba(21, 22, 25, 0.04)", "purpose": "Resting card and sheet elevation." },
+      { "name": "card-hover", "value": "0 6px 20px rgba(21, 22, 25, 0.09), 0 2px 6px rgba(21, 22, 25, 0.05)", "purpose": "Interactive StoryCard hover elevation." },
+      { "name": "dock", "value": "0 12px 32px rgba(21, 22, 25, 0.22), 0 2px 8px rgba(21, 22, 25, 0.12)", "purpose": "Floating mobile obsidian BottomNav dock." },
+      { "name": "popover", "value": "0 12px 32px rgba(21, 22, 25, 0.12)", "purpose": "DigestDatePicker and floating menus." },
+      { "name": "cta", "value": "0 8px 20px rgba(80, 70, 229, 0.24)", "purpose": "Mobile Tanya AI agent floating pill CTA." }
+    ],
+    "motion": [
+      { "name": "ease-tactile", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Card hover lift, tilted clipping straighten, and sheet transitions (motion-safe)." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "390px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Obsidian Primary Pill",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary high-contrast pill CTA for Masuk, submit forms, and primary actions.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Masuk</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 12px 20px; border-radius: 9999px; border: none; background: var(--obsidian, #151619); color: var(--card, #ffffff); font-family: 'Hanken Grotesk', system-ui, sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: var(--obsidian-hover, #272930); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent, #5046e5); outline-offset: 2px; } .ds-btn-primary:active { transform: scale(0.99); }"
+    },
+    {
+      "name": "AI Intelligence Pill (Tanya AI)",
+      "kind": "button",
+      "refersTo": "button-ai",
+      "description": "Electric-indigo intelligence action pill for grounded Story Q&A.",
+      "html": "<button class=\"ds-btn-ai\" type=\"button\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" aria-hidden=\"true\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/></svg><span>Tanya AI</span></button>",
+      "css": ".ds-btn-ai { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 16px; border-radius: 9999px; border: none; background: var(--accent, #5046e5); color: #ffffff; font-family: 'Hanken Grotesk', system-ui, sans-serif; font-size: 13px; font-weight: 600; box-shadow: 0 8px 20px rgba(80, 70, 229, 0.24); cursor: pointer; transition: opacity 150ms ease; } .ds-btn-ai:hover { opacity: 0.92; } .ds-btn-ai:focus-visible { outline: 2px solid var(--accent, #5046e5); outline-offset: 2px; } .ds-btn-ai:active { transform: scale(0.99); }"
+    },
+    {
+      "name": "Publisher Source Chip",
+      "kind": "chip",
+      "refersTo": "chip-source",
+      "description": "Sage-mist attribution pill displaying Publisher name in tabular mono.",
+      "html": "<span class=\"ds-source-chip\">CNN Indonesia</span>",
+      "css": ".ds-source-chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 9999px; background: var(--source-bg, #eef2ef); color: var(--source-text, #1f4d3a); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Topic Pastel Badge",
+      "kind": "chip",
+      "description": "Topic badge with saturated indicator dot over pastel topic surface.",
+      "html": "<span class=\"ds-topic-badge\"><span class=\"ds-topic-dot\" aria-hidden=\"true\"></span><span>Ekonomi</span></span>",
+      "css": ".ds-topic-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 9999px; background: #cbead9; color: #124b36; font-family: 'Hanken Grotesk', system-ui, sans-serif; font-size: 12px; font-weight: 600; line-height: 1; } .ds-topic-dot { width: 6px; height: 6px; border-radius: 9999px; background: #1d7a56; }"
+    },
+    {
+      "name": "Tactile Story Card",
+      "kind": "card",
+      "refersTo": "card-story",
+      "description": "Topic-tinted pastel Story card with 24px corners and multi-layer elevation.",
+      "html": "<article class=\"ds-story-card\"><span class=\"ds-topic-badge\">Ekonomi</span><h3 class=\"ds-story-title\">Perdana, DJP Tarik Pajak dari Program Makan Bergizi Gratis</h3><p class=\"ds-story-summary\">Ringkasan multi-sumber yang dapat dipahami dalam 15 detik.</p></article>",
+      "css": ".ds-story-card { border-radius: 24px; border: 1px solid #c3e4d4; background: #e0f3ea; color: var(--ink, #151619); padding: 18px; box-shadow: 0 1px 2px rgba(21, 22, 25, 0.05), 0 4px 12px rgba(21, 22, 25, 0.04); transition: transform 150ms ease, box-shadow 150ms ease; } .ds-story-card:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(21, 22, 25, 0.09), 0 2px 6px rgba(21, 22, 25, 0.05); } .ds-story-title { margin: 10px 0 6px; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 20px; font-weight: 700; line-height: 1.25; } .ds-story-summary { margin: 0; font-family: 'Hanken Grotesk', system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: rgba(21, 22, 25, 0.8); }"
+    },
+    {
+      "name": "Floating Obsidian Bottom Dock",
+      "kind": "nav",
+      "refersTo": "dock-mobile",
+      "description": "Floating obsidian mobile BottomNav pill dock with crisp white active highlight.",
+      "html": "<nav class=\"ds-dock\" aria-label=\"Navigasi utama\"><a class=\"ds-dock-item ds-dock-active\" href=\"#\">Beranda</a><a class=\"ds-dock-item\" href=\"#\">Tersimpan</a><a class=\"ds-dock-item\" href=\"#\">Akun</a></nav>",
+      "css": ".ds-dock { display: inline-flex; align-items: center; gap: 4px; padding: 6px; border-radius: 9999px; background: var(--obsidian, #151619); box-shadow: 0 12px 32px rgba(21, 22, 25, 0.22), 0 2px 8px rgba(21, 22, 25, 0.12); } .ds-dock-item { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 9999px; font-family: 'Hanken Grotesk', system-ui, sans-serif; font-size: 13px; font-weight: 600; text-decoration: none; color: rgba(255, 255, 255, 0.78); } .ds-dock-active { background: #ffffff; color: var(--obsidian, #151619); } .ds-dock-item:focus-visible { outline: 2px solid var(--accent, #5046e5); outline-offset: 2px; }"
+    },
+    {
+      "name": "Auth Input Field",
+      "kind": "input",
+      "refersTo": "input-auth",
+      "description": "Accessible 48px-tall input field with stone-pearl tint and WCAG-compliant placeholder.",
+      "html": "<input class=\"ds-input\" type=\"email\" placeholder=\"nama@email.com\" />",
+      "css": ".ds-input { height: 48px; width: 100%; padding: 0 14px; border-radius: 16px; border: 1px solid var(--line-strong, #d3d0c7); background: rgba(245, 244, 240, 0.7); color: var(--ink, #151619); font-family: 'Hanken Grotesk', system-ui, sans-serif; font-size: 15px; transition: background-color 150ms ease, border-color 150ms ease; } .ds-input::placeholder { color: var(--ink-soft, #5c616b); } .ds-input:focus { outline: none; background: var(--card, #ffffff); border-color: var(--accent, #5046e5); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Tactile Pastel Newsdesk",
+    "overview": "NewsBit pairs calm, high-legibility Indonesian editorial journalism with a tactile pastel SaaS surface language. Readers land directly on a guest-first stone-pearl canvas (`#F5F4F0`) where every `Story` carries a daylight pastel tint keyed to its canonical `Topic`, framed by generous `24–28px` rounded geometry, obsidian charcoal (`#151619`) interactive pills, and pure-white (`#FFFFFF`) reading sheets.\n\nVisual energy is strictly disciplined: pastel cards organize breadth across the `Digest`, crisp white sheets hold long-form `Editorial Brief` comprehension and `ChatThread` dialogue, and electric indigo (`#5046E5`) is reserved exclusively for AI intelligence (`Tanya AI`, `citations`, active `Storyline` nodes) and keyboard focus. Warm-newsprint nostalgia, rigid sharp-cornered boxes, decorative gradients, uppercase eyebrow kickers, and one-sided callout bars are explicitly rejected.",
+    "keyCharacteristics": [
+      "Full light-mode stone-pearl canvas (`#F5F4F0`) with pure-white (`#FFFFFF`) calm reading sheets and AI panels",
+      "Eight WCAG-verified pastel `Topic` card tints (`nasional`, `ekonomi`, `teknologi`, `internasional`, `olahraga`, `hiburan`, `gaya-hidup`, `otomotif`) with warm-pearl fallback",
+      "High-contrast obsidian (`#151619`) pill CTAs and floating mobile `BottomNav` dock",
+      "Electric indigo (`#5046E5`) scoped strictly to AI intelligence, citation chips, reading-progress ruler, and focus states",
+      "Real `Publisher` editorial photography (`referrerPolicy=\"no-referrer\"`) with topic-tinted `StoryThumbnail` fallback"
+    ],
+    "rules": [
+      {
+        "name": "The Scoped Intelligence Rule",
+        "body": "Electric indigo (`#5046E5`) signals AI intelligence, source citations, active `Storyline` continuity, and keyboard focus—never general navigation or routine buttons, which belong to obsidian (`#151619`).",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do apply `getTopicTheme(story.topic.slug)` pastels to `lead`, `grid`, `MobileStoryDeck`, `compact` (/saved), and Story Detail Hero Dossier so topics scan immediately.",
+      "Do keep long-form `Editorial Brief` prose and `ChatThread` workspaces on crisp pure-white (`#FFFFFF`) surfaces with `max-w-[66ch]` measure and `text-pretty`.",
+      "Do reserve electric indigo (`#5046E5`) for AI intelligence (`Tanya AI`, `citations`, `ReadingRuler`, active `Storyline`) and focus rings; use obsidian (`#151619`) for primary CTAs and active nav pills.",
+      "Do enforce `>= 40–44px` touch targets, `tabular-nums` on `.font-mono` timestamps/counts, and `12px` (`text-xs`) minimum body/meta text size."
+    ],
+    "donts": [
+      "Don't use uppercase eyebrow kickers above headings, one-sided `border-l-*` callout bars, gradient text, or hard offset shadows.",
+      "Don't nest `SourcePressSection` or `StorylineTimeline` inside extra outer card wrappers on Detail `Story`.",
+      "Don't place emojis or decorative stock illustrations in place of Lucide line icons (`strokeWidth={1.7}`) or real `Publisher` photos (`referrerPolicy=\"no-referrer\"`).",
+      "Don't render `text-[11px]` or lower-opacity placeholders (`placeholder:text-ink-soft/75`) that fail `>= 4.5:1` WCAG AA contrast."
+    ]
+  }
+}

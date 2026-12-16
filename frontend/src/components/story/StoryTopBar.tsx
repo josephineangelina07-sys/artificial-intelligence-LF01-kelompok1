@@ -54,14 +54,14 @@ export function StoryTopBar({
   }
 
   return (
-    <div className="sticky top-0 lg:top-16 z-20 border-b border-line bg-paper/95 backdrop-blur-xs">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-[22px] lg:px-6">
+    <div className="sticky top-0 lg:top-[68px] z-20 border-b border-line bg-paper/90 backdrop-blur-md">
+      <div className="mx-auto flex h-14 max-w-[var(--container-desktop)] items-center justify-between gap-3 px-[22px] lg:px-8 xl:px-10">
         <button
           type="button"
           onClick={handleBack}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-full pr-3 text-sm font-semibold text-ink transition-colors hover:text-accent"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line-strong bg-card px-4 text-sm font-semibold text-ink transition-[border-color,transform] duration-150 hover:border-obsidian active:scale-[0.98]"
         >
-          <ArrowLeft size={18} strokeWidth={1.7} aria-hidden="true" />
+          <ArrowLeft size={16} strokeWidth={1.9} aria-hidden="true" />
           <span>Kembali</span>
         </button>
 
@@ -77,17 +77,16 @@ export function StoryTopBar({
           <button
             type="button"
             onClick={() => void handleShare()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3.5 text-sm font-semibold text-ink transition-colors hover:border-ink"
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition-[border-color,background-color,color,transform] duration-150 active:scale-[0.98] ${
+              copied
+                ? "border-source-text/25 bg-source-bg text-source-text"
+                : "border-line-strong bg-card text-ink hover:border-obsidian"
+            }`}
           >
             {copied ? (
-              <Check
-                size={18}
-                strokeWidth={1.7}
-                className="text-source-text"
-                aria-hidden="true"
-              />
+              <Check size={17} strokeWidth={2.1} aria-hidden="true" />
             ) : (
-              <Share2 size={18} strokeWidth={1.7} aria-hidden="true" />
+              <Share2 size={17} strokeWidth={1.9} aria-hidden="true" />
             )}
             <span>{copied ? "Tautan disalin" : "Bagikan"}</span>
           </button>

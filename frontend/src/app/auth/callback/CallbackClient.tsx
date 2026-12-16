@@ -101,13 +101,13 @@ export function CallbackClient() {
               <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
                 <Link
                   href={buildLoginUrl(safeNext)}
-                  className="inline-flex h-11 flex-1 items-center justify-center rounded-card bg-accent px-4 text-sm font-semibold text-white"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-obsidian px-4 text-sm font-semibold text-white transition-colors hover:bg-obsidian-hover"
                 >
                   Coba masuk lagi
                 </Link>
                 <Link
                   href="/"
-                  className="inline-flex h-11 flex-1 items-center justify-center rounded-card border border-line-strong bg-paper px-4 text-sm font-semibold text-ink"
+                  className="inline-flex h-11 flex-1 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-obsidian"
                 >
                   Ke Beranda
                 </Link>
