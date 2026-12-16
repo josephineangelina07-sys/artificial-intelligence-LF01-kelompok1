@@ -8,11 +8,16 @@ import {
   getTopics,
   searchStories,
   type StoryCard as StoryCardType,
+  type SubjectCreation,
+  type SubjectSummary,
   type Topic,
   type TopicSlug,
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { isThinSearchResult } from "@/lib/subject";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
+import { SubjectLinkList } from "@/components/subject/SubjectLinkList";
+import { SubjectSearchAction } from "@/components/subject/SubjectSearchAction";
 import { LoadMoreButton } from "@/components/digest/LoadMoreButton";
 import { StoryCard } from "@/components/digest/StoryCard";
 import {
@@ -46,6 +51,8 @@ interface SearchState {
   items: StoryCardType[];
   total: number;
   totalPages: number;
+  subjects: SubjectSummary[];
+  subjectCreation: SubjectCreation | null;
   error: string | null;
 }
 
@@ -55,6 +62,8 @@ const INITIAL_SEARCH_STATE: SearchState = {
   items: [],
   total: 0,
   totalPages: 0,
+  subjects: [],
+  subjectCreation: null,
   error: null,
 };
 
@@ -155,6 +164,8 @@ export function SearchClient() {
             items: nextItems,
             total: res.pagination.total,
             totalPages: res.pagination.totalPages,
+            subjects: res.subjects,
+            subjectCreation: res.subjectCreation,
             error: null,
           };
         });
@@ -231,6 +242,17 @@ export function SearchClient() {
   const isLoadingMore =
     isValidQuery && !isLoading && page > 1 && state.loadedFullKey !== fullKey;
   const hasMore = page < state.totalPages;
+  // Existing results come first; the paid action only follows thin ones.
+  const subjectAction =
+    state.subjectCreation && isThinSearchResult(state.total) ? (
+      <div className="mt-5">
+        <SubjectSearchAction
+          key={activeQuery}
+          keyword={activeQuery}
+          creation={state.subjectCreation}
+        />
+      </div>
+    ) : null;
 
   return (
     <div className="px-5 pt-4 lg:px-6 lg:pt-8">
@@ -333,47 +355,63 @@ export function SearchClient() {
             message={state.error}
             onRetry={() => setRetryCount((c) => c + 1)}
           />
-        ) : state.items.length === 0 ? (
-          <EmptyState
-            title={`Tidak ada berita yang cocok untuk "${activeQuery}"`}
-            description={
-              selectedTopic !== "all"
-                ? "Coba reset filter topik atau gunakan kata kunci lain."
-                : "Coba gunakan kata kunci yang lebih umum."
-            }
-            actionLabel={selectedTopic !== "all" ? "Reset filter" : undefined}
-            onAction={
-              selectedTopic !== "all"
-                ? () => handleTopicChange("all")
-                : undefined
-            }
-          />
+        ) : state.items.length === 0 && state.subjects.length === 0 ? (
+          <>
+            <EmptyState
+              title={`Tidak ada berita yang cocok untuk "${activeQuery}"`}
+              description={
+                selectedTopic !== "all"
+                  ? "Coba reset filter topik atau gunakan kata kunci lain."
+                  : "Coba gunakan kata kunci yang lebih umum."
+              }
+              actionLabel={selectedTopic !== "all" ? "Reset filter" : undefined}
+              onAction={
+                selectedTopic !== "all"
+                  ? () => handleTopicChange("all")
+                  : undefined
+              }
+            />
+            {subjectAction}
+          </>
         ) : (
           <>
-            <p className="mb-3 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-              Menampilkan {state.total} hasil untuk &ldquo;{activeQuery}&rdquo;
-            </p>
+            {state.subjects.length > 0 ? (
+              <div className="mb-5">
+                <SubjectLinkList subjects={state.subjects} />
+              </div>
+            ) : null}
 
-            <div className="space-y-[14px]">
-              {state.items.map((story) => (
-                <StoryCard
-                  key={story.id}
-                  story={story}
-                  variant="default"
-                  showDate
-                  bookmarkPending={pendingIds.has(story.id)}
-                  onToggleBookmark={handleToggleBookmark}
-                />
-              ))}
-            </div>
+            {state.items.length > 0 ? (
+              <>
+                <p className="mb-3 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+                  Menampilkan {state.total} hasil untuk &ldquo;{activeQuery}
+                  &rdquo;
+                </p>
 
-            <div className="mt-4">
-              <LoadMoreButton
-                hasMore={hasMore}
-                loading={isLoadingMore}
-                onClick={() => setPage((p) => p + 1)}
-              />
-            </div>
+                <div className="space-y-[14px]">
+                  {state.items.map((story) => (
+                    <StoryCard
+                      key={story.id}
+                      story={story}
+                      variant="default"
+                      showDate
+                      bookmarkPending={pendingIds.has(story.id)}
+                      onToggleBookmark={handleToggleBookmark}
+                    />
+                  ))}
+                </div>
+
+                <div className="mt-4">
+                  <LoadMoreButton
+                    hasMore={hasMore}
+                    loading={isLoadingMore}
+                    onClick={() => setPage((p) => p + 1)}
+                  />
+                </div>
+              </>
+            ) : null}
+
+            {subjectAction}
           </>
         )}
       </section>
