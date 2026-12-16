@@ -14,6 +14,8 @@ import {
 import type { Logger } from "../lib/logger.js";
 import { runCustomDigestHousekeeping } from "../lib/customDigest/pipeline.js";
 import { runCustomFactCheckHousekeeping } from "../lib/factCheck/standalone.js";
+import type { SubjectConfig } from "../lib/subjects/config.js";
+import { runSubjectHousekeeping } from "../lib/subjects/retention.js";
 
 export interface InternalRouterDeps {
   prisma: PrismaClient;
@@ -25,6 +27,7 @@ export interface InternalRouterDeps {
   storySynthesizer: StorySynthesizer;
   now: () => Date;
   ingestConfig?: IngestConfig;
+  subjectConfig: SubjectConfig;
 }
 
 const ingestBodySchema = z.object({
@@ -95,10 +98,16 @@ export function createInternalRouter(deps: InternalRouterDeps): Router {
       );
     }
 
-    // Custom Digest and Custom FactCheck retention ride on the ingest trigger
-    // (ADR-0015, ADR-0016); neither ever fails the ingest.
+    // Custom Digest, Custom FactCheck and Subject retention ride on the
+    // ingest trigger (ADR-0015, ADR-0016, ADR-0017); none ever fails the ingest.
     await runCustomDigestHousekeeping(deps);
     await runCustomFactCheckHousekeeping(deps);
+    await runSubjectHousekeeping({
+      prisma: deps.prisma,
+      logger: deps.logger,
+      now: deps.now,
+      retentionDays: deps.subjectConfig.retentionDays,
+    });
 
     let started: Awaited<ReturnType<typeof startIngestRun>>;
     try {
