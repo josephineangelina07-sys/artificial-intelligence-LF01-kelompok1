@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, Search, X } from "lucide-react";
+import { ArrowLeft, Search, X } from "lucide-react";
 import {
   getTopics,
   searchStories,
@@ -72,6 +72,7 @@ export function SearchClient() {
   const { pendingIds, bookmarkError, clearBookmarkError, toggleBookmark } =
     useBookmarkToggle();
 
+  const inputRef = useRef<HTMLInputElement>(null);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [inputValue, setInputValue] = useState(urlQ);
   const [page, setPage] = useState(1);
@@ -83,7 +84,7 @@ export function SearchClient() {
       const params = new URLSearchParams();
       const trimmed = nextQ.trim();
       if (trimmed) params.set("q", trimmed);
-      if (nextTopic !== "all" && nextTopic !== "for-you") {
+      if (nextTopic !== "all") {
         params.set("topic", nextTopic);
       }
       const qs = params.toString();
@@ -260,6 +261,7 @@ export function SearchClient() {
             Cari berita lintas hari
           </label>
           <input
+            ref={inputRef}
             id="search-stories-input"
             type="search"
             value={inputValue}
@@ -304,20 +306,30 @@ export function SearchClient() {
             </h2>
             <p className="mt-1.5 max-w-[56ch] text-[15px] leading-[1.6] text-ink-soft">
               Ketik kata kunci di atas untuk mencari berita lintas edisi, atau
-              langsung buka rangkuman topik hari ini.
+              pilih topik di bawah untuk memfokuskan pencarianmu.
             </p>
             {topics.length > 0 ? (
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {topics.map((topic) => {
                   const theme = getTopicTheme(topic.slug);
+                  const isSelected = selectedTopic === topic.slug;
                   return (
-                    <Link
+                    <button
                       key={topic.id}
-                      href={`/?topic=${topic.slug}`}
-                      className="group flex min-h-14 items-center justify-between gap-2 rounded-[18px] border px-4 py-3 font-display text-[15px] font-bold transition-[transform,box-shadow] duration-200 ease-[var(--ease-expo-out)] motion-safe:hover:-translate-y-0.5 hover:shadow-[var(--shadow-card)] active:scale-[0.98]"
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        handleTopicChange(isSelected ? "all" : topic.slug);
+                        inputRef.current?.focus();
+                      }}
+                      className={`group flex min-h-14 items-center justify-between gap-2 rounded-[18px] border px-4 py-3 text-left font-display text-[15px] font-bold transition-[transform,box-shadow] duration-200 ease-[var(--ease-expo-out)] motion-safe:hover:-translate-y-0.5 hover:shadow-[var(--shadow-card)] active:scale-[0.98] ${
+                        isSelected ? "ring-2 ring-obsidian ring-offset-1" : ""
+                      }`}
                       style={{
                         backgroundColor: theme.surface,
-                        borderColor: theme.border,
+                        borderColor: isSelected
+                          ? theme.borderStrong
+                          : theme.border,
                         color: theme.badgeText,
                       }}
                     >
@@ -329,13 +341,7 @@ export function SearchClient() {
                         />
                         <span className="truncate">{topic.name}</span>
                       </span>
-                      <ArrowUpRight
-                        size={16}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        className="shrink-0 opacity-70 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
-                      />
-                    </Link>
+                    </button>
                   );
                 })}
               </div>

@@ -30,7 +30,7 @@ import {
 const LEDGER_FEATURES = [
   {
     Icon: SlidersHorizontal,
-    title: "Filter Untuk Kamu (8 topik)",
+    title: "Beranda Personal (8 topik)",
     description:
       "Prioritaskan Nasional, Ekonomi, Teknologi, hingga Olahraga di Beranda.",
   },

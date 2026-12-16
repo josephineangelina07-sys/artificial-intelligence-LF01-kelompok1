@@ -81,8 +81,7 @@ export function TopicPreferencesForm({
         </span>
       </div>
       <p className="mt-1.5 text-[15px] leading-[1.55] text-ink-soft">
-        Pilih topik untuk mempersonalisasi filter &ldquo;Untuk Kamu&rdquo; di
-        Beranda.
+        Pilih topik untuk mempersonalisasi berita yang tampil di Beranda.
       </p>
 
       <form onSubmit={(e) => void handleSubmit(e)} className="mt-5">

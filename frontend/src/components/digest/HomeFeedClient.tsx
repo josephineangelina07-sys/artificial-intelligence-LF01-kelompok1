@@ -3,15 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Info, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import {
   getDigest,
   getDigestDates,
-  getTopics,
   type DigestResponse,
   type StoryCard as StoryCardType,
-  type Topic,
-  type TopicSlug,
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
@@ -31,22 +28,6 @@ import { DigestDatePicker } from "./DigestDatePicker";
 import { LoadMoreButton } from "./LoadMoreButton";
 import { MobileStoryDeck } from "./MobileStoryDeck";
 import { StoryCard } from "./StoryCard";
-import { TopicChipBar, type TopicFilterValue } from "./TopicChipBar";
-
-const CANONICAL_SLUGS = new Set<string>([
-  "nasional",
-  "ekonomi",
-  "teknologi",
-  "internasional",
-  "olahraga",
-  "hiburan",
-  "gaya-hidup",
-  "otomotif",
-]);
-
-function isTopicSlug(val: string | null): val is TopicSlug {
-  return val !== null && CANONICAL_SLUGS.has(val);
-}
 
 interface FeedState {
   loadedBaseKey: string | null;
@@ -116,43 +97,36 @@ function FrontPageSkeleton() {
 
 export function HomeFeedClient() {
   const searchParams = useSearchParams();
-  const initialTopicParam = searchParams.get("topic");
   const initialDateParam = searchParams.get("date");
 
-  const { status, accessToken, me, openLoginPrompt } = useAuth();
+  const { status, accessToken, me } = useAuth();
   const { pendingIds, bookmarkError, clearBookmarkError, toggleBookmark } =
     useBookmarkToggle();
 
-  const [topics, setTopics] = useState<Topic[]>([]);
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | null>(() =>
     initialDateParam && isValidWibDateString(initialDateParam)
       ? initialDateParam
       : null,
   );
-  const [manualFilter, setManualFilter] = useState<TopicFilterValue | null>(
-    () => (isTopicSlug(initialTopicParam) ? initialTopicParam : null),
-  );
   const [page, setPage] = useState(1);
   const [retryCount, setRetryCount] = useState(0);
   const [feed, setFeed] = useState<FeedState>(INITIAL_FEED_STATE);
 
-  const activeFilter: TopicFilterValue =
-    manualFilter ??
-    (status === "authenticated" && (me?.topics.length ?? 0) >= 1
-      ? "for-you"
-      : "all");
+  const isPersonalized =
+    status === "authenticated" && (me?.topics.length ?? 0) >= 1;
+  const personalizedKey = isPersonalized
+    ? me!.topics
+        .map((t) => t.slug)
+        .sort()
+        .join(",")
+    : "all";
 
-  const baseKey = `${selectedDate ?? "latest"}|${activeFilter}|${status === "authenticated" ? "auth" : "guest"}|${retryCount}`;
+  const baseKey = `${selectedDate ?? "latest"}|${personalizedKey}|${status === "authenticated" ? "auth" : "guest"}|${retryCount}`;
   const fullKey = `${baseKey}|p${page}`;
 
   useEffect(() => {
     let active = true;
-    getTopics()
-      .then((res) => {
-        if (active) setTopics(res);
-      })
-      .catch(() => {});
 
     getDigestDates({ limit: 90 })
       .then((res) => {
@@ -171,17 +145,11 @@ export function HomeFeedClient() {
     }
 
     let cancelled = false;
-    const topicParam =
-      activeFilter !== "all" && activeFilter !== "for-you"
-        ? activeFilter
-        : undefined;
-    const personalizedParam = activeFilter === "for-you" ? true : undefined;
 
     getDigest(
       {
         date: selectedDate ?? undefined,
-        topic: topicParam,
-        personalized: personalizedParam,
+        personalized: isPersonalized ? true : undefined,
         page,
         limit: 21,
       },
@@ -229,27 +197,13 @@ export function HomeFeedClient() {
     return () => {
       cancelled = true;
     };
-  }, [accessToken, activeFilter, baseKey, fullKey, page, selectedDate, status]);
+  }, [accessToken, baseKey, fullKey, isPersonalized, page, selectedDate, status]);
 
   const isInitialLoading =
     status === "loading" ||
     (feed.loadedBaseKey !== baseKey && feed.loadedFullKey !== fullKey);
   const isLoadingMore =
     !isInitialLoading && page > 1 && feed.loadedFullKey !== fullKey;
-
-  const handleSelectTopic = useCallback(
-    (next: TopicFilterValue) => {
-      if (next === "for-you" && status !== "authenticated") {
-        openLoginPrompt(
-          "Masuk ke NewsBit untuk memfilter berita berdasarkan topik minatmu.",
-        );
-        return;
-      }
-      setManualFilter(next);
-      setPage(1);
-    },
-    [openLoginPrompt, status],
-  );
 
   const handleDateChange = useCallback((nextDate: string | null) => {
     setSelectedDate(nextDate);
@@ -283,25 +237,13 @@ export function HomeFeedClient() {
     !isInitialLoading &&
     displayDate !== todayWib &&
     (selectedDate !== null || feed.digestDate !== null);
-  const showZeroTopicsInfo =
-    activeFilter === "for-you" &&
-    status === "authenticated" &&
-    me !== null &&
-    me.topics.length === 0;
   const hasMore = page < feed.totalPages;
 
-  const activeTopicName =
-    activeFilter !== "all" && activeFilter !== "for-you"
-      ? (topics.find((t) => t.slug === activeFilter)?.name ?? activeFilter)
-      : null;
-
-  const editionHeadline = activeTopicName
-    ? activeTopicName
-    : activeFilter === "for-you"
+  const editionHeadline = isArchiveMode
+    ? "Arsip Edisi"
+    : isPersonalized
       ? "Untuk Kamu"
-      : isArchiveMode
-        ? "Arsip Edisi"
-        : "Edisi Hari Ini";
+      : "Edisi Hari Ini";
 
   const mobileDeckStories = feed.items.slice(0, 6);
   const mobileRestStories = feed.items.slice(6);
@@ -379,17 +321,6 @@ export function HomeFeedClient() {
         </div>
       </header>
 
-      {/* Topic filter rail */}
-      <div className="mt-3.5 lg:mt-4">
-        <TopicChipBar
-          topics={topics}
-          selected={activeFilter}
-          showForYou
-          singleRowDesktop
-          onSelect={handleSelectTopic}
-        />
-      </div>
-
       {isArchiveMode ? (
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-accent/25 bg-accent-soft/75 px-4 py-2.5 text-[13.5px]">
           <p className="flex flex-wrap items-center gap-2">
@@ -418,28 +349,6 @@ export function HomeFeedClient() {
         </div>
       ) : null}
 
-      {showZeroTopicsInfo ? (
-        <div className="mt-4 flex flex-col gap-3 rounded-card border border-line bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2.5 text-sm text-ink">
-            <Info
-              size={18}
-              strokeWidth={1.8}
-              className="mt-0.5 shrink-0 text-accent"
-              aria-hidden="true"
-            />
-            <p className="leading-5">
-              Kamu belum memilih topik minat. Semua topik ditampilkan sementara.
-            </p>
-          </div>
-          <Link
-            href="/account"
-            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-obsidian"
-          >
-            Atur Topik
-          </Link>
-        </div>
-      ) : null}
-
       <section aria-label="Daftar berita" className="mt-4 lg:mt-5">
         {isInitialLoading ? (
           <FrontPageSkeleton />
@@ -451,20 +360,17 @@ export function HomeFeedClient() {
         ) : feed.items.length === 0 ? (
           <EmptyState
             title="Belum ada rangkuman untuk tanggal ini"
-            description="Pilih tanggal edisi lain atau tampilkan semua topik berita."
-            actionLabel={
+            description={
               selectedDate !== null
-                ? "Kembali ke hari ini"
-                : "Lihat semua topik"
+                ? "Pilih tanggal edisi lain atau kembali ke edisi hari ini."
+                : "Belum ada berita yang dirangkum untuk edisi ini. Coba pilih tanggal edisi lain."
             }
-            onAction={() => {
-              if (selectedDate !== null) {
-                handleDateChange(null);
-              } else {
-                setManualFilter("all");
-                setPage(1);
-              }
-            }}
+            actionLabel={
+              selectedDate !== null ? "Kembali ke hari ini" : undefined
+            }
+            onAction={
+              selectedDate !== null ? () => handleDateChange(null) : undefined
+            }
           />
         ) : (
           <>
@@ -480,9 +386,7 @@ export function HomeFeedClient() {
                 <div className="mt-7">
                   <div className="mb-3 flex items-baseline justify-between gap-2">
                     <h2 className="font-display text-[22px] font-extrabold leading-[1.2] tracking-[-0.025em] text-ink">
-                      {activeTopicName
-                        ? `Berita ${activeTopicName} Lainnya`
-                        : "Berita Lainnya"}
+                      Berita Lainnya
                     </h2>
                     <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-xs font-medium text-ink-soft">
                       {mobileRestStories.length} cerita
@@ -560,9 +464,7 @@ export function HomeFeedClient() {
                 <div className="mt-9 border-t border-line pt-7">
                   <div className="mb-5 flex items-baseline justify-between gap-3">
                     <h2 className="font-display text-[26px] font-extrabold leading-[1.15] tracking-[-0.025em] text-ink xl:text-[28px]">
-                      {activeTopicName
-                        ? `Selengkapnya di ${activeTopicName}`
-                        : "Sorotan Lintas Topik"}
+                      Sorotan Lintas Topik
                     </h2>
                     <span className="rounded-full border border-line bg-card px-3 py-1 font-mono text-xs font-medium text-ink-soft">
                       {desktopGridStories.length} cerita
