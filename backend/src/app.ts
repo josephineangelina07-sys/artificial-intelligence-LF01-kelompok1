@@ -91,6 +91,10 @@ import {
   createDefaultCustomTopicSynthesizer,
   type CustomTopicSynthesizer,
 } from "./lib/ingest/openrouter.js";
+import {
+  DEFAULT_SUBJECT_CONFIG,
+  type SubjectConfig,
+} from "./lib/subjects/config.js";
 
 export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
 
@@ -138,6 +142,7 @@ export interface AppDeps {
   pageExtractor?: PageExtractor | null;
   /** Unset reads the `STANDALONE_FACT_CHECK_*` environment variables. */
   customFactCheckConfig?: CustomFactCheckConfig;
+  subjectConfig?: SubjectConfig;
   ingestConfig?: IngestConfig;
   rateLimits?: RateLimitConfig;
   /** Value for Express's `trust proxy` setting; off by default. */
@@ -411,6 +416,7 @@ export function createApp(deps: AppDeps): Express {
         deps.storySynthesizer ?? createDefaultStorySynthesizer(logger),
       now,
       ingestConfig: resolvedIngestConfig,
+      subjectConfig: deps.subjectConfig ?? DEFAULT_SUBJECT_CONFIG,
     }),
   );
 
