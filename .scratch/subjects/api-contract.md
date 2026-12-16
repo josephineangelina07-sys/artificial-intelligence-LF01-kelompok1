@@ -35,6 +35,12 @@ subject: { id: string; title: string } | null; // set for a Subject Story
 A Subject Story has `topic: null`, `customTopic: null`, `continuesFrom: null`,
 and `digestDate` = the WIB date of the Story's `updatedAt`.
 
+`GET /stories/:id` (Story detail) also returns `subject: { id, title } | null`
+(ticket 05); the frontend uses it to label the detail page.
+
+A failed or skipped refresh of a READY Subject must leave it READY with
+`isRefreshing: false` (ticket 06), or the Subject page keeps polling.
+
 ## Endpoints (under `/api/v1`)
 
 ### `POST /subjects` (auth) — ticket 03, 04
@@ -62,7 +68,9 @@ Only on a FAILED Subject. `202 { subject, created: false, quota }`. 409
 rules as creation.
 
 ### `GET /stories?q=` (search, existing) — ticket 05
-Adds to the existing `{ items, pagination }`:
+Adds to the existing `{ items, pagination }`, on every response including
+with a `topic` filter (where `subjects` may be `[]`); `quota` is never null for
+a signed-in caller:
 
 ```ts
 subjects: SubjectSummary[];            // READY Subjects whose title matches q, at most 5
