@@ -65,6 +65,7 @@ import {
   parseMaxGeneralArticles,
 } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
+import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import {
   parseDailyQuotaLimit,
   parseUnlimitedQuotaEmails,
@@ -91,9 +92,8 @@ import {
   createDefaultCustomTopicSynthesizer,
   type CustomTopicSynthesizer,
 } from "./lib/ingest/openrouter.js";
-import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import {
-  DEFAULT_SUBJECT_CONFIG,
+  readSubjectConfigFromEnv,
   type SubjectConfig,
 } from "./lib/subjects/config.js";
 import {
@@ -136,11 +136,12 @@ export interface AppDeps {
   /** Unset reads the `CUSTOM_DIGEST_*` environment variables. */
   customDigestConfig?: CustomDigestConfig;
   /**
-   * `null` switches Subject creation off; unset builds one on the OpenRouter
-   * client when `OPENROUTER_API_KEY` is set, otherwise off.
+   * The Subject keyword guard (ADR-0017). `null` means no LLM is configured,
+   * so Subjects cannot be created and search reports them unavailable; unset
+   * builds one on the OpenRouter client when `OPENROUTER_API_KEY` is set.
    */
   subjectKeywordGuard?: SubjectKeywordGuard | null;
-  /** Unset uses `DEFAULT_SUBJECT_CONFIG`; `server.ts` passes the `SUBJECT_*` env. */
+  /** Unset reads the `SUBJECT_*` environment variables. */
   subjectConfig?: SubjectConfig;
   storyChatAgent?: StoryChatAgent;
   factChecker?: FactChecker;
@@ -196,6 +197,17 @@ export function createApp(deps: AppDeps): Express {
       : tavilyApiKey
         ? createTavilyPageExtractor(tavilyApiKey)
         : null;
+  const subjectKeywordGuard =
+    deps.subjectKeywordGuard !== undefined
+      ? deps.subjectKeywordGuard
+      : readOptionalOpenRouterConfigFromEnv()
+        ? createSubjectKeywordGuard({
+            classifier: createDefaultSubjectClassifier({ logger }),
+            subjects: createPrismaSubjectLookup(deps.prisma),
+            logger,
+          })
+        : null;
+  const subjectConfig = deps.subjectConfig ?? readSubjectConfigFromEnv();
   const now = deps.now ?? (() => new Date());
   const articleExtractor =
     deps.articleExtractor ?? createReadabilityArticleExtractor();
@@ -272,6 +284,10 @@ export function createApp(deps: AppDeps): Express {
       optionalAuth,
       now,
       logger,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      subjectConfig,
+      subjectsConfigured: webSearcher !== null && subjectKeywordGuard !== null,
     }),
   );
 
@@ -428,20 +444,11 @@ export function createApp(deps: AppDeps): Express {
       dailyQuotaLimit,
       unlimitedQuotaEmails,
       webSearcher,
-      keywordGuard:
-        deps.subjectKeywordGuard !== undefined
-          ? deps.subjectKeywordGuard
-          : readOptionalOpenRouterConfigFromEnv()
-            ? createSubjectKeywordGuard({
-                classifier: createDefaultSubjectClassifier({ logger }),
-                subjects: createPrismaSubjectLookup(deps.prisma),
-                logger,
-              })
-            : null,
+      keywordGuard: subjectKeywordGuard,
       articleExtractor,
       customTopicSynthesizer,
       now,
-      config: deps.subjectConfig ?? DEFAULT_SUBJECT_CONFIG,
+      config: subjectConfig,
     }),
   );
 
@@ -458,7 +465,7 @@ export function createApp(deps: AppDeps): Express {
         deps.storySynthesizer ?? createDefaultStorySynthesizer(logger),
       now,
       ingestConfig: resolvedIngestConfig,
-      subjectConfig: deps.subjectConfig ?? DEFAULT_SUBJECT_CONFIG,
+      subjectConfig,
     }),
   );
 
