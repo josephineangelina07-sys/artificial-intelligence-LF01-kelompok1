@@ -18,7 +18,6 @@ import {
 import { useAuth } from "@/components/auth/AuthProvider";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { buildLoginUrl } from "@/lib/authRedirect";
-import { formatCustomDigestExpiry } from "@/lib/customDigest";
 import { broadcastQuota } from "@/lib/quotaSync";
 import {
   buildCheckRequest,
@@ -28,6 +27,7 @@ import {
   describeCustomFactCheckFailure,
   formatCheckConfirmText,
   formatCheckCost,
+  formatCustomFactCheckExpiry,
   isCustomFactCheckInProgress,
   looksLikeUrl,
   resolveCheckBlock,
@@ -462,7 +462,7 @@ export function StandaloneFactCheckClient() {
                             <>
                               {" "}
                               ·{" "}
-                              {formatCustomDigestExpiry(
+                              {formatCustomFactCheckExpiry(
                                 item.expiresAt,
                                 new Date(listReadAt),
                               )}

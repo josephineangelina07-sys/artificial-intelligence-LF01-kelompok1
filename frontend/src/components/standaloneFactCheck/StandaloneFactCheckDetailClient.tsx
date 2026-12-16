@@ -9,10 +9,10 @@ import {
   type CustomFactCheckDetail,
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { formatCustomDigestExpiry } from "@/lib/customDigest";
 import {
   describeCheckedItem,
   describeCustomFactCheckFailure,
+  formatCustomFactCheckExpiry,
   isCustomFactCheckInProgress,
   STANDALONE_FACT_CHECK_POLL_INTERVAL_MS,
 } from "@/lib/standaloneFactCheck";
@@ -122,7 +122,7 @@ export function StandaloneFactCheckDetailClient({ id }: { id: string }) {
             {check.status === "FAILED" ? null : (
               <>
                 {" "}
-                · {formatCustomDigestExpiry(check.expiresAt, new Date(readAt))}
+                · {formatCustomFactCheckExpiry(check.expiresAt, new Date(readAt))}
               </>
             )}
           </p>
