@@ -32,6 +32,7 @@ model User {
   // FactChecks whose result this User ran, while a re-check is PENDING.
   factChecksBeingRechecked FactCheck[]      @relation("FactCheckPreviousChecker")
   customDigests            CustomDigest[]
+  customFactChecks         CustomFactCheck[]
 }
 
 model UserTopic {
@@ -309,6 +310,63 @@ model CustomDigest {
   sourceArticles SourceArticle[]
 
   @@index([userId, requestedAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
+  @@index([expiresAt])
+}
+
+enum CustomFactCheckInputKind {
+  URL
+  TEXT
+}
+
+enum CustomFactCheckStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum CustomFactCheckFailureReason {
+  PAGE_UNREADABLE
+  CHECK_FAILED
+  ABANDONED
+}
+
+// A private FactCheck of a URL or pasted text, paid for by its User
+// (ADR-0016). Hidden once `expiresAt` passes and deleted, with the stored
+// text, by the internal ingest trigger. `inputText` holds the pasted text, or
+// the page text Tavily Extract returned. The result fields mirror FactCheck and
+// stay null until COMPLETED. `CustomFactCheck_one_pending_per_user_key`
+// (partial unique index, raw SQL) allows at most one PENDING row per User.
+model CustomFactCheck {
+  id             String                        @id @default(uuid())
+  userId         String                        @db.Uuid
+  // WIB date the units were reserved on, so a refund goes back to that day.
+  dateWib        String
+  inputKind      CustomFactCheckInputKind
+  // The URL as typed, trimmed; null for TEXT.
+  sourceUrl      String?                       @db.Text
+  inputText      String?                       @db.Text
+  title          String?
+  status         CustomFactCheckStatus         @default(PENDING)
+  failureReason  CustomFactCheckFailureReason?
+  unitsCharged   Int
+  refunded       Boolean                       @default(false)
+  leaseExpiresAt DateTime
+  claim          String?                       @db.Text
+  assessment     FactCheckAssessment?
+  // Null while not COMPLETED and for an UNCLEAR assessment.
+  confidence     FactCheckConfidence?
+  explanation    String?                       @db.Text
+  // Same shape as FactCheck.evidence.
+  evidence       Json                          @default("[]")
+  model          String?
+  completedAt    DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime                      @default(now())
+  updatedAt      DateTime                      @updatedAt
+  user           User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
   @@index([status, leaseExpiresAt])
   @@index([expiresAt])
 }

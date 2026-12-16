@@ -326,7 +326,7 @@ Only Caddy publishes ports, so the backend is reachable only through the fronten
 - [x] Cross-day search
 - [x] VPS deployment with CI/CD and a scheduled ingest
 - [ ] AI usage summary logging and tunable limits for cost control
-- [ ] Standalone fact-checks (`/fact-checks`)
+- [ ] Custom FactCheck of a URL or pasted text (`/cek-fakta`, [ADR-0016](docs/adr/0016-private-paid-custom-fact-check-of-url-or-text.md))
 - [x] Web-search grounding in Story Chat
 - [ ] Custom topics
 - [ ] Pinned chat messages

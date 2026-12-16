@@ -184,8 +184,9 @@ export async function reserveDailyQuota(
 }
 
 /** Gives back `units` reserved on `dateWib`, never going below 0. */
+/** Takes a transaction client too, so a refund can commit with the change it undoes. */
 export async function refundDailyQuota(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "$executeRaw">,
   userId: string,
   dateWib: string,
   units = 1,

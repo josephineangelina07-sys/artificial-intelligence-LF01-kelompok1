@@ -53,12 +53,16 @@ A single user or assistant turn inside a **ChatThread**, where assistant replies
 _Avoid_: Prompt, reply, bubble
 
 **DailyQuota**:
-The per-**User** daily allowance of **ChatThread** questions, **FactCheck** runs and **Custom Topic** requests, reset at 00:00 WIB. A **FactCheck** run costs more units than a chat question, and a **Custom Topic** request costs more than a **FactCheck**. Reserved units are refunded if the work fails or is aborted before a result is delivered. Developer accounts named by the operator are exempt and have no limit.
+The per-**User** daily allowance of **ChatThread** questions, **FactCheck** runs, **Custom FactCheck** runs and **Custom Topic** requests, reset at 00:00 WIB. A **FactCheck** run costs more units than a chat question, a **Custom FactCheck** costs slightly more than a **FactCheck**, and a **Custom Topic** request costs more than both. Reserved units are refunded if the work fails or is aborted before a result is delivered. Developer accounts named by the operator are exempt and have no limit.
 _Avoid_: Rate limit (for business-tier allowance), credit
 
 **FactCheck**:
 A shared check of one **Story**'s central claims against **Independent Source**s, giving an **Assessment** with a **Confidence**, a short explanation and cited evidence. It never declares a claim true or false: it reports what independent sources say and how much weight that deserves. Each **Story** has at most one current **FactCheck**; it is run once by a **User** who spends their **DailyQuota** and is credited as its **Checker**, and is then visible to every **User** and **Guest**, except on a **Story** in a **Custom Digest**, where only its **User** sees it. It is removed together with its **Story**.
 _Avoid_: Verification, hoax check, verdict
+
+**Custom FactCheck**:
+A private check of one claim a **User** pasted as a URL or as text, run through the same pipeline as a **FactCheck** and giving the same **Assessment**, **Confidence**, explanation and cited evidence. It belongs to that **User** alone, has no **Checker** credit, never cites the page that was checked as its own **Independent Source**, and is removed with the pasted text 30 days after it was made.
+_Avoid_: Verification, hoax check, verdict, paste tool
 
 **Assessment**:
 The direction of a **FactCheck**: whether **Independent Source**s support, dispute or contradict the **Story**'s central claim, or are unclear about it.

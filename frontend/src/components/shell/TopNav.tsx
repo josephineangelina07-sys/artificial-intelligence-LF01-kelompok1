@@ -16,6 +16,7 @@ interface TopNavProps {
 const DESKTOP_TABS: Array<{ id: NavTab; label: string; href: string }> = [
   { id: "home", label: "Beranda", href: "/" },
   { id: "custom", label: "Topik Kustom", href: "/topik-kustom" },
+  { id: "factcheck", label: "Cek Fakta", href: "/cek-fakta" },
   { id: "saved", label: "Tersimpan", href: "/saved" },
   { id: "account", label: "Akun", href: "/account" },
 ];

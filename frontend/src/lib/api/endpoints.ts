@@ -6,6 +6,10 @@ import type {
   CustomDigestDetail,
   CustomDigestList,
   CustomDigestRequestResult,
+  CustomFactCheckDetail,
+  CustomFactCheckInput,
+  CustomFactCheckList,
+  CustomFactCheckRequestResult,
   DigestDatesResponse,
   DigestResponse,
   FactCheckPendingResult,
@@ -116,8 +120,9 @@ export function getStoryFactCheck(
 // ---- Login required ----
 
 /**
- * Runs a FactCheck, or re-checks one when `recheck.allowed` (spends 1
- * DailyQuota unit). Takes roughly 10-20 seconds. Resolves to
+ * Runs a FactCheck, or re-checks one when `recheck.allowed` (spends
+ * `FactCheckState.quotaCost` DailyQuota units, 3 by default). Takes roughly
+ * 10-20 seconds. Resolves to
  * `{ status: "PENDING" }` (HTTP 202, free) when another reader is already
  * running it. Rejects with `409 CONFLICT` (`FactCheckConflictDetails`) when a
  * result exists and no re-check is allowed; on `502` the previous result is
@@ -206,6 +211,39 @@ export function requestCustomDigest(subject: string, accessToken: Token) {
   return apiRequest<CustomDigestRequestResult>("/custom-digests", {
     method: "POST",
     body: { subject },
+    accessToken,
+  });
+}
+
+// ---- Custom FactChecks (login required) ----
+
+/** The User's unexpired Custom FactChecks, newest first, with cost and quota. */
+export function getCustomFactChecks(accessToken: Token) {
+  return apiRequest<CustomFactCheckList>("/fact-checks", { accessToken });
+}
+
+/** Owner only: `404 NOT_FOUND` for anyone else or once expired. */
+export function getCustomFactCheck(id: string, accessToken: Token) {
+  return apiRequest<CustomFactCheckDetail>(
+    `/fact-checks/${encodeURIComponent(id)}`,
+    { accessToken },
+  );
+}
+
+/**
+ * Checks a link or pasted text, spending `quotaCost` units. Resolves at once
+ * (HTTP 202) with status `PENDING`: poll `getCustomFactCheck` until
+ * `COMPLETED` or `FAILED` (failures are refunded). Rejects with `409 CONFLICT`
+ * while another check is running, `429 RATE_LIMITED` without enough quota, and
+ * `400 VALIDATION_ERROR` (message in Indonesian) for a bad link or text.
+ */
+export function requestCustomFactCheck(
+  input: CustomFactCheckInput,
+  accessToken: Token,
+) {
+  return apiRequest<CustomFactCheckRequestResult>("/fact-checks", {
+    method: "POST",
+    body: input,
     accessToken,
   });
 }
