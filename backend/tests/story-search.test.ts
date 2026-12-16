@@ -115,6 +115,12 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
           total: 0,
           totalPages: 0,
         },
+        subjects: [],
+        subjectCreation: {
+          quotaCost: expect.any(Number),
+          available: expect.any(Boolean),
+          quota: null,
+        },
       });
     });
   });

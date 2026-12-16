@@ -65,6 +65,7 @@ import {
   parseMaxGeneralArticles,
 } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
+import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import {
   parseDailyQuotaLimit,
   parseUnlimitedQuotaEmails,
@@ -91,6 +92,14 @@ import {
   createDefaultCustomTopicSynthesizer,
   type CustomTopicSynthesizer,
 } from "./lib/ingest/openrouter.js";
+import {
+  readSubjectConfigFromEnv,
+  type SubjectConfig,
+} from "./lib/subjects/config.js";
+import {
+  createDefaultSubjectClassifier,
+  type SubjectClassifier,
+} from "./lib/subjects/keywordGuard.js";
 
 export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
 
@@ -123,6 +132,14 @@ export interface AppDeps {
   customTopicSynthesizer?: CustomTopicSynthesizer;
   /** Unset reads the `CUSTOM_DIGEST_*` environment variables. */
   customDigestConfig?: CustomDigestConfig;
+  /**
+   * The Subject LLM's keyword guard (ADR-0017). `null` means no LLM is
+   * configured, so Subjects cannot be created; unset reads
+   * `OPENROUTER_API_KEY`.
+   */
+  subjectClassifier?: SubjectClassifier | null;
+  /** Unset reads the `SUBJECT_*` environment variables. */
+  subjectConfig?: SubjectConfig;
   storyChatAgent?: StoryChatAgent;
   factChecker?: FactChecker;
   stanceLabeller?: StanceLabeller;
@@ -177,6 +194,13 @@ export function createApp(deps: AppDeps): Express {
       : tavilyApiKey
         ? createTavilyPageExtractor(tavilyApiKey)
         : null;
+  const subjectClassifier =
+    deps.subjectClassifier !== undefined
+      ? deps.subjectClassifier
+      : readOptionalOpenRouterConfigFromEnv()
+        ? createDefaultSubjectClassifier({ logger })
+        : null;
+  const subjectConfig = deps.subjectConfig ?? readSubjectConfigFromEnv();
   const now = deps.now ?? (() => new Date());
   const { requireAuth, optionalAuth } = createAuthMiddleware({
     prisma: deps.prisma,
@@ -248,6 +272,10 @@ export function createApp(deps: AppDeps): Express {
       optionalAuth,
       now,
       logger,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      subjectConfig,
+      subjectsConfigured: webSearcher !== null && subjectClassifier !== null,
     }),
   );
 
