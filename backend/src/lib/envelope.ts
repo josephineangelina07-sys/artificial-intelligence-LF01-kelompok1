@@ -8,6 +8,9 @@ export type ErrorCode =
   | "RATE_LIMITED"
   | "AI_PROVIDER_ERROR"
   | "FEATURE_UNAVAILABLE"
+  | "SUBJECT_REFUSED"
+  | "SUBJECT_GUARD_FAILED"
+  | "SUBJECTS_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export interface SuccessEnvelope<T> {

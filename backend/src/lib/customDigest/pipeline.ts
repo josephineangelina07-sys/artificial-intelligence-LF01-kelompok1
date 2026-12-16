@@ -1,48 +1,24 @@
 import type {
   CustomDigestFailureReason,
-  Prisma,
   PrismaClient,
 } from "../../generated/prisma/client.js";
 import type { WebSearcher } from "../factCheck/tavily.js";
 import type { ArticleExtractor } from "../ingest/adapters.js";
-import {
-  ALLOWED_PUBLISHER_DOMAINS,
-  normalizeCanonicalUrl,
-  type PublisherName,
-} from "../ingest/feeds.js";
 import type { CustomTopicSynthesizer } from "../ingest/openrouter.js";
-import { validateSynthesisStories } from "../ingest/synthesizer.js";
 import type { Logger } from "../logger.js";
+import {
+  collectPublisherArticles,
+  PublisherStoriesError,
+  savePublisherArticles,
+  synthesizePublisherStories,
+  writePublisherStories,
+  type SynthesizedPublisherStories,
+} from "../publisherStories.js";
 import { refundDailyQuota } from "../quota.js";
 import {
-  CUSTOM_DIGEST_EXTRACT_CONCURRENCY,
   CUSTOM_DIGEST_FRESHNESS_MS,
   type CustomDigestConfig,
 } from "./config.js";
-
-const PUBLISHER_BY_DOMAIN: Record<
-  (typeof ALLOWED_PUBLISHER_DOMAINS)[number],
-  PublisherName
-> = {
-  "cnnindonesia.com": "CNN Indonesia",
-  "detik.com": "Detik",
-  "antaranews.com": "ANTARA",
-};
-
-export function publisherForUrl(url: string): PublisherName | null {
-  let hostname: string;
-  try {
-    hostname = new URL(url).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-  for (const domain of ALLOWED_PUBLISHER_DOMAINS) {
-    if (hostname === domain || hostname.endsWith(`.${domain}`)) {
-      return PUBLISHER_BY_DOMAIN[domain];
-    }
-  }
-  return null;
-}
 
 export interface RunCustomDigestDeps {
   prisma: PrismaClient;
@@ -72,9 +48,9 @@ export async function failCustomDigest(
   customDigestId: string,
   reason: CustomDigestFailureReason,
 ): Promise<boolean> {
-  // One transaction: `refunded: true` is never visible (or left behind by a
-  // crash) without the units actually given back.
-  const row = await deps.prisma.$transaction(async (tx) => {
+  // One transaction, so nobody sees `refunded: true` before the units are
+  // back, and a crash in between cannot lose the refund.
+  const refundedUnits = await deps.prisma.$transaction(async (tx) => {
     const failed = await tx.customDigest.updateMany({
       where: { id: customDigestId, status: { in: [...IN_PROGRESS] } },
       data: {
@@ -91,27 +67,22 @@ export async function failCustomDigest(
     await tx.story.deleteMany({ where: { customDigestId } });
     await tx.sourceArticle.deleteMany({ where: { customDigestId } });
 
-    const charged = await tx.customDigest.findUniqueOrThrow({
+    const row = await tx.customDigest.findUniqueOrThrow({
       where: { id: customDigestId },
       select: { userId: true, dateWib: true, unitsCharged: true },
     });
-    if (charged.unitsCharged > 0) {
-      await refundDailyQuota(
-        tx,
-        charged.userId,
-        charged.dateWib,
-        charged.unitsCharged,
-      );
+    if (row.unitsCharged > 0) {
+      await refundDailyQuota(tx, row.userId, row.dateWib, row.unitsCharged);
     }
-    return charged;
+    return row.unitsCharged;
   });
-  if (!row) {
+  if (refundedUnits === null) {
     return false;
   }
   deps.logger.warn("Custom Digest failed", {
     customDigestId,
     reason,
-    refundedUnits: row.unitsCharged,
+    refundedUnits,
   });
   return true;
 }
@@ -157,124 +128,6 @@ async function moveTo(
   }
 }
 
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = [];
-  let next = 0;
-  const workers = Array.from(
-    { length: Math.min(limit, items.length) },
-    async () => {
-      while (next < items.length) {
-        const index = next++;
-        results[index] = await fn(items[index]);
-      }
-    },
-  );
-  await Promise.all(workers);
-  return results;
-}
-
-interface CollectedArticle {
-  sourceName: PublisherName;
-  canonicalUrl: string;
-  title: string;
-  imageUrl: string | null;
-  extractedText: string;
-  isExcerptOnly: boolean;
-  publishedAt: Date;
-}
-
-async function collectArticles(
-  deps: RunCustomDigestDeps,
-  subject: string,
-  requestedAt: Date,
-): Promise<CollectedArticle[]> {
-  let results;
-  try {
-    results = await deps.webSearcher.search(subject, {
-      topic: "news",
-      days: 1,
-      includeDomains: ALLOWED_PUBLISHER_DOMAINS,
-      maxResults: deps.config.maxArticles,
-    });
-  } catch {
-    throw new CustomDigestFailure("SEARCH_FAILED");
-  }
-
-  const windowStart = requestedAt.getTime() - CUSTOM_DIGEST_FRESHNESS_MS;
-  const seen = new Set<string>();
-  const candidates: Array<{
-    sourceName: PublisherName;
-    canonicalUrl: string;
-    title: string;
-    snippet: string;
-    publishedAt: Date;
-  }> = [];
-  for (const result of results) {
-    const canonicalUrl = normalizeCanonicalUrl(result.url);
-    const sourceName = canonicalUrl ? publisherForUrl(canonicalUrl) : null;
-    if (!canonicalUrl || !sourceName || seen.has(canonicalUrl)) {
-      continue;
-    }
-    const publishedAt = result.publishedAt ?? requestedAt;
-    const publishedMs = publishedAt.getTime();
-    if (publishedMs < windowStart || publishedMs > requestedAt.getTime()) {
-      continue;
-    }
-    seen.add(canonicalUrl);
-    candidates.push({
-      sourceName,
-      canonicalUrl,
-      title: result.title,
-      snippet: result.snippet,
-      publishedAt,
-    });
-    if (candidates.length >= deps.config.maxArticles) {
-      break;
-    }
-  }
-
-  const extracted = await mapWithConcurrency(
-    candidates,
-    CUSTOM_DIGEST_EXTRACT_CONCURRENCY,
-    async (candidate): Promise<CollectedArticle | null> => {
-      let text: string | null = null;
-      let imageUrl: string | null = null;
-      try {
-        const article = await deps.articleExtractor.extract(
-          candidate.canonicalUrl,
-        );
-        text = article?.text.trim() || null;
-        imageUrl = article?.imageUrl ?? null;
-      } catch {
-        // Fall back to the search snippet below.
-      }
-      const fallback = candidate.snippet.trim();
-      if (!text && !fallback) {
-        return null;
-      }
-      return {
-        sourceName: candidate.sourceName,
-        canonicalUrl: candidate.canonicalUrl,
-        title: candidate.title,
-        imageUrl,
-        extractedText: text ?? fallback,
-        isExcerptOnly: text === null,
-        publishedAt: candidate.publishedAt,
-      };
-    },
-  );
-  return extracted.filter((item): item is CollectedArticle => item !== null);
-}
-
-type ValidatedStory = Extract<
-  ReturnType<typeof validateSynthesisStories>,
-  { ok: true }
->["stories"][number];
-
 /**
  * Writes the Stories and marks the Custom Digest READY in one transaction,
  * so a run that was meanwhile failed as abandoned writes nothing.
@@ -282,36 +135,11 @@ type ValidatedStory = Extract<
 async function persistStoriesAndFinish(
   prisma: PrismaClient,
   customDigestId: string,
-  stories: readonly ValidatedStory[],
-  articlesById: ReadonlyMap<string, { sourceName: string }>,
+  synthesized: SynthesizedPublisherStories,
   finishedAt: Date,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    for (const story of stories) {
-      const sourceCount = new Set(
-        story.uniqueSourceArticleIds.map(
-          (id) => articlesById.get(id)?.sourceName,
-        ),
-      ).size;
-      const createdStory = await tx.story.create({
-        data: {
-          customDigestId,
-          title: story.title,
-          summary: story.summary,
-          keyPoints: story.keyPoints,
-          ...(story.brief
-            ? { brief: story.brief as unknown as Prisma.InputJsonValue }
-            : {}),
-          perspectiveComparison: story.perspectiveComparison,
-          sourceCount,
-        },
-        select: { id: true },
-      });
-      await tx.sourceArticle.updateMany({
-        where: { id: { in: story.uniqueSourceArticleIds }, customDigestId },
-        data: { storyId: createdStory.id },
-      });
-    }
+    await writePublisherStories(tx, { customDigestId }, synthesized);
     const finished = await tx.customDigest.updateMany({
       where: { id: customDigestId, status: "SYNTHESISING" },
       data: { status: "READY", finishedAt },
@@ -343,76 +171,48 @@ export async function runCustomDigest(
     }
 
     await moveTo(deps.prisma, customDigestId, "REQUESTED", "COLLECTING");
-    const articles = await collectArticles(
-      deps,
-      digest.subject,
-      digest.requestedAt,
-    );
+    const articles = await collectPublisherArticles(deps, digest.subject, {
+      until: digest.requestedAt,
+      windowMs: CUSTOM_DIGEST_FRESHNESS_MS,
+      maxArticles: deps.config.maxArticles,
+    });
     if (articles.length === 0) {
       throw new CustomDigestFailure("NO_ARTICLES");
     }
 
-    const created = await deps.prisma.sourceArticle.createManyAndReturn({
-      data: articles.map((article) => ({
-        customDigestId,
-        ...article,
-        fetchedAt: deps.now(),
-      })),
-      skipDuplicates: true,
-      select: {
-        id: true,
-        sourceName: true,
-        title: true,
-        extractedText: true,
-        publishedAt: true,
-      },
-    });
+    const created = await savePublisherArticles(
+      deps.prisma,
+      { customDigestId },
+      articles,
+      deps.now(),
+    );
     await moveTo(deps.prisma, customDigestId, "COLLECTING", "SYNTHESISING");
 
-    let raw: string;
-    try {
-      raw = await deps.customTopicSynthesizer.synthesizeCustomTopic(
-        digest.subject,
-        created.map((row) => ({
-          ...row,
-          sourceName: row.sourceName as PublisherName,
-        })),
-        { maxStories: deps.config.maxStories },
-      );
-    } catch {
-      throw new CustomDigestFailure("SYNTHESIS_FAILED");
-    }
-
-    const articlesById = new Map(created.map((row) => [row.id, row]));
-    const validated = validateSynthesisStories(
-      raw,
-      articlesById,
-      new Set(),
-      new Map(),
-      deps.logger,
-      "custom",
+    const synthesized = await synthesizePublisherStories(
+      deps,
+      digest.subject,
+      created,
+      { maxStories: deps.config.maxStories, logTopic: "custom" },
     );
-    if (!validated.ok || validated.stories.length === 0) {
-      throw new CustomDigestFailure("SYNTHESIS_FAILED");
-    }
-
-    const stories = validated.stories.slice(0, deps.config.maxStories);
     await persistStoriesAndFinish(
       deps.prisma,
       customDigestId,
-      stories,
-      articlesById,
+      synthesized,
       deps.now(),
     );
     deps.logger.info("Custom Digest ready", {
       customDigestId,
       articleCount: created.length,
-      storyCount: stories.length,
+      storyCount: synthesized.stories.length,
     });
   } catch (err: unknown) {
-    const reason: CustomDigestFailureReason =
-      err instanceof CustomDigestFailure ? err.reason : "SYNTHESIS_FAILED";
-    if (!(err instanceof CustomDigestFailure)) {
+    const known =
+      err instanceof CustomDigestFailure ||
+      err instanceof PublisherStoriesError;
+    const reason: CustomDigestFailureReason = known
+      ? err.reason
+      : "SYNTHESIS_FAILED";
+    if (!known) {
       deps.logger.error("Custom Digest run crashed", {
         customDigestId,
         errorName: err instanceof Error ? err.name : "UnknownError",
