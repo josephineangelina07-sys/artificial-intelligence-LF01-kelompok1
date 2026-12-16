@@ -72,38 +72,46 @@ export async function failCustomDigest(
   customDigestId: string,
   reason: CustomDigestFailureReason,
 ): Promise<boolean> {
-  const failed = await deps.prisma.customDigest.updateMany({
-    where: { id: customDigestId, status: { in: [...IN_PROGRESS] } },
-    data: {
-      status: "FAILED",
-      failureReason: reason,
-      refunded: true,
-      finishedAt: deps.now(),
-    },
-  });
-  if (failed.count !== 1) {
-    return false;
-  }
-  // Delete whatever was half-written so a failed Custom Digest holds nothing.
-  await deps.prisma.story.deleteMany({ where: { customDigestId } });
-  await deps.prisma.sourceArticle.deleteMany({ where: { customDigestId } });
+  // One transaction: `refunded: true` is never visible (or left behind by a
+  // crash) without the units actually given back.
+  const row = await deps.prisma.$transaction(async (tx) => {
+    const failed = await tx.customDigest.updateMany({
+      where: { id: customDigestId, status: { in: [...IN_PROGRESS] } },
+      data: {
+        status: "FAILED",
+        failureReason: reason,
+        refunded: true,
+        finishedAt: deps.now(),
+      },
+    });
+    if (failed.count !== 1) {
+      return null;
+    }
+    // Delete whatever was half-written so a failed Custom Digest holds nothing.
+    await tx.story.deleteMany({ where: { customDigestId } });
+    await tx.sourceArticle.deleteMany({ where: { customDigestId } });
 
-  const row = await deps.prisma.customDigest.findUnique({
-    where: { id: customDigestId },
-    select: { userId: true, dateWib: true, unitsCharged: true },
+    const charged = await tx.customDigest.findUniqueOrThrow({
+      where: { id: customDigestId },
+      select: { userId: true, dateWib: true, unitsCharged: true },
+    });
+    if (charged.unitsCharged > 0) {
+      await refundDailyQuota(
+        tx,
+        charged.userId,
+        charged.dateWib,
+        charged.unitsCharged,
+      );
+    }
+    return charged;
   });
-  if (row && row.unitsCharged > 0) {
-    await refundDailyQuota(
-      deps.prisma,
-      row.userId,
-      row.dateWib,
-      row.unitsCharged,
-    );
+  if (!row) {
+    return false;
   }
   deps.logger.warn("Custom Digest failed", {
     customDigestId,
     reason,
-    refundedUnits: row?.unitsCharged ?? 0,
+    refundedUnits: row.unitsCharged,
   });
   return true;
 }
