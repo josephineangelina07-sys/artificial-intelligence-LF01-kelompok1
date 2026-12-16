@@ -433,13 +433,17 @@ async function deduplicateCandidates(
   }
 
   const existingRows = await prisma.sourceArticle.findMany({
+    // Only Digest articles count: the same URL may also sit in a Custom
+    // Digest or a Subject (ADR-0015, ADR-0017).
     where: excludeDigestId
       ? {
           canonicalUrl: { in: candidateUrls },
-          customDigestId: null,
-          digestId: { not: excludeDigestId },
+          AND: [
+            { digestId: { not: null } },
+            { digestId: { not: excludeDigestId } },
+          ],
         }
-      : { canonicalUrl: { in: candidateUrls }, customDigestId: null },
+      : { canonicalUrl: { in: candidateUrls }, digestId: { not: null } },
     select: { canonicalUrl: true },
   });
   const existingUrlSet = new Set(existingRows.map((row) => row.canonicalUrl));

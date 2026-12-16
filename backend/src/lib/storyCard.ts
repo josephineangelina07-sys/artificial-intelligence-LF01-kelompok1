@@ -50,17 +50,18 @@ export function storyDateOf(story: {
 /**
  * Which Stories a reader may open: every Digest Story, plus the Stories of
  * their own unexpired Custom Digests (ADR-0015). Everyone else gets 404.
+ * Subject Stories (ADR-0017) stay hidden until the Subject routes ship.
  */
 export function visibleStoryWhere(
   userId: string | undefined,
   now: Date,
 ): Prisma.StoryWhereInput {
   if (!userId) {
-    return { customDigestId: null };
+    return { digestId: { not: null } };
   }
   return {
     OR: [
-      { customDigestId: null },
+      { digestId: { not: null } },
       { customDigest: { userId, expiresAt: { gt: now } } },
     ],
   };

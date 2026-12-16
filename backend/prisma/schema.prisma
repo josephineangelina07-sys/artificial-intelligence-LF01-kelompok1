@@ -18,21 +18,25 @@ model Topic {
 }
 
 model User {
-  id                       String           @id @db.Uuid
-  email                    String           @unique
+  id                       String            @id @db.Uuid
+  email                    String            @unique
   displayName              String?
-  createdAt                DateTime         @default(now())
-  updatedAt                DateTime         @updatedAt
+  createdAt                DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
   userTopics               UserTopic[]
   dailyQuotas              DailyQuota[]
   chatThreads              ChatThread[]
   bookmarks                Bookmark[]
   readingHistory           ReadingHistory[]
-  factChecks               FactCheck[]      @relation("FactCheckChecker")
+  factChecks               FactCheck[]       @relation("FactCheckChecker")
   // FactChecks whose result this User ran, while a re-check is PENDING.
-  factChecksBeingRechecked FactCheck[]      @relation("FactCheckPreviousChecker")
+  factChecksBeingRechecked FactCheck[]       @relation("FactCheckPreviousChecker")
   customDigests            CustomDigest[]
   customFactChecks         CustomFactCheck[]
+  // Subjects this User created, and Subject jobs this User is paying for.
+  // Internal only, never exposed (ADR-0017).
+  createdSubjects          Subject[]         @relation("SubjectCreator")
+  paidSubjectJobs          Subject[]         @relation("SubjectJobPayer")
 }
 
 model UserTopic {
@@ -66,13 +70,14 @@ model Digest {
   sourceArticles SourceArticle[]
 }
 
-// A Story belongs to exactly one of a Digest (with a canonical Topic) or a
-// Custom Digest (without one). Enforced by the `Story_owner_check` CHECK
-// constraint in raw SQL (ADR-0015).
+// A Story belongs to exactly one of a Digest (with a canonical Topic), a
+// Custom Digest or a Subject (both without one). Enforced by the
+// `Story_owner_check` CHECK constraint in raw SQL (ADR-0015, ADR-0017).
 model Story {
   id                    String           @id @default(uuid())
   digestId              String?
   customDigestId        String?
+  subjectId             String?
   topicId               String?
   title                 String
   summary               String
@@ -88,6 +93,7 @@ model Story {
   updatedAt             DateTime         @updatedAt
   digest                Digest?          @relation(fields: [digestId], references: [id], onDelete: Cascade)
   customDigest          CustomDigest?    @relation(fields: [customDigestId], references: [id], onDelete: Cascade)
+  subject               Subject?         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   topic                 Topic?           @relation(fields: [topicId], references: [id], onDelete: Restrict)
   previousStory         Story?           @relation("Storyline", fields: [previousStoryId], references: [id], onDelete: SetNull)
   nextStory             Story?           @relation("Storyline")
@@ -100,16 +106,19 @@ model Story {
   @@index([digestId, topicId])
   @@index([digestId, sourceCount, updatedAt])
   @@index([customDigestId])
+  @@index([subjectId, updatedAt(sort: Desc)])
 }
 
-// A SourceArticle belongs to exactly one of a Digest or a Custom Digest
-// (`SourceArticle_owner_check`). `canonicalUrl` is unique across all Digest
-// articles (`SourceArticle_digest_canonicalUrl_key`, partial, raw SQL) and per
-// Custom Digest, so the same article can appear in both (ADR-0015).
+// A SourceArticle belongs to exactly one of a Digest, a Custom Digest or a
+// Subject (`SourceArticle_owner_check`). `canonicalUrl` is unique across all
+// Digest articles (`SourceArticle_digest_canonicalUrl_key`, partial, raw SQL)
+// and per Custom Digest or Subject, so the same article can appear in each
+// (ADR-0015, ADR-0017).
 model SourceArticle {
   id             String        @id @default(uuid())
   digestId       String?
   customDigestId String?
+  subjectId      String?
   storyId        String?
   sourceName     String
   canonicalUrl   String
@@ -121,9 +130,11 @@ model SourceArticle {
   fetchedAt      DateTime      @default(now())
   digest         Digest?       @relation(fields: [digestId], references: [id], onDelete: Cascade)
   customDigest   CustomDigest? @relation(fields: [customDigestId], references: [id], onDelete: Cascade)
+  subject        Subject?      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   story          Story?        @relation(fields: [storyId], references: [id], onDelete: SetNull)
 
   @@unique([customDigestId, canonicalUrl])
+  @@unique([subjectId, canonicalUrl])
   @@index([digestId])
   @@index([storyId])
 }
@@ -312,6 +323,58 @@ model CustomDigest {
   @@index([userId, requestedAt(sort: Desc)])
   @@index([status, leaseExpiresAt])
   @@index([expiresAt])
+}
+
+enum SubjectStatus {
+  REQUESTED
+  COLLECTING
+  SYNTHESISING
+  READY
+  FAILED
+}
+
+enum SubjectFailureReason {
+  NOT_ENOUGH_COVERAGE
+  SEARCH_FAILED
+  SYNTHESIS_FAILED
+  ABANDONED
+}
+
+// A shared, public set of Stories about a keyword a signed-in User searched
+// for (ADR-0017). `key` is the normalized keyword. `status` tracks the first
+// collection (and a retry after FAILED); a refresh of a READY Subject keeps it
+// READY. A job (creation, retry or refresh) holds `leaseExpiresAt` while it
+// runs, so at most one runs per Subject. `jobUserId`, `jobDateWib`,
+// `unitsCharged` and `refunded` describe what the current or last job charged,
+// and to whom, so a failure refunds it once. Deleted, with its Stories and
+// SourceArticles, by the internal ingest trigger after `lastOpenedAt` is older
+// than the retention period. The creator is never exposed.
+model Subject {
+  id              String                @id @default(uuid())
+  key             String                @unique
+  title           String
+  status          SubjectStatus         @default(REQUESTED)
+  failureReason   SubjectFailureReason?
+  creatorId       String?               @db.Uuid
+  lastCollectedAt DateTime?
+  lastOpenedAt    DateTime
+  jobUserId       String?               @db.Uuid
+  jobDateWib      String?
+  unitsCharged    Int                   @default(0)
+  refunded        Boolean               @default(false)
+  leaseExpiresAt  DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  creator         User?                 @relation("SubjectCreator", fields: [creatorId], references: [id], onDelete: SetNull)
+  jobUser         User?                 @relation("SubjectJobPayer", fields: [jobUserId], references: [id], onDelete: SetNull)
+  stories         Story[]
+  sourceArticles  SourceArticle[]
+
+  @@index([lastOpenedAt])
+  @@index([leaseExpiresAt])
+  @@index([creatorId])
+  @@index([jobUserId])
 }
 
 enum CustomFactCheckInputKind {
