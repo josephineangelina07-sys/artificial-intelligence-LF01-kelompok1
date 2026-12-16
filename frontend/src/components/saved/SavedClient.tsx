@@ -100,7 +100,9 @@ export function SavedClient() {
 
     if (activeTab === "bookmarks") {
       const topicParam: TopicSlug | undefined =
-        selectedTopic !== "all" ? selectedTopic : undefined;
+        selectedTopic !== "all" && selectedTopic !== "for-you"
+          ? selectedTopic
+          : undefined;
 
       getBookmarks({ topic: topicParam, page, limit: 12 }, accessToken)
         .then((res) => {
