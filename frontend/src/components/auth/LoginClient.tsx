@@ -15,6 +15,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { AuthField } from "@/components/auth/AuthField";
 import { AuthStandaloneShell } from "@/components/auth/AuthStandaloneShell";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
+import { SourceChip } from "@/components/digest/SourceChip";
 import {
   MIN_PASSWORD_LENGTH,
   validateEmail,
@@ -29,7 +30,7 @@ import {
 const LEDGER_FEATURES = [
   {
     Icon: SlidersHorizontal,
-    title: "Filter Untuk Kamu (8 topik)",
+    title: "Beranda Personal (8 topik)",
     description:
       "Prioritaskan Nasional, Ekonomi, Teknologi, hingga Olahraga di Beranda.",
   },
@@ -251,7 +252,7 @@ function LoginClientContent({
   if (status === "authenticated") {
     return (
       <AuthStandaloneShell>
-        <div className="mx-auto flex w-full max-w-5xl flex-1 items-center justify-center px-5 py-12">
+        <div className="mx-auto flex w-full max-w-[var(--container-auth)] flex-1 items-center justify-center px-5 py-12 lg:px-8 xl:px-10">
           <div className="w-full max-w-md rounded-card border border-line bg-card p-6 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-3">
               <Loader2
@@ -279,11 +280,11 @@ function LoginClientContent({
 
   return (
     <AuthStandaloneShell>
-      <div className="mx-auto w-full max-w-5xl flex-1 px-5 py-7 lg:px-6 lg:py-12">
-        <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,38%)_minmax(0,1fr)] lg:items-start lg:gap-14">
+      <div className="mx-auto w-full max-w-[var(--container-auth)] flex-1 px-5 py-7 lg:px-8 lg:py-12 xl:px-10">
+        <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:items-start lg:gap-16 xl:gap-24">
           <section
             aria-labelledby="auth-desk-heading"
-            className="order-1 mx-auto w-full max-w-[460px] rounded-card border border-line bg-card p-6 shadow-[var(--shadow-card)] sm:p-8 lg:order-2 lg:mx-0 lg:ml-auto"
+            className="order-1 mx-auto w-full max-w-[480px] rounded-hero border border-line bg-card p-6 sm:p-8 lg:order-2 lg:mx-0 lg:ml-auto"
           >
             {mode === "magic-link" || mode === "reset" ? (
               <button
@@ -302,7 +303,7 @@ function LoginClientContent({
 
             <h1
               id="auth-desk-heading"
-              className="font-display text-[26px] font-bold leading-[34px] tracking-[-0.02em] text-ink"
+              className="font-display text-[28px] font-extrabold leading-[1.15] tracking-[-0.025em] text-ink"
             >
               {getHeading(mode)}
             </h1>
@@ -312,34 +313,34 @@ function LoginClientContent({
                 <div
                   role="tablist"
                   aria-label="Mode akun"
-                  className="mt-5 grid grid-cols-2 gap-1 rounded-card border border-line bg-paper p-1"
+                  className="mt-5 grid grid-cols-2 gap-1 rounded-full border border-line bg-paper p-1"
                 >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === "login"}
-                    onClick={() => switchMode("login")}
-                    className={`min-h-11 rounded-[10px] px-3 text-sm font-semibold transition-colors ${
-                      mode === "login"
-                        ? "border border-line-strong bg-card text-ink"
-                        : "text-ink-soft hover:text-ink"
-                    }`}
-                  >
-                    Masuk
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={mode === "register"}
-                    onClick={() => switchMode("register")}
-                    className={`min-h-11 rounded-[10px] px-3 text-sm font-semibold transition-colors ${
-                      mode === "register"
-                        ? "border border-line-strong bg-card text-ink"
-                        : "text-ink-soft hover:text-ink"
-                    }`}
-                  >
-                    Daftar
-                  </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mode === "login"}
+                      onClick={() => switchMode("login")}
+                      className={`min-h-10 rounded-full px-3 text-sm font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.98] ${
+                        mode === "login"
+                          ? "bg-obsidian text-white"
+                          : "text-ink-soft hover:text-ink"
+                      }`}
+                    >
+                      Masuk
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mode === "register"}
+                      onClick={() => switchMode("register")}
+                      className={`min-h-10 rounded-full px-3 text-sm font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.98] ${
+                        mode === "register"
+                          ? "bg-obsidian text-white"
+                          : "text-ink-soft hover:text-ink"
+                      }`}
+                    >
+                      Daftar
+                    </button>
                 </div>
 
                 <div className="mt-5">
@@ -352,7 +353,7 @@ function LoginClientContent({
 
                 <div className="my-5 flex items-center gap-3">
                   <span className="h-px flex-1 bg-line" aria-hidden="true" />
-                  <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+                  <span className="text-[12px] font-medium text-ink-soft">
                     atau dengan email
                   </span>
                   <span className="h-px flex-1 bg-line" aria-hidden="true" />
@@ -446,7 +447,7 @@ function LoginClientContent({
                           ? sendMagicLinkRequest()
                           : sendPasswordResetRequest())
                       }
-                      className="inline-flex min-h-11 items-center justify-center rounded-card border border-line-strong bg-card px-4 text-sm font-semibold text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong bg-card px-4 text-sm font-semibold text-ink transition-colors hover:border-obsidian disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {cooldown > 0
                         ? `Kirim ulang (${cooldown}d)`
@@ -513,7 +514,7 @@ function LoginClientContent({
                 <button
                   type="submit"
                   disabled={isBusy}
-                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-obsidian px-5 text-[15px] font-semibold text-white transition-colors hover:bg-obsidian-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2
@@ -530,9 +531,9 @@ function LoginClientContent({
                   <button
                     type="button"
                     onClick={() => switchMode("magic-link")}
-                    className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-ink-soft transition-colors hover:text-accent"
+                    className="inline-flex min-h-11 items-center gap-2 text-left text-sm font-semibold text-ink-soft transition-colors hover:text-accent"
                   >
-                    <Mail size={16} strokeWidth={1.7} aria-hidden="true" />
+                    <Mail size={16} strokeWidth={1.7} className="shrink-0" aria-hidden="true" />
                     <span>Kirim tautan masuk ke email tanpa kata sandi</span>
                   </button>
                 </div>
@@ -606,7 +607,7 @@ function LoginClientContent({
                 <button
                   type="submit"
                   disabled={isBusy}
-                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-obsidian px-5 text-[15px] font-semibold text-white transition-colors hover:bg-obsidian-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2
@@ -647,7 +648,7 @@ function LoginClientContent({
                 <button
                   type="submit"
                   disabled={isBusy}
-                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-obsidian px-5 text-[15px] font-semibold text-white transition-colors hover:bg-obsidian-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2
@@ -690,7 +691,7 @@ function LoginClientContent({
                 <button
                   type="submit"
                   disabled={isBusy}
-                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-obsidian px-5 text-[15px] font-semibold text-white transition-colors hover:bg-obsidian-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2
@@ -713,37 +714,37 @@ function LoginClientContent({
             </p>
           </section>
 
-          <aside className="order-2 lg:order-1 lg:pt-3">
-            <h2 className="font-display text-[28px] font-bold leading-[35px] tracking-[-0.02em] text-ink lg:text-[32px] lg:leading-[40px]">
+          <aside className="order-2 max-w-[580px] lg:order-1 lg:pt-4">
+            <h2 className="font-display text-[32px] font-extrabold leading-[1.08] tracking-[-0.03em] text-ink text-balance lg:text-[42px]">
               Berita harian lebih personal, tetap ringkas.
             </h2>
 
             {destinationNote ? (
-              <p className="mt-4 border-y border-line py-3 text-sm font-medium leading-6 text-ink">
+              <p className="mt-5 rounded-[16px] border border-accent/25 bg-accent-soft/75 px-4 py-3 text-sm font-semibold leading-6 text-ink">
                 {destinationNote}
               </p>
             ) : null}
 
-            <p className="mt-4 text-[15px] leading-[24px] text-ink-soft">
+            <p className="mt-4 max-w-[56ch] text-[16px] leading-[1.6] text-ink-soft">
               Membaca rangkuman berita harian di NewsBit tetap gratis tanpa
               perlu akun. Masuk saat kamu ingin menyimpan bacaan atau bertanya
               ke AI agent.
             </p>
 
-            <ul className="mt-6 divide-y divide-line border-y border-line">
+            <ul className="mt-7 divide-y divide-line border-y border-line">
               {LEDGER_FEATURES.map(({ Icon, title, description }) => (
-                <li key={title} className="flex items-start gap-3.5 py-4">
-                  <Icon
-                    size={18}
-                    strokeWidth={1.7}
-                    className="mt-0.5 shrink-0 text-accent"
+                <li key={title} className="flex items-start gap-4 py-4.5">
+                  <span
                     aria-hidden="true"
-                  />
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent"
+                  >
+                    <Icon size={18} strokeWidth={1.9} />
+                  </span>
                   <div>
-                    <p className="text-[15px] font-semibold leading-5 text-ink">
+                    <p className="font-display text-[16.5px] font-bold leading-5 text-ink">
                       {title}
                     </p>
-                    <p className="mt-1 text-sm leading-[21px] text-ink-soft">
+                    <p className="mt-1.5 text-sm leading-[1.55] text-ink-soft">
                       {description}
                     </p>
                   </div>
@@ -751,9 +752,14 @@ function LoginClientContent({
               ))}
             </ul>
 
-            <p className="mt-5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-              SUMBER RESMI · CNN INDONESIA · DETIK · ANTARA
-            </p>
+            <div className="mt-6 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-ink-soft">
+                Sumber resmi:
+              </span>
+              <SourceChip name="CNN Indonesia" />
+              <SourceChip name="Detik" />
+              <SourceChip name="ANTARA" />
+            </div>
           </aside>
         </div>
       </div>

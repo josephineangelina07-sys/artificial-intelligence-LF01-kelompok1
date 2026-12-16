@@ -69,7 +69,7 @@ export function AuthField({
           disabled={disabled}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy || undefined}
-          className={`h-12 w-full rounded-card border bg-paper/60 px-3.5 text-[15px] text-ink placeholder:text-ink-soft/75 transition-colors focus:bg-card focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${
+          className={`h-12 w-full rounded-[16px] border bg-paper/75 px-4 text-[15px] text-ink placeholder:text-ink-soft transition-colors focus:bg-card focus:ring-2 focus:ring-accent/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${
             isPassword ? "pr-12" : ""
           } ${
             error
@@ -86,7 +86,7 @@ export function AuthField({
               showPassword ? "Sembunyikan kata sandi" : "Lihat kata sandi"
             }
             aria-pressed={showPassword}
-            className="absolute inset-y-0 right-1 my-auto inline-flex h-11 w-11 items-center justify-center rounded-[10px] text-ink-soft transition-colors hover:text-ink"
+            className="absolute inset-y-0 right-1 my-auto inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-soft transition-colors hover:text-ink"
           >
             {showPassword ? (
               <EyeOff size={18} strokeWidth={1.7} aria-hidden="true" />

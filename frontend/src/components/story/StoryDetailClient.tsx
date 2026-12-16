@@ -22,12 +22,14 @@ import {
   getHeroPhotoAttribution,
   resolveStoryBrief,
 } from "@/lib/storyBrief";
+import { getTopicTheme } from "@/lib/topicTheme";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatSheet } from "@/components/chat/ChatSheet";
 import { EmptyState, ErrorBanner } from "@/components/feedback/SystemStates";
 import { FactCheckSection } from "./FactCheckSection";
 import { EditorialBriefSection } from "./EditorialBriefSection";
+import { ReadingRuler } from "./ReadingRuler";
 import { SourcePressSection } from "./SourcePressSection";
 import { StoryHeroMedia } from "./StoryHeroMedia";
 import { StorylineTimeline } from "./StorylineTimeline";
@@ -66,6 +68,7 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const [state, setState] = useState<StoryState>(INITIAL_STORY_STATE);
   const chatIntentHandledRef = useRef<string | null>(null);
   const chatPanelRef = useRef<HTMLElement | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
 
   const fetchKey = `${storyId}|${status === "authenticated" ? "auth" : "guest"}|${retryCount}`;
 
@@ -150,6 +153,11 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const resolvedBrief = story ? resolveStoryBrief(story) : null;
   const readingTime = story ? estimateReadingSeconds(story) : null;
   const heroCaptionSource = story ? getHeroPhotoAttribution(story) : null;
+  const cardTopic = story ? resolveCardTopic(story) : null;
+  const theme = cardTopic ? getTopicTheme(cardTopic.slug) : null;
+  const hasReadingSheetContent =
+    story !== null &&
+    ((Boolean(story.whatsNew) && hasStoryline) || resolvedBrief !== null);
 
   useEffect(() => {
     if (
@@ -204,7 +212,7 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
         onToggleBookmark={handleToggleBookmark}
       />
 
-      <div className="mx-auto max-w-5xl px-[22px] pt-6 lg:px-6 lg:pt-8">
+      <div className="mx-auto max-w-[var(--container-desktop)] px-[22px] pt-6 lg:px-8 lg:pt-8 xl:px-10">
         {bookmarkError ? (
           <div className="mb-5">
             <ErrorBanner message={bookmarkError} onRetry={clearBookmarkError} />
@@ -212,23 +220,25 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
         ) : null}
 
         {isLoading ? (
-          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
-            <div aria-hidden="true" className="animate-pulse space-y-4">
-              <div className="h-9 w-full rounded bg-line/90" />
-              <div className="h-9 w-4/5 rounded bg-line/90" />
-              <div className="h-3.5 w-60 rounded bg-line/75" />
-              <div className="mt-4 space-y-2">
-                <div className="h-4 w-full rounded bg-line/75" />
-                <div className="h-4 w-5/6 rounded bg-line/75" />
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_40px_440px] 2xl:grid-cols-[minmax(0,1fr)_44px_480px] lg:gap-6 2xl:gap-7">
+            <div aria-hidden="true" className="animate-pulse space-y-5">
+              <div className="rounded-hero border border-line bg-card p-6 sm:p-8 space-y-4">
+                <div className="h-6 w-52 rounded-full bg-line/80" />
+                <div className="h-10 w-full rounded-lg bg-line/90" />
+                <div className="h-10 w-4/5 rounded-lg bg-line/90" />
+                <div className="space-y-2 pt-2">
+                  <div className="h-4 w-full rounded bg-line/75" />
+                  <div className="h-4 w-5/6 rounded bg-line/75" />
+                </div>
+                <div className="aspect-[16/9] w-full rounded-[20px] bg-line/65" />
               </div>
-              <div className="mt-5 aspect-[16/9] w-full rounded-card bg-line/65" />
-              <div className="mt-6 space-y-3 border-t border-line pt-6">
-                <div className="h-6 w-44 rounded bg-line/85" />
+              <div className="rounded-hero border border-line bg-card p-6 sm:p-8 space-y-3">
+                <div className="h-6 w-48 rounded bg-line/85" />
                 <div className="h-4 w-full rounded bg-line/70" />
                 <div className="h-4 w-11/12 rounded bg-line/70" />
               </div>
             </div>
-            <div className="hidden lg:block h-80 animate-pulse rounded-card border border-line bg-card" />
+            <div className="hidden lg:block xl:col-start-3 h-96 animate-pulse rounded-hero border border-line bg-card" />
           </div>
         ) : state.notFound ? (
           <EmptyState
@@ -243,55 +253,94 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
             onRetry={() => setRetryCount((c) => c + 1)}
           />
         ) : (
-          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-8">
-            <article className="min-w-0 pb-24 lg:pb-8">
-              <h1 className="text-left font-display text-[30px] font-bold leading-[37px] tracking-[-0.025em] text-ink text-balance sm:text-[36px] sm:leading-[43px]">
-                {story.title}
-              </h1>
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_40px_440px] 2xl:grid-cols-[minmax(0,1fr)_44px_480px] lg:items-start lg:gap-6 2xl:gap-7">
+            <article ref={articleRef} className="min-w-0 pb-28 lg:pb-12">
+              <div
+                className="rounded-hero border p-5 sm:p-8 lg:p-9 xl:p-10"
+                style={
+                  theme
+                    ? {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                      }
+                    : undefined
+                }
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold leading-none"
+                    style={
+                      theme
+                        ? {
+                            backgroundColor: theme.badgeBg,
+                            color: theme.badgeText,
+                          }
+                        : undefined
+                    }
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 rounded-full"
+                      style={
+                        theme ? { backgroundColor: theme.dot } : undefined
+                      }
+                    />
+                    <span>{cardTopic?.name}</span>
+                  </span>
 
-              <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
-                <span className="text-accent">
-                  {resolveCardTopic(story).name}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{formatWibShortDate(story.digestDate)}</span>
-                <span aria-hidden="true">·</span>
-                <span>{formatWibTime(story.updatedAt)}</span>
-                {readingTime ? (
-                  <>
+                  <span
+                    className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-white/85 px-3 py-1.5 font-mono text-xs font-medium leading-none"
+                    style={theme ? { color: theme.badgeText } : undefined}
+                  >
+                    <span>{formatWibShortDate(story.digestDate)}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{readingTime}</span>
-                  </>
-                ) : null}
-                <span aria-hidden="true">·</span>
-                <span>{story.sourceCount} media</span>
+                    <span>{formatWibTime(story.updatedAt)}</span>
+                    {readingTime ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{readingTime}</span>
+                      </>
+                    ) : null}
+                    <span aria-hidden="true">·</span>
+                    <span>{story.sourceCount} media</span>
+                  </span>
+                </div>
+
+                <h1 className="mt-4.5 text-left font-display text-[30px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink text-balance sm:text-[38px] lg:text-[44px]">
+                  {story.title}
+                </h1>
+
+                <p className="mt-4 max-w-[66ch] text-left text-[17px] leading-[1.6] text-ink/90 sm:text-[18.5px] lg:text-[19px]">
+                  {story.summary}
+                </p>
+
+                <StoryHeroMedia
+                  imageUrl={story.imageUrl}
+                  captionSource={heroCaptionSource}
+                  captionColor={theme?.mutedText}
+                  storyTitle={story.title}
+                />
               </div>
 
-              <p className="mt-5 max-w-[65ch] text-left text-[17px] leading-[28px] text-ink/90 sm:text-[18px] sm:leading-[30px]">
-                {story.summary}
-              </p>
+              {hasReadingSheetContent ? (
+                <div className="mt-5 rounded-hero border border-line bg-card p-6 sm:p-8 lg:p-9 xl:p-10">
+                  {story.whatsNew && hasStoryline ? (
+                    <WhatsNewBox whatsNew={story.whatsNew} />
+                  ) : null}
 
-              <StoryHeroMedia
-                imageUrl={story.imageUrl}
-                captionSource={heroCaptionSource}
-                storyTitle={story.title}
-              />
-
-              {story.whatsNew && hasStoryline ? (
-                <div className="mt-6">
-                  <WhatsNewBox whatsNew={story.whatsNew} />
+                  {resolvedBrief ? (
+                    <EditorialBriefSection
+                      brief={resolvedBrief}
+                      hasTopDivider={Boolean(story.whatsNew && hasStoryline)}
+                    />
+                  ) : null}
                 </div>
-              ) : null}
-
-              {resolvedBrief ? (
-                <EditorialBriefSection brief={resolvedBrief} />
               ) : null}
 
               <FactCheckSection
                 storyId={story.id}
                 isPrivate={isPrivateStory(story)}
               />
-
               <SourcePressSection
                 articles={story.sourceArticles}
                 perspectives={story.perspectiveComparison}
@@ -307,6 +356,8 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
               ) : null}
             </article>
 
+            <ReadingRuler targetRef={articleRef} />
+
             <ChatPanel
               storyId={story.id}
               panelRef={chatPanelRef}
@@ -318,13 +369,13 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
 
       {story ? (
         <>
-          <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 px-5 pb-4 pt-2.5 backdrop-blur-xs">
+          <div className="lg:hidden pointer-events-none fixed inset-x-0 bottom-0 z-30 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
             <button
               type="button"
               onClick={() => setChatSheetOpen(true)}
-              className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
+              className="pointer-events-auto inline-flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-[opacity,transform] duration-150 hover:opacity-95 active:scale-[0.985]"
             >
-              <MessageSquare size={20} strokeWidth={1.7} aria-hidden="true" />
+              <MessageSquare size={19} strokeWidth={2} aria-hidden="true" />
               <span>Tanya AI agent</span>
             </button>
           </div>

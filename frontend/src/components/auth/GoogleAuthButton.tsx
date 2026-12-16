@@ -57,7 +57,7 @@ export function GoogleAuthButton({
       type="button"
       disabled={loading || disabled}
       onClick={onClick}
-      className={`inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-card border border-line-strong bg-white px-4 text-[15px] font-semibold text-ink transition-colors hover:border-ink hover:bg-paper/50 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      className={`inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full border border-line-strong bg-white px-4 text-[15px] font-semibold text-ink transition-[border-color,background-color,transform] duration-150 hover:border-obsidian hover:bg-paper/60 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
     >
       {loading ? (
         <Loader2

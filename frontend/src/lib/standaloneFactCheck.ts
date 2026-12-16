@@ -243,3 +243,21 @@ export function describeCheckedItem(check: {
   }
   return "Teks yang kamu tempel";
 }
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Quiet countdown for the list: "kedaluwarsa dalam 30 hari", "kedaluwarsa
+ * besok" in its last two days, "kedaluwarsa hari ini" in its last day.
+ */
+export function formatCustomFactCheckExpiry(
+  expiresAt: string,
+  now: Date,
+): string {
+  const msLeft = new Date(expiresAt).getTime() - now.getTime();
+  if (!Number.isFinite(msLeft) || msLeft <= DAY_MS) {
+    return "kedaluwarsa hari ini";
+  }
+  const days = Math.ceil(msLeft / DAY_MS);
+  return days <= 2 ? "kedaluwarsa besok" : `kedaluwarsa dalam ${days} hari`;
+}

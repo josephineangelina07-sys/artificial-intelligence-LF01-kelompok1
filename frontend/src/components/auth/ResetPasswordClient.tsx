@@ -45,7 +45,7 @@ export function ResetPasswordClient() {
   return (
     <AuthStandaloneShell>
       <div className="mx-auto flex w-full max-w-5xl flex-1 items-center justify-center px-5 py-10">
-        <div className="w-full max-w-[460px] rounded-card border border-line bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
+        <div className="w-full max-w-[460px] rounded-hero border border-line bg-card p-6 sm:p-8">
           {status === "loading" ? (
             <div aria-hidden="true" className="animate-pulse space-y-4">
               <div className="h-7 w-48 rounded bg-line/80" />
@@ -75,13 +75,13 @@ export function ResetPasswordClient() {
               <div className="flex flex-col gap-2.5 sm:flex-row">
                 <Link
                   href="/account"
-                  className="inline-flex h-12 flex-1 items-center justify-center rounded-card bg-accent px-4 text-sm font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
+                  className="inline-flex h-12 flex-1 items-center justify-center rounded-full bg-obsidian px-4 text-sm font-semibold text-white transition-colors hover:bg-obsidian-hover"
                 >
                   Ke Pengaturan Akun
                 </Link>
                 <Link
                   href="/"
-                  className="inline-flex h-12 flex-1 items-center justify-center rounded-card border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-ink"
+                  className="inline-flex h-12 flex-1 items-center justify-center rounded-full border border-line-strong bg-paper px-4 text-sm font-semibold text-ink transition-colors hover:border-obsidian"
                 >
                   Ke Beranda
                 </Link>
@@ -109,14 +109,14 @@ export function ResetPasswordClient() {
 
               <Link
                 href="/login?mode=reset"
-                className="inline-flex h-12 w-full items-center justify-center rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
+                className="inline-flex h-12 w-full items-center justify-center rounded-full bg-obsidian px-5 text-[15px] font-semibold text-white transition-colors hover:bg-obsidian-hover"
               >
                 Minta Tautan Reset Baru
               </Link>
             </div>
           ) : (
             <>
-              <h1 className="font-display text-[26px] font-bold leading-[34px] tracking-[-0.02em] text-ink">
+              <h1 className="font-display text-[28px] font-extrabold leading-[1.15] tracking-[-0.025em] text-ink">
                 Tetapkan kata sandi baru
               </h1>
               <p className="mt-2 text-sm leading-6 text-ink-soft">
@@ -173,7 +173,7 @@ export function ResetPasswordClient() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-obsidian px-5 text-[15px] font-semibold text-white transition-colors hover:bg-obsidian-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2

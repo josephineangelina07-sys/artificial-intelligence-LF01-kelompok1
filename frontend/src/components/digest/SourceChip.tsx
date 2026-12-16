@@ -3,11 +3,20 @@
 interface SourceChipProps {
   name: string;
   href?: string;
+  variant?: "default" | "onPastel";
 }
 
-export function SourceChip({ name, href }: SourceChipProps) {
-  const baseClass =
-    "inline-flex items-center rounded-source bg-source-bg px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] leading-none text-source-text";
+export function SourceChip({
+  name,
+  href,
+  variant = "default",
+}: SourceChipProps) {
+  const surfaceClass =
+    variant === "onPastel"
+      ? "border border-black/10 bg-white/90 text-ink"
+      : "bg-source-bg text-source-text";
+
+  const baseClass = `inline-flex items-center rounded-full px-2.5 py-1 font-mono text-xs font-medium leading-none ${surfaceClass}`;
 
   if (href) {
     return (
@@ -15,7 +24,7 @@ export function SourceChip({ name, href }: SourceChipProps) {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className={`${baseClass} transition-opacity hover:opacity-85`}
+        className={`${baseClass} transition-opacity hover:opacity-80`}
       >
         {name}
       </a>

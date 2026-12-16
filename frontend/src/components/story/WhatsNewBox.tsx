@@ -10,15 +10,20 @@ export function WhatsNewBox({ whatsNew }: WhatsNewBoxProps) {
   return (
     <aside
       aria-label="Perkembangan terbaru"
-      className="rounded-card border border-accent/25 bg-bubble-agent/75 px-4 py-3.5"
+      className="rounded-[20px] border border-accent/25 bg-accent-soft/80 px-4.5 py-4 lg:px-5.5 lg:py-4.5"
     >
-      <div className="flex items-center gap-1.5 text-accent">
-        <Sparkles size={15} strokeWidth={1.7} aria-hidden="true" />
-        <h2 className="font-sans text-[13px] font-semibold leading-[18px]">
+      <div className="flex items-center gap-2 text-accent">
+        <span
+          aria-hidden="true"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-accent text-white"
+        >
+          <Sparkles size={13} strokeWidth={2.1} />
+        </span>
+        <h2 className="font-sans text-[13.5px] font-bold leading-none">
           Perkembangan terbaru
         </h2>
       </div>
-      <p className="mt-1.5 max-w-[65ch] text-[15px] leading-[24px] text-ink">
+      <p className="mt-2.5 max-w-[66ch] text-[15.5px] leading-[1.6] text-ink">
         {whatsNew}
       </p>
     </aside>

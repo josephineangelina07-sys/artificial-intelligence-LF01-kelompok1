@@ -3,9 +3,6 @@ import type {
   BookmarkItem,
   BookmarkResult,
   ChatThread,
-  CustomDigestDetail,
-  CustomDigestList,
-  CustomDigestRequestResult,
   CustomFactCheckDetail,
   CustomFactCheckInput,
   CustomFactCheckList,
@@ -201,33 +198,6 @@ export function getHistory(
 ) {
   return apiRequest<Paginated<HistoryItem>>("/history", {
     query: { ...query },
-    accessToken,
-  });
-}
-
-// ---- Custom Digests (login required) ----
-
-/** The User's unexpired Custom Digests, newest first, with cost and quota. */
-export function getCustomDigests(accessToken: Token) {
-  return apiRequest<CustomDigestList>("/custom-digests", { accessToken });
-}
-
-export function getCustomDigest(id: string, accessToken: Token) {
-  return apiRequest<CustomDigestDetail>(
-    `/custom-digests/${encodeURIComponent(id)}`,
-    { accessToken },
-  );
-}
-
-/**
- * Requests a Custom Digest for a subject (2-60 characters), spending
- * `quotaCost` units. Resolves at once (HTTP 202) with status `REQUESTED`:
- * poll `getCustomDigest` until `READY` or `FAILED` (failures are refunded).
- */
-export function requestCustomDigest(subject: string, accessToken: Token) {
-  return apiRequest<CustomDigestRequestResult>("/custom-digests", {
-    method: "POST",
-    body: { subject },
     accessToken,
   });
 }

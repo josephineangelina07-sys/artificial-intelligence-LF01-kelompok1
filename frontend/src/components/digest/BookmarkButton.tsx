@@ -33,17 +33,19 @@ export function BookmarkButton({
         e.stopPropagation();
         onClick();
       }}
-      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
+      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full transition-[background-color,border-color,color,transform] duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
         showLabel
-          ? "border border-line-strong bg-card px-3.5 text-sm font-semibold"
-          : "h-11 w-11 min-w-11 hover:bg-bubble-agent/70"
-      } ${
-        isBookmarked ? "text-accent" : "text-ink-soft hover:text-ink"
+          ? isBookmarked
+            ? "border border-accent/35 bg-accent-soft px-4 text-sm font-semibold text-accent hover:border-accent"
+            : "border border-line-strong bg-card px-4 text-sm font-semibold text-ink hover:border-obsidian"
+          : isBookmarked
+            ? "h-11 w-11 min-w-11 text-accent hover:bg-accent-soft/80"
+            : "h-11 w-11 min-w-11 text-ink-soft hover:bg-black/6 hover:text-ink"
       } ${className}`}
     >
       <Bookmark
-        size={20}
-        strokeWidth={1.7}
+        size={19}
+        strokeWidth={1.9}
         fill={isBookmarked ? "currentColor" : "none"}
         aria-hidden="true"
       />

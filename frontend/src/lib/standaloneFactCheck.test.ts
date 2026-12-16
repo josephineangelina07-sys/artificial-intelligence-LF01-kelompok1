@@ -9,6 +9,7 @@ import {
   formatCheckCost,
   formatCheckConfirmText,
   formatCheckedLink,
+  formatCustomFactCheckExpiry,
   isCustomFactCheckInProgress,
   looksLikeUrl,
   resolveCheckBlock,
@@ -248,6 +249,38 @@ describe("naming what was checked", () => {
     assert.equal(
       describeCheckedItem({ inputKind: "TEXT", sourceUrl: null, title: null }),
       "Teks yang kamu tempel",
+    );
+  });
+});
+
+describe("formatCustomFactCheckExpiry", () => {
+  const now = new Date("2026-12-16T03:00:00.000Z");
+  const inDays = (days: number) =>
+    new Date(now.getTime() + days * 24 * 60 * 60_000).toISOString();
+
+  it("counts whole days left, rounding up", () => {
+    assert.equal(
+      formatCustomFactCheckExpiry(inDays(30), now),
+      "kedaluwarsa dalam 30 hari",
+    );
+    assert.equal(
+      formatCustomFactCheckExpiry(inDays(2.5), now),
+      "kedaluwarsa dalam 3 hari",
+    );
+  });
+
+  it("says tomorrow, then today, near the end", () => {
+    assert.equal(
+      formatCustomFactCheckExpiry(inDays(1.5), now),
+      "kedaluwarsa besok",
+    );
+    assert.equal(
+      formatCustomFactCheckExpiry(inDays(0.5), now),
+      "kedaluwarsa hari ini",
+    );
+    assert.equal(
+      formatCustomFactCheckExpiry(inDays(-1), now),
+      "kedaluwarsa hari ini",
     );
   });
 });

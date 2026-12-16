@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId } from "react";
-import { X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { QuotaBadge } from "./QuotaBadge";
 import { ChatThreadView } from "./ChatThreadView";
 import { useStoryChat } from "./useStoryChat";
@@ -47,7 +47,7 @@ export function ChatSheet({
 
   return (
     <div
-      className="lg:hidden fixed inset-0 z-50 flex items-end bg-[var(--scrim)]"
+      className="lg:hidden fixed inset-0 z-50 flex items-end bg-[var(--scrim)] backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -58,18 +58,24 @@ export function ChatSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex h-[78dvh] w-full flex-col rounded-t-[22px] border-t border-line bg-card shadow-[var(--shadow-card)]"
+        className="animate-sheet-in flex h-[80dvh] w-full flex-col rounded-t-[28px] bg-card shadow-[var(--shadow-popover)]"
       >
         <div
           aria-hidden="true"
-          className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong"
+          className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 rounded-full bg-line-strong"
         />
 
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="flex items-baseline gap-2.5">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4.5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-accent text-white"
+            >
+              <Sparkles size={15} strokeWidth={2} />
+            </span>
             <h2
               id={titleId}
-              className="font-display text-[20px] font-semibold leading-[28px] text-ink"
+              className="font-display text-[19px] font-extrabold leading-[24px] tracking-[-0.02em] text-ink"
             >
               Tanya AI agent
             </h2>
@@ -80,9 +86,9 @@ export function ChatSheet({
             type="button"
             onClick={onClose}
             aria-label="Tutup panel AI agent"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-bubble-agent hover:text-ink"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-paper hover:text-ink"
           >
-            <X size={20} strokeWidth={1.7} aria-hidden="true" />
+            <X size={20} strokeWidth={1.8} aria-hidden="true" />
           </button>
         </div>
 

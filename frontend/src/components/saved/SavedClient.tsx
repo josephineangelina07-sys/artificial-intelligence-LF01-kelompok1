@@ -100,9 +100,7 @@ export function SavedClient() {
 
     if (activeTab === "bookmarks") {
       const topicParam: TopicSlug | undefined =
-        selectedTopic !== "all" && selectedTopic !== "for-you"
-          ? selectedTopic
-          : undefined;
+        selectedTopic !== "all" ? selectedTopic : undefined;
 
       getBookmarks({ topic: topicParam, page, limit: 12 }, accessToken)
         .then((res) => {
@@ -249,52 +247,62 @@ export function SavedClient() {
   const hasMore = page < state.totalPages;
 
   return (
-    <div className="px-5 pt-5 lg:px-6 lg:pt-8">
-      <h1 className="font-display text-[32px] font-bold leading-[40px] tracking-[-0.02em] text-ink">
-        Tersimpan
-      </h1>
+    <div className="px-5 pt-5 lg:px-8 lg:pt-8 xl:px-10">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="font-display text-[34px] font-extrabold leading-[1.08] tracking-[-0.03em] text-ink xl:text-[40px]">
+            Tersimpan
+          </h1>
+          {status === "authenticated" && !isLoading && activeItems.length > 0 ? (
+            <span className="rounded-full border border-line bg-card px-3 py-1 font-mono text-xs font-medium text-ink-soft">
+              {activeItems.length} cerita
+            </span>
+          ) : null}
+        </div>
+      </div>
 
       {status === "loading" ? (
-        <div className="mt-5 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <SkeletonCard variant="compact" />
           <SkeletonCard variant="compact" />
           <SkeletonCard variant="compact" />
         </div>
       ) : status === "guest" ? (
-        <div className="mt-5 rounded-card border border-line bg-card p-6 shadow-[var(--shadow-card)]">
-          <h2 className="font-display text-[20px] font-semibold leading-[28px] text-ink">
+        <div className="mt-6 max-w-2xl rounded-hero border border-line bg-card p-6 sm:p-8">
+          <h2 className="font-display text-[22px] font-extrabold leading-[1.2] tracking-[-0.02em] text-ink sm:text-[24px]">
             Simpan berita penting dan pantau riwayat bacamu
           </h2>
-          <p className="mt-2 text-[15px] leading-[23px] text-ink-soft">
+          <p className="mt-2.5 max-w-[54ch] text-[15px] leading-[1.6] text-ink-soft">
             Masuk dengan Google atau email agar daftar berita yang kamu simpan
             dan riwayat baca tersinkron di semua perangkat.
           </p>
 
           {authError ? (
-            <p role="alert" className="mt-3 text-sm text-accent">
+            <p role="alert" className="mt-3 text-sm font-medium text-accent">
               {authError}
             </p>
           ) : null}
 
-          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
             <GoogleAuthButton
               loading={signingIn}
               onClick={() => void handleGuestLogin()}
-              className="sm:w-auto sm:px-5"
+              className="sm:w-auto sm:px-6"
             />
             <Link
               href={buildLoginUrl(
                 activeTab === "history" ? "/saved?tab=history" : "/saved",
               )}
-              className="inline-flex h-12 items-center justify-center gap-2 rounded-card bg-accent px-5 text-[15px] font-semibold text-white shadow-[var(--shadow-cta)] transition-opacity hover:opacity-95"
+              className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-obsidian px-6 text-[15px] font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-obsidian-hover active:scale-[0.985]"
             >
-              <Mail size={18} strokeWidth={1.7} aria-hidden="true" />
+              <Mail size={18} strokeWidth={1.8} aria-hidden="true" />
               <span>Masuk dengan email</span>
             </Link>
           </div>
         </div>
       ) : (
         <>
-          <div className="mt-4">
+          <div className="mt-5">
             <SavedTabs activeTab={activeTab} onChange={handleTabChange} />
           </div>
 
@@ -329,9 +337,11 @@ export function SavedClient() {
             </div>
           ) : null}
 
-          <section className="mt-4">
+          <section className="mt-5">
             {isLoading ? (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <SkeletonCard variant="compact" />
+                <SkeletonCard variant="compact" />
                 <SkeletonCard variant="compact" />
                 <SkeletonCard variant="compact" />
                 <SkeletonCard variant="compact" />
@@ -390,7 +400,7 @@ export function SavedClient() {
               )
             ) : (
               <>
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2 xl:grid-cols-3">
                   {activeTab === "bookmarks"
                     ? state.bookmarks.map((item) => (
                         <StoryCard
@@ -400,6 +410,7 @@ export function SavedClient() {
                           showDate
                           timestampLabel={`Disimpan ${formatWibTime(item.bookmarkedAt)}`}
                           bookmarkPending={pendingIds.has(item.id)}
+                          className="motion-safe:odd:-rotate-[0.9deg] motion-safe:even:rotate-[0.9deg] motion-safe:hover:rotate-0 motion-safe:hover:-translate-y-1 motion-safe:focus-within:rotate-0"
                           onToggleBookmark={() =>
                             handleToggleBookmarkItem(item)
                           }
@@ -413,6 +424,7 @@ export function SavedClient() {
                           showDate
                           timestampLabel={`Dibaca ${formatWibTime(item.lastReadAt)}`}
                           bookmarkPending={pendingIds.has(item.id)}
+                          className="motion-safe:odd:-rotate-[0.9deg] motion-safe:even:rotate-[0.9deg] motion-safe:hover:rotate-0 motion-safe:hover:-translate-y-1 motion-safe:focus-within:rotate-0"
                           onToggleBookmark={() =>
                             handleToggleBookmarkItem(item)
                           }
@@ -420,7 +432,7 @@ export function SavedClient() {
                       ))}
                 </div>
 
-                <div className="mt-4">
+                <div className="mt-6">
                   <LoadMoreButton
                     hasMore={hasMore}
                     loading={isLoadingMore}

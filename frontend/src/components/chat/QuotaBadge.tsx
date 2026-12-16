@@ -15,8 +15,10 @@ export function QuotaBadge({ quota, cost = 1 }: QuotaBadgeProps) {
 
   return (
     <span
-      className={`font-mono text-[11px] font-medium uppercase tracking-[0.06em] ${
-        isExhausted ? "text-accent" : "text-ink-soft"
+      className={`inline-flex items-center rounded-full px-3 py-1 font-mono text-xs font-semibold leading-none ${
+        isExhausted
+          ? "bg-accent-soft text-accent"
+          : "border border-line bg-paper text-ink"
       }`}
     >
       {formatQuotaBadgeText(quota)}

@@ -13,6 +13,7 @@ import {
   Utensils,
 } from "lucide-react";
 import type { TopicSlug } from "@/lib/api";
+import { getTopicTheme } from "@/lib/topicTheme";
 
 interface StoryThumbnailProps {
   imageUrl: string | null;
@@ -34,8 +35,7 @@ function TopicPlateIcon({
 }) {
   const props = {
     size,
-    strokeWidth: 1.4,
-    className: "text-ink-soft/75",
+    strokeWidth: 1.7,
     "aria-hidden": true as const,
   };
 
@@ -72,10 +72,12 @@ export function StoryThumbnail({
 }: StoryThumbnailProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const showImage = Boolean(imageUrl) && failedUrl !== imageUrl;
+  const theme = getTopicTheme(topicSlug);
 
   return (
     <div
-      className={`relative overflow-hidden bg-bubble-agent ${aspectClass} ${className}`}
+      className={`relative overflow-hidden ring-1 ring-inset ring-black/8 ${aspectClass} ${className}`}
+      style={{ backgroundColor: theme.badgeBg }}
     >
       {showImage && imageUrl ? (
         // Direct publisher CDN loading avoids Next.js image proxy hotlink/rate-limit failures.
@@ -88,13 +90,16 @@ export function StoryThumbnail({
           fetchPriority={priority ? "high" : "auto"}
           decoding="async"
           onError={() => setFailedUrl(imageUrl)}
-          className="h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out motion-safe:group-hover:scale-[1.03]"
+          className="h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-[var(--ease-expo-out)] motion-safe:group-hover:scale-[1.04]"
         />
       ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-bubble-agent p-3 text-center">
-          <TopicPlateIcon slug={topicSlug} size={compact ? 20 : 28} />
+        <div
+          className="flex h-full w-full flex-col items-center justify-center gap-2 p-3 text-center"
+          style={{ backgroundColor: theme.badgeBg, color: theme.badgeText }}
+        >
+          <TopicPlateIcon slug={topicSlug} size={compact ? 22 : 30} />
           {!compact ? (
-            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+            <span className="text-xs font-semibold tracking-tight">
               {topicName}
             </span>
           ) : null}

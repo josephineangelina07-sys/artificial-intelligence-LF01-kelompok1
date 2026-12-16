@@ -359,50 +359,6 @@ export interface FactCheckPendingResult {
   status: "PENDING";
 }
 
-// ---- Custom Digests (private, paid Custom Topic requests) ----
-
-export type CustomDigestStatus =
-  "REQUESTED" | "COLLECTING" | "SYNTHESISING" | "READY" | "FAILED";
-
-export type CustomDigestFailureReason =
-  "NO_ARTICLES" | "SEARCH_FAILED" | "SYNTHESIS_FAILED" | "ABANDONED";
-
-/** One paid Custom Topic request and its result, visible only to its User. */
-export interface CustomDigestSummary {
-  id: string;
-  /** The Custom Topic subject, as normalized by the server. */
-  subject: string;
-  /** `YYYY-MM-DD` WIB date of the request. */
-  date: string;
-  requestedAt: string;
-  status: CustomDigestStatus;
-  failureReason: CustomDigestFailureReason | null;
-  /** 0 for developer accounts. */
-  unitsCharged: number;
-  refunded: boolean;
-  /** When it is deleted, with everything in it. */
-  expiresAt: string;
-  storyCount: number;
-}
-
-export interface CustomDigestDetail extends CustomDigestSummary {
-  stories: StoryCard[];
-}
-
-export interface CustomDigestList {
-  items: CustomDigestSummary[];
-  /** DailyQuota units one request costs. */
-  quotaCost: number;
-  /** False when the backend has no web search key. */
-  available: boolean;
-  quota: Quota;
-}
-
-export interface CustomDigestRequestResult {
-  customDigest: CustomDigestSummary;
-  quota: Quota;
-}
-
 // ---- Custom FactChecks (private, paid FactCheck of a URL or pasted text) ----
 
 export type CustomFactCheckInputKind = "URL" | "TEXT";

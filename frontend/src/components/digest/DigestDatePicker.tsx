@@ -105,30 +105,30 @@ export function DigestDatePicker({
           isToday ? "Hari ini" : formatWibFullDate(activeDate)
         }`}
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+        className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-[border-color,background-color,color,transform] duration-150 active:scale-[0.98] ${
           isToday
-            ? "border-line-strong bg-card text-ink hover:border-ink"
-            : "border-accent/45 bg-card text-accent hover:border-accent"
+            ? "border-line-strong bg-card text-ink hover:border-obsidian"
+            : "border-accent/45 bg-accent-soft text-accent hover:border-accent"
         }`}
       >
-        <Calendar size={15} strokeWidth={1.7} aria-hidden="true" />
+        <Calendar size={15} strokeWidth={1.9} aria-hidden="true" />
         <span className="whitespace-nowrap">{triggerLabel}</span>
         <ChevronDown
           size={15}
-          strokeWidth={1.7}
+          strokeWidth={1.9}
           aria-hidden="true"
-          className={`motion-safe:transition-transform ${open ? "rotate-180" : ""}`}
+          className={`motion-safe:transition-transform motion-safe:duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
 
       {open ? (
         <div
-          className={`absolute top-full z-40 mt-2 w-[268px] max-w-[calc(100vw-2.5rem)] rounded-card border border-line-strong bg-card shadow-[var(--shadow-popover)] ${
+          className={`animate-surface-in absolute top-full z-40 mt-2 w-[280px] max-w-[calc(100vw-2.5rem)] rounded-[22px] bg-card shadow-[var(--shadow-popover)] ring-1 ring-black/8 ${
             align === "left" ? "left-0" : "right-0"
           }`}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
-            <span className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-ink-soft">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <span className="text-xs font-semibold text-ink-soft">
               Edisi Digest
             </span>
             {!isToday && selectedDate !== null ? (
@@ -139,7 +139,7 @@ export function DigestDatePicker({
                   setOpen(false);
                   triggerRef.current?.focus();
                 }}
-                className="text-[12px] font-semibold text-accent hover:underline"
+                className="text-xs font-semibold text-accent hover:underline"
               >
                 Ke hari ini
               </button>
@@ -162,17 +162,21 @@ export function DigestDatePicker({
                   role="option"
                   aria-selected={isSelected}
                   onClick={() => handleSelectDate(d)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-[12px] px-3 py-2.5 text-left text-[13px] transition-colors ${
                     isSelected
-                      ? "bg-paper font-semibold text-ink"
-                      : "text-ink hover:bg-paper/70"
+                      ? "bg-obsidian font-semibold text-white"
+                      : "text-ink hover:bg-paper"
                   }`}
                 >
                   <span className="min-w-0 truncate">
                     {optionIsToday ? (
                       <>
                         <span>Hari ini</span>
-                        <span className="ml-1.5 font-normal text-ink-soft">
+                        <span
+                          className={`ml-1.5 font-normal ${
+                            isSelected ? "text-white/75" : "text-ink-soft"
+                          }`}
+                        >
                           {formatWibShortDate(d)}
                         </span>
                       </>
@@ -183,8 +187,8 @@ export function DigestDatePicker({
                   {isSelected ? (
                     <Check
                       size={15}
-                      strokeWidth={2}
-                      className="shrink-0 text-accent"
+                      strokeWidth={2.2}
+                      className="shrink-0 text-white"
                       aria-hidden="true"
                     />
                   ) : null}
@@ -194,7 +198,7 @@ export function DigestDatePicker({
           </div>
 
           {updatedAt ? (
-            <div className="border-t border-line px-3.5 py-2 font-mono text-[11px] text-ink-soft">
+            <div className="border-t border-line px-4 py-2.5 font-mono text-xs text-ink-soft">
               Diperbarui {formatWibTime(updatedAt)}
             </div>
           ) : null}
