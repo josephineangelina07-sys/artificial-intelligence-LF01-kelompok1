@@ -13,7 +13,7 @@ The private collection of **Story** items that one paid **Custom Topic** request
 _Avoid_: Custom feed, search result, snapshot
 
 **Story**:
-A single news event under exactly one **Topic**, or within one **Custom Digest**, synthesized from one or more **SourceArticle** records, containing a summary, an **Editorial Brief**, and perspective comparison across **Publisher**s. Multi-source coverage counts distinct **Publisher**s; later articles on the same event within the same **Digest** and **Topic** update the **Story** in place, while cross-day continuations form a **Storyline**. A **Story** in a **Custom Digest**, and everything attached to it, is visible only to that **Custom Digest**'s **User**.
+A single news event under exactly one **Topic**, or within one **Custom Digest**, or within one **Subject**, synthesized from one or more **SourceArticle** records, containing a summary, an **Editorial Brief**, and perspective comparison across **Publisher**s. Multi-source coverage counts distinct **Publisher**s; later articles on the same event within the same **Digest** and **Topic** update the **Story** in place, while cross-day continuations form a **Storyline**. A **Story** in a **Custom Digest**, and everything attached to it, is visible only to that **Custom Digest**'s **User**.
 _Avoid_: Article, news item, post
 
 **Editorial Brief**:
@@ -36,6 +36,10 @@ _Avoid_: Category, tag, channel
 A short free-text subject (e.g. "banjir Jakarta", "IHSG") that one **User** asks NewsBit to cover for a single WIB date, paid from their **DailyQuota**. Unlike a **Topic** it is not one of the canonical categories, is private to the **User** who asked, and never carries over to the next day.
 _Avoid_: Custom category, keyword, search, subscription
 
+**Subject**:
+A short free-text news subject (e.g. "IHSG", "banjir Jakarta") that a **User** searched for and that NewsBit then covered, kept as one shared, public set of current **Story** items. Unlike a **Topic** it is not one of the canonical categories; unlike a **Custom Topic** it is not private and not tied to one day. Searching for the same subject again, by anyone, reuses it, and it is refreshed when its coverage has gone stale. It never joins a **Storyline**, and is removed with everything in it after 30 days without being opened. Its creator is recorded internally only and is never shown.
+_Avoid_: Searched topic, trending topic, keyword, tag, channel
+
 **User**:
 An authenticated NewsBit reader who stores **Topic** preferences, saves **Bookmark**s, tracks **ReadingHistory**, owns **ChatThread** conversations, and consumes **DailyQuota**.
 _Avoid_: Account, reader, member, profile
@@ -53,7 +57,7 @@ A single user or assistant turn inside a **ChatThread**, where assistant replies
 _Avoid_: Prompt, reply, bubble
 
 **DailyQuota**:
-The per-**User** daily allowance of **ChatThread** questions, **FactCheck** runs, **Custom FactCheck** runs and **Custom Topic** requests, reset at 00:00 WIB. A **FactCheck** run costs more units than a chat question, a **Custom FactCheck** costs slightly more than a **FactCheck**, and a **Custom Topic** request costs more than both. Reserved units are refunded if the work fails or is aborted before a result is delivered. Developer accounts named by the operator are exempt and have no limit.
+The per-**User** daily allowance of **ChatThread** questions, **FactCheck** runs, **Custom FactCheck** runs, **Custom Topic** requests and **Subject** creations, reset at 00:00 WIB. A **FactCheck** run costs more units than a chat question, a **Custom FactCheck** costs slightly more than a **FactCheck**, and a **Custom Topic** request costs more than both. Creating a **Subject** costs less than a **Custom Topic** request, and opening an existing **Subject** is free. Reserved units are refunded if the work fails or is aborted before a result is delivered. Developer accounts named by the operator are exempt and have no limit.
 _Avoid_: Rate limit (for business-tier allowance), credit
 
 **FactCheck**:
