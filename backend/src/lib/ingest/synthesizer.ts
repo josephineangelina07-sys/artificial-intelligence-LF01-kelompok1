@@ -26,10 +26,10 @@ import { storyDateOf } from "../storyCard.js";
 // Sized with a per-Topic cap as a cost guardrail. The timeout leaves room for
 // openai SDK's retry-after waits on transient 429/5xx responses.
 /**
- * Topic label for synthesis logs: a canonical slug, or `custom` for a Custom
- * Digest, whose subject is never logged.
+ * Topic label for synthesis logs: a canonical slug, `custom` for a Custom
+ * Digest or `subject` for a Subject, whose subject text is never logged.
  */
-export type SynthesisLogTopic = CanonicalTopicSlug | "custom";
+export type SynthesisLogTopic = CanonicalTopicSlug | "custom" | "subject";
 
 /** What validating synthesized Stories needs to know about an input article. */
 export interface SynthesisSourceRef {

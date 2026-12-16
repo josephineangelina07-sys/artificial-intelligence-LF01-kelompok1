@@ -16,7 +16,6 @@ export const DEFAULT_CUSTOM_DIGEST_RETENTION_DAYS = 30;
 export const CUSTOM_DIGEST_LEASE_MS = 10 * 60_000;
 /** Articles are taken from this window before the request. */
 export const CUSTOM_DIGEST_FRESHNESS_MS = 24 * 60 * 60_000;
-export const CUSTOM_DIGEST_EXTRACT_CONCURRENCY = 5;
 export const CUSTOM_TOPIC_MIN_LENGTH = 2;
 export const CUSTOM_TOPIC_MAX_LENGTH = 60;
 

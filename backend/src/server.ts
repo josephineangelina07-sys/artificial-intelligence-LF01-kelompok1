@@ -61,6 +61,10 @@ import {
   parseDailyQuotaLimit,
   parseUnlimitedQuotaEmails,
 } from "./lib/quota.js";
+import {
+  readSubjectConfigFromEnv,
+  type SubjectConfig,
+} from "./lib/subjects/config.js";
 
 const logger = createLogger();
 
@@ -199,6 +203,15 @@ const chatMaxWebSearches = parseEnvOrExit(
   "CHAT_MAX_WEB_SEARCHES",
   parseChatMaxWebSearches,
 );
+let subjectConfig: SubjectConfig;
+try {
+  subjectConfig = readSubjectConfigFromEnv();
+} catch (err: unknown) {
+  logger.error("Invalid SUBJECT_* environment variable", {
+    error: formatErrorReason(err),
+  });
+  process.exit(1);
+}
 const tavilyApiKey = parseTavilyApiKey(process.env["TAVILY_API_KEY"]);
 const webSearcher = tavilyApiKey ? createTavilyWebSearcher(tavilyApiKey) : null;
 if (!webSearcher) {
@@ -275,6 +288,7 @@ const app = createApp({
   stanceLabeller,
   webSearcher,
   ingestConfig,
+  subjectConfig,
   rateLimits,
   trustProxy,
 });
