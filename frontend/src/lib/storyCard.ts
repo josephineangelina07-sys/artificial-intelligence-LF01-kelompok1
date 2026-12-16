@@ -2,17 +2,32 @@ import type { StoryContinuationRef, TopicSlug } from "./api/types.ts";
 import { formatWibShortDate } from "./wib.ts";
 
 /**
- * The label a Story card shows: its Topic, or the Custom Topic subject for a
- * Story in the reader's own Custom Digest (slug null).
+ * The label a Story card shows: its Topic, the Subject title for a Subject
+ * Story, or the Custom Topic subject for a Story in the reader's own Custom
+ * Digest. Only a Topic has a slug: the others never get a Topic badge.
  */
 export function resolveCardTopic(story: {
   topic: { slug: TopicSlug; name: string } | null;
   customTopic?: string | null;
+  subject?: { title: string } | null;
 }): { slug: TopicSlug | null; name: string } {
   if (story.topic) {
     return { slug: story.topic.slug, name: story.topic.name };
   }
+  if (story.subject) {
+    return { slug: null, name: story.subject.title };
+  }
   return { slug: null, name: story.customTopic ?? "Topik Kustom" };
+}
+
+/**
+ * A Story only its reader can see: one in their own Custom Digest. Digest and
+ * Subject Stories are public, even though a Subject Story has no Topic.
+ */
+export function isPrivateStory(story: {
+  customTopic?: string | null;
+}): boolean {
+  return Boolean(story.customTopic);
 }
 
 export interface PublisherSummary {

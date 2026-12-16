@@ -5,6 +5,7 @@ import {
   formatPublisherSummary,
   getBookmarkAriaLabel,
   isChatDeepLinkParam,
+  isPrivateStory,
   resolveCardTopic,
   resolveStorylineUpdateText,
 } from "./storyCard.ts";
@@ -216,5 +217,25 @@ describe("resolveCardTopic", () => {
       resolveCardTopic({ topic: null, customTopic: "Banjir Jakarta" }),
       { slug: null, name: "Banjir Jakarta" },
     );
+  });
+
+  it("uses the Subject title, not a Topic badge, for a Subject Story", () => {
+    assert.deepEqual(
+      resolveCardTopic({
+        topic: null,
+        customTopic: null,
+        subject: { title: "IHSG" },
+      }),
+      { slug: null, name: "IHSG" },
+    );
+  });
+});
+
+describe("isPrivateStory", () => {
+  it("is private only inside the reader's own Custom Digest", () => {
+    assert.equal(isPrivateStory({ customTopic: "Banjir Jakarta" }), true);
+    assert.equal(isPrivateStory({ customTopic: null }), false);
+    // A Subject Story has no Topic but is public.
+    assert.equal(isPrivateStory({}), false);
   });
 });

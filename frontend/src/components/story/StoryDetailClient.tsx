@@ -12,7 +12,11 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
-import { isChatDeepLinkParam, resolveCardTopic } from "@/lib/storyCard";
+import {
+  isChatDeepLinkParam,
+  isPrivateStory,
+  resolveCardTopic,
+} from "@/lib/storyCard";
 import {
   estimateReadingSeconds,
   getHeroPhotoAttribution,
@@ -285,7 +289,7 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
 
               <FactCheckSection
                 storyId={story.id}
-                isPrivate={story.topic === null}
+                isPrivate={isPrivateStory(story)}
               />
 
               <SourcePressSection
