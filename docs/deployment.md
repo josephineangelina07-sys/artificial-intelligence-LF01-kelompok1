@@ -133,6 +133,7 @@ Start from [deploy/.env.example](../deploy/.env.example):
 | `IMAGE_TAG` | The commit SHA to run. The deploy workflow sets it on every deploy (see "Automated deploy" below); for the manual smoke run use `local`. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL (Project Settings > API). Public value; used as a frontend **build** argument. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The Supabase anon (public) key from the same page. Public value; build argument. |
+| `NEXT_PUBLIC_SITE_URL` | `https://<domain>`. Build argument for manual builds only; automated deploys take it from the `PRODUCTION_URL` variable. Used for absolute link-preview image URLs. |
 
 ### 2.2 `/opt/newsbit/backend.env` (backend runtime config, passed to the container)
 
@@ -146,11 +147,25 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `SUPABASE_URL` | Same project URL as `NEXT_PUBLIC_SUPABASE_URL`. |
 | `SUPABASE_ANON_KEY` | Same anon key as `NEXT_PUBLIC_SUPABASE_ANON_KEY`. |
 | `DAILY_QUOTA_LIMIT` | `15` (default), adjust if the Story Chat quota should differ. |
+| `UNLIMITED_QUOTA_EMAILS` | Empty (default: nobody). Comma-separated emails of developer **User**s who skip the **DailyQuota**, for example `dev@example.com,qa@example.com`. Matched case-insensitively against the verified Supabase email after trimming; blank entries are ignored. Their chat questions and FactCheck runs are never charged or refunded, and every QuotaStatus they get reports `unlimited: true`. This lifts NewsBit's own DailyQuota only: their calls still cost OpenRouter and Tavily money and still count toward the per-minute rate limits. The backend logs how many emails are configured, never the emails. |
 | `INGEST_SECRET` | A long random string, for example `openssl rand -hex 32`. Must equal the GitHub secret `INGEST_SECRET` (section 3). |
 | `OPENROUTER_API_KEY` | Your OpenRouter key (<https://openrouter.ai/keys>). |
 | `OPENROUTER_MODEL` | `openai/gpt-oss-120b` (default). |
 | `INGEST_MAX_ARTICLES_PER_TOPIC` | `20` (default). |
 | `INGEST_MAX_GENERAL_ARTICLES` | `60` (default). |
+| `TAVILY_API_KEY` | Tavily web search key (<https://app.tavily.com>). Leave empty to switch Story fact-checks off. |
+| `FACT_CHECK_MAX_TOKENS` | `1024` (default). `max_tokens` for the fact-check claim and explanation LLM calls. Does not cap the stance calls. An output cut off at this limit, or one that is not valid JSON or does not match the schema, is retried once (as for every fact-check LLM call); a second failure fails the run and refunds the **DailyQuota**. Must be a positive integer; the backend refuses to start otherwise. |
+| `FACT_CHECK_STANCE_MAX_TOKENS` | `4096` (default). `max_tokens` for each fact-check stance-labelling call (one per batch, see `FACT_CHECK_STANCE_BATCH_SIZE`); the stance calls need more room than the others. A truncated, non-JSON or off-schema output is retried once. Must be a positive integer; the backend refuses to start otherwise. |
+| `FACT_CHECK_STANCE_BATCH_SIZE` | `4` (default). Sources per stance-labelling call. The up to 12 candidate sources are split into batches of this size that run in parallel, each with its own retry. A batch that still fails is labelled irrelevant and the run goes on (warn log `Stance batch failed; its sources count as IRRELEVANT`, and `degradedBatches` in the `Fact-check completed` log); only when every batch fails does the run fail and refund the **DailyQuota**. Must be a positive integer; the backend refuses to start otherwise. |
+| `FACT_CHECK_STANCE_MODEL` | Empty (default: `OPENROUTER_MODEL`). OpenRouter model for stance labelling only, for example `openai/gpt-oss-20b`. The claim and explanation calls keep `OPENROUTER_MODEL`. |
+| `OPENROUTER_FACT_CHECK_PROVIDER_ORDER` | Empty (default: OpenRouter picks the provider). Comma-separated OpenRouter provider slugs to try first for the fact-check LLM calls, for example `deepinfra,together`; sent as `provider.order`. Fallbacks stay on and `require_parameters` stays `true`, so a provider that cannot honour the strict JSON schema is still skipped. Does not affect ingest or chat. Names may contain only letters, digits, `.`, `_`, `/` and `-`, with no blank entries; the backend refuses to start otherwise. Find the provider that produced unusable output in the `provider` field of the `OpenRouter completion usage` and `OpenRouter JSON output unusable; retrying once` logs. |
+| `OPENROUTER_FACT_CHECK_PROVIDER_IGNORE` | Empty (default: no provider excluded). Comma-separated OpenRouter provider slugs never used for the fact-check LLM calls, for example `novita`; sent as `provider.ignore`. Same format and fail-fast rule as `OPENROUTER_FACT_CHECK_PROVIDER_ORDER`. Does not affect ingest or chat. |
+| `FACT_CHECK_RECHECK_COOLDOWN_HOURS` | `6` (default). Hours after a Belum jelas (`UNCLEAR`) or Rendah (`LOW`) FactCheck before any signed-in User may re-check it. A Story updated in place can be re-checked at once. Must be a positive integer; the backend refuses to start otherwise. |
+| `FACT_CHECK_QUOTA_COST` | `3` (default). **DailyQuota** units one FactCheck run costs, for a first run and a re-check alike. A run is refused with 429 unless the **User** has that many units left, and a failed run refunds all of them. Chat questions still cost 1. Must be a positive integer; the backend refuses to start otherwise. |
+| `CUSTOM_DIGEST_QUOTA_COST` | `5` (default). **DailyQuota** units one **Custom Topic** request costs (ADR-0015). Refunded in full if the request fails or finds no articles. Needs `TAVILY_API_KEY`; without it the feature is off (503). Must be a positive integer; the backend refuses to start otherwise. |
+| `CUSTOM_DIGEST_MAX_ARTICLES` | `20` (default and maximum, Tavily's limit). Most articles one **Custom Digest** collects. Positive integer. |
+| `CUSTOM_DIGEST_MAX_STORIES` | `5` (default). Most **Story** items one **Custom Digest** holds. Positive integer. |
+| `CUSTOM_DIGEST_RETENTION_DAYS` | `30` (default). Days a **Custom Digest** is kept. Expired ones are hidden at once and deleted, with their Stories, chats, bookmarks and FactChecks, the next time the internal ingest trigger runs. Positive integer. |
 | `ENABLE_IN_PROCESS_CRON` | `false`. The GitHub Actions workflow [daily-ingest.yml](../.github/workflows/daily-ingest.yml) triggers every IngestRun; the server must not also schedule one. |
 | `RATE_LIMIT_PUBLIC_PER_MINUTE` | `120` (default). |
 | `RATE_LIMIT_INGEST_PER_MINUTE` | `6` (default). |
@@ -158,6 +173,8 @@ Start from [backend/.env.example](../backend/.env.example). Every key in that fi
 | `DIRECT_DATABASE_URL` | **Extra key, not in `.env.example`.** Supabase direct or session-pooler connection (port `5432`). Used **only** to run migrations: the deploy workflow runs `prisma migrate deploy` in a one-off container with `DATABASE_URL` overridden by this value. The app ignores it. See 2.3. |
 
 Backend values that must never reach git or the images: everything in this file.
+
+Write values **without quotes** (`DATABASE_URL=postgresql://...`, not `DATABASE_URL='postgresql://...'`). The deploy script reads `DIRECT_DATABASE_URL` as plain text, so quotes become part of the URL and Prisma fails with `P1013: The scheme is not recognized`.
 
 ### 2.3 Supabase connection strings
 
@@ -185,7 +202,7 @@ Repository **Settings > Secrets and variables > Actions**.
 | `VPS_SSH_KEY` | Secret | Deploy workflow | Full contents of the **private** key `newsbit_deploy` from 1.3, including the `BEGIN`/`END` lines. |
 | `VPS_KNOWN_HOSTS` | Secret | Deploy workflow | The server's SSH host key line(s), so the runner can verify it is talking to your VPS. How to produce it: see "Automated deploy". |
 | `VPS_PORT` | Secret (optional) | Deploy workflow | SSH port; omit if it is 22. |
-| `PRODUCTION_URL` | Variable | Deploy workflow smoke check | `https://<domain>` (a trailing slash is ignored). |
+| `PRODUCTION_URL` | Variable | Deploy workflow smoke check, and frontend image build arg `NEXT_PUBLIC_SITE_URL` | `https://<domain>` (a trailing slash is ignored). Link previews (WhatsApp, Facebook, X) use it to build the absolute `og:image` URL. |
 | `DEPLOY_ENABLED` | Variable | [ci.yml](../.github/workflows/ci.yml) | Set to `true` to deploy on every push to `main`. Leave unset until the smoke run in section 5 has passed. |
 | `NEXT_PUBLIC_SUPABASE_URL` | Variable | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value (it is inlined in the browser bundle). The workflow reads `vars.`, so create it as a variable. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Variable | Deploy workflow, as frontend image build arg | Same as in `/opt/newsbit/.env`. Public value. Create it as a variable. |
@@ -300,6 +317,9 @@ Troubleshooting:
 - `curl` fails with a TLS error: `docker compose logs caddy` shows the certificate request. Almost always DNS not propagated yet, or ports 80/443 blocked at the provider's firewall.
 - Backend not healthy: `docker compose logs backend` (most often a bad `DATABASE_URL` or missing key in `backend.env`).
 - Migration fails to connect: check you used the 5432 string and that the VPS can reach it (IPv6 note in 2.3).
+- Migration fails with `P3018` and `column ... already exists`: the schema was changed outside Prisma Migrate. Check that the database already has everything the migration's SQL would create, then record it with `prisma migrate resolve --applied <migration name>` in the same one-off container and run `migrate deploy` again.
+- Editing env files during the smoke run: edit the real files in `/opt/newsbit`, not the links in `src/deploy`. `sed -i` on a link replaces it with a separate copy, and the automated deploy never sees the change.
+- Google login ends up on `localhost`: in Supabase, **Authentication > URL Configuration**, set **Site URL** to `https://<domain>` and add `https://<domain>/**` to **Redirect URLs**.
 
 ## 6. Automated deploy
 
@@ -310,9 +330,10 @@ Once the server is ready (sections 1 to 5), every push to `main` is deployed wit
 [ci.yml](../.github/workflows/ci.yml) runs `backend-check`, `frontend-check` and `docker-build`. When all three pass, and the repository variable `DEPLOY_ENABLED` is `true`, its `deploy` job calls the reusable workflow [deploy.yml](../.github/workflows/deploy.yml). Pull requests and other branches never deploy.
 
 1. **Build and push.** Both images are built with the GitHub Actions cache and pushed to GHCR as `ghcr.io/<owner>/<repo>/{backend,frontend}` tagged with the full commit SHA and `latest`.
-2. **Ship config.** `deploy/compose.yml`, `deploy/Caddyfile` and `deploy/remote-deploy.sh` are copied to `/opt/newsbit/` with `scp`, so server config changes ship like code.
+2. **Ship config.** `deploy/compose.yml`, `deploy/Caddyfile`, `deploy/remote-deploy.sh` and `deploy/prune-images.sh` are copied to `/opt/newsbit/` with `scp`, so server config changes ship like code.
 3. **Deploy on the VPS** (`remote-deploy.sh`, over SSH): log in to GHCR with the run's short-lived token (passed on stdin, logged out afterwards), pull the images for the SHA, run `prisma migrate deploy` in a one-off backend container using `DIRECT_DATABASE_URL`, write `IMAGE_REPOSITORY` and `IMAGE_TAG` into `/opt/newsbit/.env`, then `docker compose up -d --no-build`. If the migration fails the script stops before any running service is touched, so the previous version keeps serving, and `.env` still points at the old tag.
 4. **Smoke check.** The runner polls `$PRODUCTION_URL/api/v1/health` every 5 seconds for up to 3 minutes (through Caddy, Next.js and the backend). On timeout it prints `docker compose ps` and the last 100 log lines of all containers from the VPS and fails.
+5. **Prune old images** (`prune-images.sh`), only after the smoke check passed. The VPS keeps the images of the running release and of the one before it; all other NewsBit images are removed.
 
 Only one deploy runs at a time (concurrency group `production-deploy`). A running deploy is never cancelled; if several pushes arrive meanwhile, only the newest one runs next.
 
@@ -327,6 +348,8 @@ Besides `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, optional `VPS_PORT` and the `NEXT
    ```bash
    ssh-keyscan -p <port> <host>      # for port 22: ssh-keyscan <vps-ip>
    ```
+
+   The `ssh-keyscan` shipped with Windows can fail with `unsupported KEX method` and print no key. In that case, after logging in once, copy the server's line from `%USERPROFILE%\.ssh\known_hosts`.
 
    Compare the fingerprint with the one the server reports, for example from the provider console or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the VPS, against `ssh-keyscan -p <port> <host> | ssh-keygen -lf -` on your machine. Only if they match, save the output lines as the secret value.
 2. **`PRODUCTION_URL` (variable).** `https://<domain>`.
@@ -344,6 +367,23 @@ Open the run in the **Actions** tab; the `deploy` job of ci.yml expands into `bu
 - **"Deploy on the VPS" red:** the log is the output of `remote-deploy.sh`. A failing `prisma migrate deploy` means the previous version is still running unchanged. Fix the migration and push again.
 - **"Smoke check" red:** the new version was started but did not answer HTTP 200 in time. The step prints `docker compose ps` and the recent logs of all containers. Typical causes: bad `backend.env` value, a certificate not issued yet (see section 5 troubleshooting), or a crashing container. Note that migrations have already been applied at this point.
 
+### Rollback
+
+Use this when a deploy broke the site and you want the earlier version back quickly.
+
+1. Find the SHA of the last good commit: `git log --oneline main`, or the commit shown next to an earlier green run in the **Actions** tab.
+2. **Actions** tab > **Deploy** > **Run workflow**. Keep the branch on `main`, paste the SHA (full, or at least 7 characters) and run. From a terminal: `gh workflow run Deploy -f sha=<sha>`.
+
+The run reuses the images already in GHCR: nothing is built and no migrations run. It pulls, restarts and smoke-checks like any deploy. If that commit has no images (it was never deployed), the run fails before touching the server.
+
+To **roll forward** again, run the same workflow with `sha` left **empty**. It builds and deploys the latest `main`, including migrations. This path does not run the CI checks, so use it only when the latest CI run on `main` passed them.
+
+Things to know:
+
+- **Rollback does not reverse migrations.** The database keeps the newer schema, which is why migrations must stay compatible with the previous release.
+- Only the images go back. `compose.yml`, `Caddyfile` and the deploy scripts are taken from the current `main`, and `backend.env` stays as it is on the server.
+- The next push to `main` deploys that new commit over your rollback. Revert or fix the bad commit before pushing.
+
 ## 7. Day-2 checks
 
 ```bash
@@ -351,7 +391,8 @@ cd /opt/newsbit                   # smoke run before the first automated deploy:
 docker compose ps                 # state and health of the three services
 docker compose logs --tail=100 -f # all services; add a name (backend, frontend, caddy) to filter
 docker compose restart backend
-df -h && docker system df         # disk usage; images accumulate until pruning (ticket 05)
+df -h && docker system df         # disk usage
+docker builder prune              # once, to drop the build cache left by the manual smoke run
 ```
 
 Logs are rotated by Docker (`json-file`, 10 MB x 3 per container).
@@ -362,7 +403,6 @@ Caddy stores its certificates and account in the named volume `caddy_data` (and 
 
 ## 8. What comes next
 
-Later tickets build on the automated deploy:
+A later ticket builds on the automated deploy:
 
-- [05: Rollback and image pruning](../.scratch/vps-deployment/issues/05-rollback-and-image-pruning.md): roll back to a previous commit from the Actions UI (this guide gains a Rollback section).
 - [06: Production ingest and proxy trust](../.scratch/vps-deployment/issues/06-production-ingest-and-proxy-trust.md): scheduled ingest against production and the final `TRUST_PROXY` value.

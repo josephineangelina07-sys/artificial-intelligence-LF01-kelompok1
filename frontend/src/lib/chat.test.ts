@@ -4,6 +4,7 @@ import {
   chatReducer,
   createInitialChatState,
   extractRateLimitQuota,
+  groupCitationsByKind,
   parseChatBlocks,
   parseInlineRuns,
 } from "./chatHelpers.ts";
@@ -61,7 +62,12 @@ describe("chatHelpers formatter", () => {
         type: "paragraph",
         lines: [
           [{ type: "text", text: "Harga beras naik, lalu stabil." }],
-          [{ type: "text", text: "Apakah berdampak? Ya! Perhatikan; rinciannya:" }],
+          [
+            {
+              type: "text",
+              text: "Apakah berdampak? Ya! Perhatikan; rinciannya:",
+            },
+          ],
         ],
       },
       {
@@ -126,6 +132,7 @@ describe("chatReducer", () => {
     limit: 10,
     remaining: 9,
     resetsAt: "2026-12-09T17:00:00.000Z",
+    unlimited: false,
   };
 
   it("handles full SSE streaming lifecycle", () => {
@@ -220,7 +227,8 @@ describe("chatReducer", () => {
     });
     state = chatReducer(state, {
       type: "STREAM_ERROR",
-      message: "Gagal menghasilkan jawaban. Kuota pertanyaanmu telah dikembalikan.",
+      message:
+        "Gagal menghasilkan jawaban. Kuota pertanyaanmu telah dikembalikan.",
       retryContent: "Ulang",
     });
     assert.equal(state.messages.length, 0);
@@ -236,5 +244,111 @@ describe("chatReducer", () => {
     });
     assert.equal(quota?.remaining, 0);
     assert.equal(extractRateLimitQuota(null), null);
+  });
+
+  it("reads a missing unlimited flag as false", () => {
+    const quota = extractRateLimitQuota({
+      used: 10,
+      limit: 10,
+      remaining: 0,
+      resetsAt: "2026-12-09T17:00:00.000Z",
+    });
+    assert.equal(quota?.unlimited, false);
+  });
+
+  it("never marks an unlimited quota as rate limited", () => {
+    const state = chatReducer(createInitialChatState(), {
+      type: "SYNC_QUOTA",
+      quota: { ...sampleQuota, remaining: 0, unlimited: true },
+    });
+    assert.equal(state.rateLimitedResetsAt, null);
+  });
+});
+
+describe("chat web search", () => {
+  it("groups citations by kind, reading a missing kind as a SourceArticle", () => {
+    const legacy = {
+      title: "Detik: BI Tahan Bunga",
+      url: "https://detik.com/1",
+    };
+    const source = {
+      kind: "SOURCE" as const,
+      title: "ANTARA: Rupiah",
+      url: "https://antaranews.com/2",
+    };
+    const web = {
+      kind: "WEB" as const,
+      title: "Kurs Rupiah Hari Ini",
+      url: "https://www.kontan.co.id/kurs",
+      siteName: "kontan.co.id",
+    };
+
+    assert.deepEqual(groupCitationsByKind([web, legacy, source]), {
+      sources: [legacy, source],
+      web: [web],
+    });
+    assert.deepEqual(groupCitationsByKind([legacy]), {
+      sources: [legacy],
+      web: [],
+    });
+    assert.deepEqual(groupCitationsByKind(null), { sources: [], web: [] });
+  });
+
+  function startSend() {
+    return chatReducer(createInitialChatState(), {
+      type: "SEND_START",
+      tempUserId: "tu1",
+      tempAssistantId: "ta1",
+      content: "Benarkah rupiah menguat?",
+      createdAt: "2026-12-14T05:00:00.000Z",
+    });
+  }
+
+  it("tracks the searching query and clears it on the first delta", () => {
+    let state = startSend();
+    assert.equal(state.searchingQuery, null);
+    state = chatReducer(state, {
+      type: "STREAM_SEARCHING",
+      query: "kurs rupiah",
+    });
+    assert.equal(state.searchingQuery, "kurs rupiah");
+    state = chatReducer(state, { type: "STREAM_DELTA", text: "Rupiah" });
+    assert.equal(state.searchingQuery, null);
+
+    // A search can also start after some text has streamed.
+    state = chatReducer(state, { type: "STREAM_SEARCHING", query: "BI rate" });
+    assert.equal(state.searchingQuery, "BI rate");
+    assert.equal(state.messages[1].content, "Rupiah");
+  });
+
+  it("clears the searching state on message_end and on error", () => {
+    let state = chatReducer(startSend(), {
+      type: "STREAM_SEARCHING",
+      query: "kurs rupiah",
+    });
+    state = chatReducer(state, {
+      type: "STREAM_END",
+      messageId: "a1",
+      createdAt: "2026-12-14T05:00:02.000Z",
+      quota: {
+        used: 1,
+        limit: 10,
+        remaining: 9,
+        resetsAt: "2026-12-14T17:00:00.000Z",
+        unlimited: false,
+      },
+    });
+    assert.equal(state.searchingQuery, null);
+
+    state = chatReducer(startSend(), {
+      type: "STREAM_SEARCHING",
+      query: "kurs rupiah",
+    });
+    state = chatReducer(state, {
+      type: "STREAM_ERROR",
+      message: "Gagal",
+      retryContent: "Benarkah rupiah menguat?",
+    });
+    assert.equal(state.searchingQuery, null);
   });
 });

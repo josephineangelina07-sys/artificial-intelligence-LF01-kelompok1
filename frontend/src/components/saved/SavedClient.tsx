@@ -208,8 +208,7 @@ export function SavedClient() {
   async function handleGuestLogin() {
     setSigningIn(true);
     setAuthError(null);
-    const nextPath =
-      activeTab === "history" ? "/saved?tab=history" : "/saved";
+    const nextPath = activeTab === "history" ? "/saved?tab=history" : "/saved";
     const res = await signInWithGoogle(nextPath);
     if (res.error) {
       setAuthError(res.error);
@@ -414,7 +413,9 @@ export function SavedClient() {
                           timestampLabel={`Disimpan ${formatWibTime(item.bookmarkedAt)}`}
                           bookmarkPending={pendingIds.has(item.id)}
                           className="motion-safe:odd:-rotate-[0.9deg] motion-safe:even:rotate-[0.9deg] motion-safe:hover:rotate-0 motion-safe:hover:-translate-y-1 motion-safe:focus-within:rotate-0"
-                          onToggleBookmark={() => handleToggleBookmarkItem(item)}
+                          onToggleBookmark={() =>
+                            handleToggleBookmarkItem(item)
+                          }
                         />
                       ))
                     : state.history.map((item) => (
@@ -426,7 +427,9 @@ export function SavedClient() {
                           timestampLabel={`Dibaca ${formatWibTime(item.lastReadAt)}`}
                           bookmarkPending={pendingIds.has(item.id)}
                           className="motion-safe:odd:-rotate-[0.9deg] motion-safe:even:rotate-[0.9deg] motion-safe:hover:rotate-0 motion-safe:hover:-translate-y-1 motion-safe:focus-within:rotate-0"
-                          onToggleBookmark={() => handleToggleBookmarkItem(item)}
+                          onToggleBookmark={() =>
+                            handleToggleBookmarkItem(item)
+                          }
                         />
                       ))}
                 </div>

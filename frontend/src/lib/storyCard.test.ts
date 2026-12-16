@@ -5,6 +5,7 @@ import {
   formatPublisherSummary,
   getBookmarkAriaLabel,
   isChatDeepLinkParam,
+  resolveCardTopic,
   resolveStorylineUpdateText,
 } from "./storyCard.ts";
 
@@ -192,6 +193,28 @@ describe("getBookmarkAriaLabel", () => {
 
   it("falls back to generic label when title is omitted or blank", () => {
     assert.equal(getBookmarkAriaLabel(false), "Simpan berita");
-    assert.equal(getBookmarkAriaLabel(true, "   "), "Hapus dari berita tersimpan");
+    assert.equal(
+      getBookmarkAriaLabel(true, "   "),
+      "Hapus dari berita tersimpan",
+    );
+  });
+});
+
+describe("resolveCardTopic", () => {
+  it("uses the Topic for a Digest Story", () => {
+    assert.deepEqual(
+      resolveCardTopic({
+        topic: { slug: "ekonomi", name: "Ekonomi" },
+        customTopic: null,
+      }),
+      { slug: "ekonomi", name: "Ekonomi" },
+    );
+  });
+
+  it("uses the Custom Topic subject for a Custom Digest Story", () => {
+    assert.deepEqual(
+      resolveCardTopic({ topic: null, customTopic: "Banjir Jakarta" }),
+      { slug: null, name: "Banjir Jakarta" },
+    );
   });
 });

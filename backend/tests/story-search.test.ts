@@ -253,11 +253,13 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
           slug: "teknologi",
           name: "Teknologi",
         },
+        customTopic: null,
         sourceCount: 1,
         sourceNames: [],
         imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-05T11:00:00.000Z",
+        factCheckSummary: null,
       });
 
       expect(res.body.data.items[1]).toEqual({
@@ -272,11 +274,13 @@ describe("Cross-Digest Story Search HTTP seam (GET /api/v1/stories)", () => {
           slug: "ekonomi",
           name: "Ekonomi",
         },
+        customTopic: null,
         sourceCount: 2,
         sourceNames: ["ANTARA", "Detik"],
         imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-01T10:00:00.000Z",
+        factCheckSummary: null,
       });
 
       expect(res.text).not.toContain(secretText);

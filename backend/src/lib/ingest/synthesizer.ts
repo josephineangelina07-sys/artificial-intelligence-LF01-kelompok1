@@ -21,9 +21,21 @@ import type {
   SynthesisArticleInput,
 } from "./openrouter.js";
 import { getPreviousWibDateStrings } from "../wib.js";
+import { storyDateOf } from "../storyCard.js";
 
 // Sized with a per-Topic cap as a cost guardrail. The timeout leaves room for
 // openai SDK's retry-after waits on transient 429/5xx responses.
+/**
+ * Topic label for synthesis logs: a canonical slug, or `custom` for a Custom
+ * Digest, whose subject is never logged.
+ */
+export type SynthesisLogTopic = CanonicalTopicSlug | "custom";
+
+/** What validating synthesized Stories needs to know about an input article. */
+export interface SynthesisSourceRef {
+  sourceName: string;
+}
+
 export const DEFAULT_LLM_TIMEOUT_MS = 120_000;
 export const DEFAULT_MAX_ARTICLES_PER_TOPIC = 20;
 export const DEFAULT_MAX_GENERAL_ARTICLES = 60;
@@ -203,7 +215,7 @@ interface ValidatedStoryOutput {
 export function normalizeStoryBrief(
   raw: z.infer<typeof storyBriefSchema>,
   logger?: Logger,
-  topicSlug?: CanonicalTopicSlug,
+  topicSlug?: SynthesisLogTopic,
 ): StoryBrief {
   let highlights = raw.highlights.map((item) => ({
     heading: item.heading.replace(/:+$/, "").trim() || item.heading,
@@ -503,14 +515,14 @@ async function classifyGeneralArticles(
 }
 
 interface StoryValidationContext {
-  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>;
+  chunkArticlesById: ReadonlyMap<string, SynthesisSourceRef>;
   allowedCandidateIds: ReadonlySet<string>;
   existingStoriesById: ReadonlyMap<string, ExistingStoryInput>;
   claimedIds: Set<string>;
   claimedCandidateIds: Set<string>;
   claimedMergeIds: Set<string>;
   logger: Logger;
-  topicSlug: CanonicalTopicSlug;
+  topicSlug: SynthesisLogTopic;
 }
 
 function normalizePublisherName(name: string): string {
@@ -529,7 +541,7 @@ function filterPerspectiveComparison(
   entries: ReadonlyArray<{ sourceName: string; angle: string }>,
   allowedPublishers: ReadonlySet<string>,
   logger: Logger,
-  topicSlug: CanonicalTopicSlug,
+  topicSlug: SynthesisLogTopic,
 ): Array<{ sourceName: string; angle: string }> {
   const kept: Array<{ sourceName: string; angle: string }> = [];
   const droppedPublishers: string[] = [];
@@ -756,13 +768,13 @@ function sanitizeSynthesizedStory(
   };
 }
 
-function validateSynthesisStories(
+export function validateSynthesisStories(
   raw: string,
-  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
+  chunkArticlesById: ReadonlyMap<string, SynthesisSourceRef>,
   allowedCandidateIds: ReadonlySet<string>,
   existingStoriesById: ReadonlyMap<string, ExistingStoryInput>,
   logger: Logger,
-  topicSlug: CanonicalTopicSlug,
+  topicSlug: SynthesisLogTopic,
 ):
   | { ok: true; stories: ValidatedStoryOutput[] }
   | { ok: false; reason: string } {
@@ -849,7 +861,7 @@ async function loadStorylineCandidates(
   const summaryLimit = Math.max(0, options.maxSummaryChars);
   return rows.map((row) => ({
     id: row.id,
-    digestDate: row.digest.digestDate,
+    digestDate: storyDateOf(row),
     title: row.title,
     summary: row.summary.slice(0, summaryLimit),
   }));
@@ -997,7 +1009,7 @@ interface PersistStoryContext {
 
 function publisherNamesOf(
   articleIds: readonly string[],
-  chunkArticlesById: ReadonlyMap<string, PersistedIngestArticle>,
+  chunkArticlesById: ReadonlyMap<string, SynthesisSourceRef>,
 ): string[] {
   return articleIds.flatMap((id) => {
     const name = chunkArticlesById.get(id)?.sourceName;

@@ -1,13 +1,17 @@
 "use client";
 
 import type { Quota } from "@/lib/api";
+import { formatQuotaBadgeText, hasQuotaFor } from "@/lib/quota";
 
 interface QuotaBadgeProps {
   quota: Quota;
+  /** Units the next action costs: 1 for a chat question, more for a FactCheck. */
+  cost?: number;
 }
 
-export function QuotaBadge({ quota }: QuotaBadgeProps) {
-  const isExhausted = quota.remaining <= 0;
+export function QuotaBadge({ quota, cost = 1 }: QuotaBadgeProps) {
+  // Unlimited (developer) quotas are never exhausted, so stay neutral.
+  const isExhausted = !hasQuotaFor(quota, cost);
 
   return (
     <span
@@ -17,7 +21,7 @@ export function QuotaBadge({ quota }: QuotaBadgeProps) {
           : "border border-line bg-paper text-ink"
       }`}
     >
-      Sisa {quota.remaining}/{quota.limit}
+      {formatQuotaBadgeText(quota)}
     </span>
   );
 }

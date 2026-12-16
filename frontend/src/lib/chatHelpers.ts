@@ -1,8 +1,8 @@
 import type { ChatMessage, Citation, Quota } from "./api/types.ts";
+import { hasQuotaFor } from "./quota.ts";
 
 export type InlineRun =
-  | { type: "text"; text: string }
-  | { type: "strong"; text: string };
+  { type: "text"; text: string } | { type: "strong"; text: string };
 
 export type ChatBlock =
   | { type: "paragraph"; lines: InlineRun[][] }
@@ -142,6 +142,29 @@ export function parseChatBlocks(raw: string): ChatBlock[] {
   return blocks;
 }
 
+export interface GroupedCitations {
+  sources: Citation[];
+  web: Citation[];
+}
+
+/**
+ * Splits citations into SourceArticle and web groups, keeping their order.
+ * A citation without `kind` (saved before web search) is a SourceArticle.
+ */
+export function groupCitationsByKind(
+  citations: readonly Citation[] | null,
+): GroupedCitations {
+  const grouped: GroupedCitations = { sources: [], web: [] };
+  for (const citation of citations ?? []) {
+    if (citation.kind === "WEB") {
+      grouped.web.push(citation);
+    } else {
+      grouped.sources.push(citation);
+    }
+  }
+  return grouped;
+}
+
 export interface ChatUiMessage extends ChatMessage {
   status?: "streaming" | "aborted" | "saved";
   statusNote?: string;
@@ -155,6 +178,8 @@ export interface ChatState {
   quota: Quota | null;
   isStreaming: boolean;
   receivedFirstDelta: boolean;
+  /** The agent's current web search query; cleared once answer text arrives. */
+  searchingQuery: string | null;
   streamError: { message: string; retryContent: string } | null;
   rateLimitedResetsAt: string | null;
   abortedNotice: string | null;
@@ -169,6 +194,7 @@ export function createInitialChatState(): ChatState {
     quota: null,
     isStreaming: false,
     receivedFirstDelta: false,
+    searchingQuery: null,
     streamError: null,
     rateLimitedResetsAt: null,
     abortedNotice: null,
@@ -196,6 +222,7 @@ export type ChatAction =
       userMessageId: string;
       assistantMessageId: string;
     }
+  | { type: "STREAM_SEARCHING"; query: string }
   | { type: "STREAM_DELTA"; text: string }
   | { type: "STREAM_SOURCES"; citations: Citation[] }
   | {
@@ -232,8 +259,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         threadId: action.threadId,
         messages: action.messages.map((m) => ({ ...m, status: "saved" })),
         quota: action.quota,
-        rateLimitedResetsAt:
-          action.quota.remaining <= 0 ? action.quota.resetsAt : null,
+        rateLimitedResetsAt: hasQuotaFor(action.quota)
+          ? null
+          : action.quota.resetsAt,
       };
 
     case "LOAD_ERROR":
@@ -267,6 +295,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         messages: [...state.messages, userMsg, assistantMsg],
         isStreaming: true,
         receivedFirstDelta: false,
+        searchingQuery: null,
         streamError: null,
         abortedNotice: null,
       };
@@ -288,6 +317,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, messages };
     }
 
+    case "STREAM_SEARCHING":
+      return { ...state, searchingQuery: action.query };
+
     case "STREAM_DELTA": {
       const messages = state.messages.slice();
       const lastIdx = messages.length - 1;
@@ -297,7 +329,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           content: messages[lastIdx].content + action.text,
         };
       }
-      return { ...state, messages, receivedFirstDelta: true };
+      return {
+        ...state,
+        messages,
+        receivedFirstDelta: true,
+        searchingQuery: null,
+      };
     }
 
     case "STREAM_SOURCES": {
@@ -333,8 +370,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         quota: action.quota,
         isStreaming: false,
         receivedFirstDelta: false,
-        rateLimitedResetsAt:
-          action.quota.remaining <= 0 ? action.quota.resetsAt : null,
+        searchingQuery: null,
+        rateLimitedResetsAt: hasQuotaFor(action.quota)
+          ? null
+          : action.quota.resetsAt,
       };
     }
 
@@ -354,6 +393,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           messages,
           isStreaming: false,
           receivedFirstDelta: false,
+          searchingQuery: null,
         };
       }
 
@@ -362,6 +402,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         messages: removeLastPendingPair(state.messages),
         isStreaming: false,
         receivedFirstDelta: false,
+        searchingQuery: null,
         abortedNotice: "Permintaan dibatalkan (kuota dikembalikan).",
       };
     }
@@ -372,6 +413,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         messages: removeLastPendingPair(state.messages),
         isStreaming: false,
         receivedFirstDelta: false,
+        searchingQuery: null,
         streamError: {
           message: action.message,
           retryContent: action.retryContent,
@@ -384,6 +426,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         messages: removeLastPendingPair(state.messages),
         isStreaming: false,
         receivedFirstDelta: false,
+        searchingQuery: null,
         quota: action.quota ?? state.quota,
         rateLimitedResetsAt:
           action.quota?.resetsAt ??
@@ -396,8 +439,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...state,
         quota: action.quota,
-        rateLimitedResetsAt:
-          action.quota.remaining <= 0 ? action.quota.resetsAt : null,
+        rateLimitedResetsAt: hasQuotaFor(action.quota)
+          ? null
+          : action.quota.resetsAt,
       };
 
     default:
@@ -421,6 +465,7 @@ export function extractRateLimitQuota(details: unknown): Quota | null {
       limit: candidate.limit,
       remaining: candidate.remaining,
       resetsAt: candidate.resetsAt,
+      unlimited: candidate.unlimited === true,
     };
   }
   return null;

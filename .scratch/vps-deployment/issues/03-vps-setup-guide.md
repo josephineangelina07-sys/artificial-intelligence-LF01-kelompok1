@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Guide covers: installing Docker Engine and the Compose plugin; creating a non-root deploy user in the `docker` group; generating a dedicated deploy SSH key pair and installing the public key; firewall allowing only SSH, 80 and 443; creating the deploy directory.
 - [x] Guide lists every key of the backend env file with its production value or source: `CORS_ORIGIN` = public origin, `ENABLE_IN_PROCESS_CRON=false`, `TRUST_PROXY` (finalised in ticket 06), the PgBouncer `DATABASE_URL`, and a separate `DIRECT_DATABASE_URL` (Supabase direct/session connection on 5432, used only for migrations). It also states that env files are never committed.
@@ -12,7 +12,7 @@
 - [x] Guide covers pointing the domain's DNS A/AAAA record at the VPS before the first deploy, so Caddy can obtain a certificate.
 - [x] Guide includes a first manual smoke run: start the stack from ticket 02 on the VPS by hand and see the health endpoint answer over HTTPS.
 - [x] Linked from `README.md` and `docs/dev-setup.md`.
-- [ ] (Human) The guide is executed on the real VPS and the manual smoke run succeeds. Note any corrections back into the guide.
+- [x] (Human) The guide is executed on the real VPS and the manual smoke run succeeds. Note any corrections back into the guide.
 
 ## Comments
 
@@ -22,3 +22,4 @@
 - Ticket 03 criterion 2 says `TRUST_PROXY` is finalised in "ticket 05"; it is actually ticket 06. The guide links 06 and uses placeholder `2`.
 - `INGEST_API_URL` is listed as a secret because the existing daily-ingest workflow reads `secrets.INGEST_API_URL`; public Supabase values are listed as variables (secrets also work).
 - Not verified: Supabase connection-string hostnames/formats (no web access used; guide points to the Connect dialog and does not invent hostnames), the claim that the direct host is IPv6-only without the add-on, and the Docker apt / ufw / sshd commands (written from the official docs, not run). The human run-through should confirm them.
+- Run on the real VPS (2026-12-10); the smoke run passed. Corrections added to the guide: unquoted env values, `P3018` on an already-changed schema, `sed -i` on the env symlinks, Windows `ssh-keyscan`, Supabase redirect URLs. SSH hardening (guide 1.4) has not been applied on the server yet.

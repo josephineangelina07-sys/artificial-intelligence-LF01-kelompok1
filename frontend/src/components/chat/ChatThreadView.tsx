@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { ErrorBanner } from "@/components/feedback/SystemStates";
 import { buildLoginUrl } from "@/lib/authRedirect";
+import { hasQuotaFor } from "@/lib/quota";
 import { buildStoryChatUrl } from "@/lib/storyCard";
 import { formatWibTime } from "@/lib/wib";
 import { ChatMessageBubble } from "./ChatMessageBubble";
@@ -38,10 +39,9 @@ export function ChatThreadView({
   const { state, isLoading, reloadThread, sendMessage, stopStreaming } = chat;
   const isQuotaExhausted =
     state.rateLimitedResetsAt !== null ||
-    (state.quota !== null && state.quota.remaining <= 0);
+    (state.quota !== null && !hasQuotaFor(state.quota));
 
-  const lastMessageContent =
-    state.messages[state.messages.length - 1]?.content;
+  const lastMessageContent = state.messages[state.messages.length - 1]?.content;
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -151,8 +151,14 @@ export function ChatThreadView({
             </div>
           </div>
         ) : (
-          state.messages.map((msg) => (
-            <ChatMessageBubble key={msg.id} message={msg} />
+          state.messages.map((msg, idx) => (
+            <ChatMessageBubble
+              key={msg.id}
+              message={msg}
+              isSearching={
+                chat.isSearching && idx === state.messages.length - 1
+              }
+            />
           ))
         )}
 
@@ -203,7 +209,9 @@ export function ChatThreadView({
             value={input}
             maxLength={2000}
             disabled={
-              state.isStreaming || isQuotaExhausted || status !== "authenticated"
+              state.isStreaming ||
+              isQuotaExhausted ||
+              status !== "authenticated"
             }
             onChange={(e) => setInput(e.target.value)}
             placeholder="Tanya soal berita ini"

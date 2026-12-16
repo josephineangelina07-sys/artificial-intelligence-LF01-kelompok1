@@ -17,7 +17,8 @@ import { getTopicTheme } from "@/lib/topicTheme";
 
 interface StoryThumbnailProps {
   imageUrl: string | null;
-  topicSlug: TopicSlug;
+  /** Null for a Custom Topic, which gets the generic icon. */
+  topicSlug: TopicSlug | null;
   topicName: string;
   aspectClass?: string;
   priority?: boolean;
@@ -29,7 +30,7 @@ function TopicPlateIcon({
   slug,
   size,
 }: {
-  slug: TopicSlug;
+  slug: TopicSlug | null;
   size: number;
 }) {
   const props = {

@@ -417,6 +417,7 @@ describe("Auth and Users HTTP seam", () => {
         used: 0,
         limit: 15,
         remaining: 15,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
     });
@@ -455,6 +456,7 @@ describe("Auth and Users HTTP seam", () => {
         used: 6,
         limit: 15,
         remaining: 9,
+        unlimited: false,
         resetsAt: "2026-12-04T17:00:00.000Z",
       });
     });
@@ -493,6 +495,7 @@ describe("Auth and Users HTTP seam", () => {
           used: 8,
           limit: 20,
           remaining: 12,
+          unlimited: false,
           resetsAt: "2026-12-03T17:00:00.000Z",
         });
       } finally {
@@ -520,6 +523,7 @@ describe("Auth and Users HTTP seam", () => {
         used: 8,
         limit: 5,
         remaining: 0,
+        unlimited: false,
         resetsAt: "2026-12-03T17:00:00.000Z",
       });
     });

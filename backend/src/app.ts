@@ -5,9 +5,43 @@ import type { PrismaClient } from "./generated/prisma/client.js";
 import { createDefaultAuthVerifier, type AuthVerifier } from "./lib/auth.js";
 import {
   createDefaultStoryChatAgent,
+  parseChatMaxWebSearches,
   type StoryChatAgent,
 } from "./lib/chat/openrouter.js";
 import { ok } from "./lib/envelope.js";
+import {
+  parseFactCheckMaxTokens,
+  parseFactCheckProviderIgnore,
+  parseFactCheckProviderOrder,
+  parseFactCheckQuotaCost,
+  parseStandaloneFactCheckMaxTextChars,
+  parseStandaloneFactCheckQuotaCost,
+  parseStandaloneFactCheckRetentionDays,
+  parseFactCheckRecheckCooldownHours,
+  parseFactCheckStanceBatchSize,
+  parseFactCheckStanceMaxTokens,
+  parseFactCheckStanceModel,
+  parseTavilyApiKey,
+  type FactCheckProviderRouting,
+} from "./lib/factCheck/config.js";
+import {
+  createDefaultFactChecker,
+  type FactChecker,
+} from "./lib/factCheck/openrouter.js";
+import {
+  createDefaultStanceLabeller,
+  type StanceLabeller,
+} from "./lib/factCheck/stanceLabeller.js";
+import {
+  createTavilyWebSearcher,
+  type WebSearcher,
+} from "./lib/factCheck/tavily.js";
+import {
+  createTavilyPageExtractor,
+  type PageExtractor,
+} from "./lib/factCheck/tavilyExtract.js";
+import type { CustomFactCheckConfig } from "./lib/factCheck/standalone.js";
+import { createCustomFactChecksRouter } from "./routes/customFactChecks.js";
 import {
   createPerMinuteRateLimiter,
   DEFAULT_INGEST_RATE_LIMIT_PER_MINUTE,
@@ -31,7 +65,10 @@ import {
   parseMaxGeneralArticles,
 } from "./lib/ingest/synthesizer.js";
 import { createLogger, type Logger } from "./lib/logger.js";
-import { parseDailyQuotaLimit } from "./lib/quota.js";
+import {
+  parseDailyQuotaLimit,
+  parseUnlimitedQuotaEmails,
+} from "./lib/quota.js";
 import { createAuthMiddleware } from "./middleware/auth.js";
 import {
   createErrorHandler,
@@ -39,11 +76,21 @@ import {
 } from "./middleware/errorHandler.js";
 import { createBookmarksRouter } from "./routes/bookmarks.js";
 import { createStoryChatRouter } from "./routes/chat.js";
+import { createStoryFactCheckRouter } from "./routes/factChecks.js";
 import { createDigestRouter } from "./routes/digest.js";
 import { createInternalRouter } from "./routes/internal.js";
 import { createHistoryRouter } from "./routes/history.js";
 import { createStoriesRouter } from "./routes/stories.js";
 import { createUsersRouter } from "./routes/users.js";
+import { createCustomDigestsRouter } from "./routes/customDigests.js";
+import {
+  readCustomDigestConfigFromEnv,
+  type CustomDigestConfig,
+} from "./lib/customDigest/config.js";
+import {
+  createDefaultCustomTopicSynthesizer,
+  type CustomTopicSynthesizer,
+} from "./lib/ingest/openrouter.js";
 
 export const DEFAULT_CORS_ORIGIN = "http://localhost:3005";
 
@@ -53,13 +100,44 @@ export interface AppDeps {
   logger?: Logger;
   authVerifier?: AuthVerifier;
   dailyQuotaLimit?: number;
+  /**
+   * Users whose verified email is listed skip DailyQuota. Build it with
+   * `parseUnlimitedQuotaEmails`; unset reads `UNLIMITED_QUOTA_EMAILS`.
+   */
+  unlimitedQuotaEmails?: ReadonlySet<string>;
+  /** Unset reads `FACT_CHECK_RECHECK_COOLDOWN_HOURS`. */
+  factCheckRecheckCooldownHours?: number;
+  /** Unset reads `FACT_CHECK_QUOTA_COST`. */
+  factCheckQuotaCost?: number;
+  /**
+   * `max_tokens` for the default stance labeller; unset reads
+   * `FACT_CHECK_STANCE_MAX_TOKENS`. Ignored when `stanceLabeller` is given.
+   */
+  factCheckStanceMaxTokens?: number;
   now?: () => Date;
   ingestSecret?: string;
   feedRegistry?: readonly FeedConfig[];
   rssFetcher?: RssFetcher;
   articleExtractor?: ArticleExtractor;
   storySynthesizer?: StorySynthesizer;
+  customTopicSynthesizer?: CustomTopicSynthesizer;
+  /** Unset reads the `CUSTOM_DIGEST_*` environment variables. */
+  customDigestConfig?: CustomDigestConfig;
   storyChatAgent?: StoryChatAgent;
+  factChecker?: FactChecker;
+  stanceLabeller?: StanceLabeller;
+  /**
+   * `null` switches FactCheck and chat web search off; unset reads
+   * `TAVILY_API_KEY`.
+   */
+  webSearcher?: WebSearcher | null;
+  /**
+   * `null` switches Custom FactChecks of a URL off (pasted text still works);
+   * unset reads `TAVILY_API_KEY`.
+   */
+  pageExtractor?: PageExtractor | null;
+  /** Unset reads the `STANDALONE_FACT_CHECK_*` environment variables. */
+  customFactCheckConfig?: CustomFactCheckConfig;
   ingestConfig?: IngestConfig;
   rateLimits?: RateLimitConfig;
   /** Value for Express's `trust proxy` setting; off by default. */
@@ -74,6 +152,9 @@ export function createApp(deps: AppDeps): Express {
   const dailyQuotaLimit =
     deps.dailyQuotaLimit ??
     parseDailyQuotaLimit(process.env["DAILY_QUOTA_LIMIT"]);
+  const unlimitedQuotaEmails =
+    deps.unlimitedQuotaEmails ??
+    parseUnlimitedQuotaEmails(process.env["UNLIMITED_QUOTA_EMAILS"]);
   const resolvedIngestConfig: IngestConfig = {
     ...deps.ingestConfig,
     maxArticlesPerTopic:
@@ -83,6 +164,19 @@ export function createApp(deps: AppDeps): Express {
       deps.ingestConfig?.maxGeneralArticles ??
       parseMaxGeneralArticles(process.env["INGEST_MAX_GENERAL_ARTICLES"]),
   };
+  const tavilyApiKey = parseTavilyApiKey(process.env["TAVILY_API_KEY"]);
+  const webSearcher =
+    deps.webSearcher !== undefined
+      ? deps.webSearcher
+      : tavilyApiKey
+        ? createTavilyWebSearcher(tavilyApiKey)
+        : null;
+  const pageExtractor =
+    deps.pageExtractor !== undefined
+      ? deps.pageExtractor
+      : tavilyApiKey
+        ? createTavilyPageExtractor(tavilyApiKey)
+        : null;
   const now = deps.now ?? (() => new Date());
   const { requireAuth, optionalAuth } = createAuthMiddleware({
     prisma: deps.prisma,
@@ -119,6 +213,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/api/v1/bookmarks", publicRateLimiter);
   app.use("/api/v1/history", publicRateLimiter);
   app.use("/api/v1/users", publicRateLimiter);
+  app.use("/api/v1/custom-digests", publicRateLimiter);
   app.post("/api/v1/internal/ingest", ingestRateLimiter);
   app.get("/api/v1/internal/ingest/:runId", publicRateLimiter);
 
@@ -162,9 +257,73 @@ export function createApp(deps: AppDeps): Express {
       prisma: deps.prisma,
       requireAuth,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       now,
       storyChatAgent:
-        deps.storyChatAgent ?? createDefaultStoryChatAgent(logger),
+        deps.storyChatAgent ??
+        createDefaultStoryChatAgent(logger, {
+          webSearcher,
+          maxWebSearches: parseChatMaxWebSearches(
+            process.env["CHAT_MAX_WEB_SEARCHES"],
+          ),
+        }),
+      logger,
+    }),
+  );
+
+  // Read only by the default FactCheck adapters below.
+  const factCheckProviderRouting = (): FactCheckProviderRouting => ({
+    order: parseFactCheckProviderOrder(
+      process.env["OPENROUTER_FACT_CHECK_PROVIDER_ORDER"],
+    ),
+    ignore: parseFactCheckProviderIgnore(
+      process.env["OPENROUTER_FACT_CHECK_PROVIDER_IGNORE"],
+    ),
+  });
+
+  const factChecker =
+    deps.factChecker ??
+    createDefaultFactChecker({
+      maxTokens: parseFactCheckMaxTokens(process.env["FACT_CHECK_MAX_TOKENS"]),
+      logger,
+      providerRouting: factCheckProviderRouting(),
+    });
+  const stanceLabeller =
+    deps.stanceLabeller ??
+    createDefaultStanceLabeller({
+      maxTokens:
+        deps.factCheckStanceMaxTokens ??
+        parseFactCheckStanceMaxTokens(
+          process.env["FACT_CHECK_STANCE_MAX_TOKENS"],
+        ),
+      batchSize: parseFactCheckStanceBatchSize(
+        process.env["FACT_CHECK_STANCE_BATCH_SIZE"],
+      ),
+      model: parseFactCheckStanceModel(process.env["FACT_CHECK_STANCE_MODEL"]),
+      logger,
+      providerRouting: factCheckProviderRouting(),
+    });
+
+  app.use(
+    "/api/v1/stories",
+    createStoryFactCheckRouter({
+      prisma: deps.prisma,
+      requireAuth,
+      optionalAuth,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      recheckCooldownHours:
+        deps.factCheckRecheckCooldownHours ??
+        parseFactCheckRecheckCooldownHours(
+          process.env["FACT_CHECK_RECHECK_COOLDOWN_HOURS"],
+        ),
+      quotaCost:
+        deps.factCheckQuotaCost ??
+        parseFactCheckQuotaCost(process.env["FACT_CHECK_QUOTA_COST"]),
+      now,
+      factChecker,
+      stanceLabeller,
+      webSearcher,
       logger,
     }),
   );
@@ -172,13 +331,13 @@ export function createApp(deps: AppDeps): Express {
   app.use(
     "/api/v1/bookmarks",
     requireAuth,
-    createBookmarksRouter({ prisma: deps.prisma }),
+    createBookmarksRouter({ prisma: deps.prisma, now }),
   );
 
   app.use(
     "/api/v1/history",
     requireAuth,
-    createHistoryRouter({ prisma: deps.prisma }),
+    createHistoryRouter({ prisma: deps.prisma, now }),
   );
 
   app.use(
@@ -187,7 +346,54 @@ export function createApp(deps: AppDeps): Express {
     createUsersRouter({
       prisma: deps.prisma,
       dailyQuotaLimit,
+      unlimitedQuotaEmails,
       now,
+    }),
+  );
+
+  app.use(
+    "/api/v1/fact-checks",
+    createCustomFactChecksRouter({
+      prisma: deps.prisma,
+      logger,
+      requireAuth,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      webSearcher,
+      pageExtractor,
+      factChecker,
+      stanceLabeller,
+      now,
+      config: deps.customFactCheckConfig ?? {
+        quotaCost: parseStandaloneFactCheckQuotaCost(
+          process.env["STANDALONE_FACT_CHECK_QUOTA_COST"],
+        ),
+        maxTextChars: parseStandaloneFactCheckMaxTextChars(
+          process.env["STANDALONE_FACT_CHECK_MAX_TEXT_CHARS"],
+        ),
+        retentionDays: parseStandaloneFactCheckRetentionDays(
+          process.env["STANDALONE_FACT_CHECK_RETENTION_DAYS"],
+        ),
+      },
+    }),
+  );
+
+  app.use(
+    "/api/v1/custom-digests",
+    createCustomDigestsRouter({
+      prisma: deps.prisma,
+      logger,
+      requireAuth,
+      dailyQuotaLimit,
+      unlimitedQuotaEmails,
+      webSearcher,
+      articleExtractor:
+        deps.articleExtractor ?? createReadabilityArticleExtractor(),
+      customTopicSynthesizer:
+        deps.customTopicSynthesizer ??
+        createDefaultCustomTopicSynthesizer(logger),
+      now,
+      config: deps.customDigestConfig ?? readCustomDigestConfigFromEnv(),
     }),
   );
 

@@ -12,7 +12,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useBookmarkToggle } from "@/lib/useBookmarkToggle";
-import { isChatDeepLinkParam } from "@/lib/storyCard";
+import { isChatDeepLinkParam, resolveCardTopic } from "@/lib/storyCard";
 import {
   estimateReadingSeconds,
   getHeroPhotoAttribution,
@@ -23,6 +23,7 @@ import { formatWibShortDate, formatWibTime } from "@/lib/wib";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ChatSheet } from "@/components/chat/ChatSheet";
 import { EmptyState, ErrorBanner } from "@/components/feedback/SystemStates";
+import { FactCheckSection } from "./FactCheckSection";
 import { EditorialBriefSection } from "./EditorialBriefSection";
 import { ReadingRuler } from "./ReadingRuler";
 import { SourcePressSection } from "./SourcePressSection";
@@ -143,11 +144,13 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
   const isLoading = status === "loading" || state.loadedKey !== fetchKey;
   const story = state.story;
   const hasStoryline =
-    story !== null && (story.previousStory !== null || story.nextStory !== null);
+    story !== null &&
+    (story.previousStory !== null || story.nextStory !== null);
   const resolvedBrief = story ? resolveStoryBrief(story) : null;
   const readingTime = story ? estimateReadingSeconds(story) : null;
   const heroCaptionSource = story ? getHeroPhotoAttribution(story) : null;
-  const theme = story ? getTopicTheme(story.topic.slug) : null;
+  const cardTopic = story ? resolveCardTopic(story) : null;
+  const theme = cardTopic ? getTopicTheme(cardTopic.slug) : null;
   const hasReadingSheetContent =
     story !== null &&
     ((Boolean(story.whatsNew) && hasStoryline) || resolvedBrief !== null);
@@ -278,7 +281,7 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
                         theme ? { backgroundColor: theme.dot } : undefined
                       }
                     />
-                    <span>{story.topic.name}</span>
+                    <span>{cardTopic?.name}</span>
                   </span>
 
                   <span
@@ -330,6 +333,10 @@ export function StoryDetailClient({ storyId }: StoryDetailClientProps) {
                 </div>
               ) : null}
 
+              <FactCheckSection
+                storyId={story.id}
+                isPrivate={story.topic === null}
+              />
               <SourcePressSection
                 articles={story.sourceArticles}
                 perspectives={story.perspectiveComparison}

@@ -40,10 +40,7 @@ export function AuthField({
   const isPassword = type === "password";
   const resolvedType = isPassword ? (showPassword ? "text" : "password") : type;
 
-  const describedBy = [
-    error ? errorId : null,
-    helperText ? helperId : null,
-  ]
+  const describedBy = [error ? errorId : null, helperText ? helperId : null]
     .filter(Boolean)
     .join(" ");
 

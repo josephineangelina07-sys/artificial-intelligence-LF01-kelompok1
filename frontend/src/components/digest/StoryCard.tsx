@@ -6,10 +6,12 @@ import type { StoryCard as StoryCardType } from "@/lib/api";
 import {
   buildStoryChatUrl,
   formatPublisherSummary,
+  resolveCardTopic,
   resolveStorylineUpdateText,
 } from "@/lib/storyCard";
 import { getTopicTheme, type TopicTheme } from "@/lib/topicTheme";
 import { formatWibShortDate, formatWibTime } from "@/lib/wib";
+import { AssessmentBadgeLink } from "@/components/story/AssessmentBadge";
 import { BookmarkButton } from "./BookmarkButton";
 import { SourceChip } from "./SourceChip";
 import { StoryThumbnail } from "./StoryThumbnail";
@@ -62,7 +64,8 @@ export function StoryCard({
   onToggleBookmark,
 }: StoryCardProps) {
   const HeadingTag = headingAs;
-  const theme = getTopicTheme(story.topic.slug);
+  const cardTopic = resolveCardTopic(story);
+  const theme = getTopicTheme(cardTopic.slug);
   const maxVisiblePublishers =
     variant === "brief" ? 1 : variant === "grid" ? 2 : 3;
   const publishers = formatPublisherSummary(
@@ -71,6 +74,16 @@ export function StoryCard({
     maxVisiblePublishers,
   );
   const timeText = timestampLabel ?? formatWibTime(story.updatedAt);
+  // Own line under the headline: the meta rows share width with the bookmark
+  // and would squeeze the Topic label on narrow phones.
+  const assessmentBadge = story.factCheckSummary ? (
+    <div className="mt-2">
+      <AssessmentBadgeLink
+        storyId={story.id}
+        summary={story.factCheckSummary}
+      />
+    </div>
+  ) : null;
   const storylineUpdateText =
     variant !== "compact"
       ? resolveStorylineUpdateText(story.whatsNew, story.continuesFrom)
@@ -86,8 +99,8 @@ export function StoryCard({
           <div className="relative p-3.5 pb-0 lg:p-4 lg:pb-0">
             <StoryThumbnail
               imageUrl={story.imageUrl}
-              topicSlug={story.topic.slug}
-              topicName={story.topic.name}
+              topicSlug={cardTopic.slug}
+              topicName={cardTopic.name}
               aspectClass="aspect-[16/9]"
               priority={priority}
               className="rounded-[20px]"
@@ -105,7 +118,7 @@ export function StoryCard({
           <div className="flex flex-1 flex-col p-5 pt-4 lg:p-7 lg:pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <TopicBadge name={story.topic.name} theme={theme} />
+                <TopicBadge name={cardTopic.name} theme={theme} />
                 {publishers.totalCount >= 2 ? (
                   <span
                     className="inline-flex items-center rounded-full bg-white/85 px-2.5 py-1 font-mono text-xs font-medium leading-none"
@@ -134,6 +147,8 @@ export function StoryCard({
                 {story.title}
               </Link>
             </HeadingTag>
+
+            {assessmentBadge}
 
             <p className="mt-3 line-clamp-3 max-w-[66ch] text-left text-[15.5px] leading-[1.58] text-ink/85 lg:text-[16.5px] lg:leading-[1.6]">
               {story.summary}
@@ -193,8 +208,8 @@ export function StoryCard({
         >
           <StoryThumbnail
             imageUrl={story.imageUrl}
-            topicSlug={story.topic.slug}
-            topicName={story.topic.name}
+            topicSlug={cardTopic.slug}
+            topicName={cardTopic.name}
             aspectClass="w-[88px] h-[82px] lg:w-[114px] lg:h-[96px]"
             compact
             className="mt-0.5 shrink-0 self-start rounded-[14px]"
@@ -203,7 +218,7 @@ export function StoryCard({
           <div className="flex min-w-0 flex-1 flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <TopicBadge name={story.topic.name} theme={theme} />
+                <TopicBadge name={cardTopic.name} theme={theme} />
                 <BookmarkButton
                   isBookmarked={story.isBookmarked}
                   storyTitle={story.title}
@@ -221,6 +236,8 @@ export function StoryCard({
                   {story.title}
                 </Link>
               </HeadingTag>
+
+              {assessmentBadge}
 
               {storylineUpdateText !== null ? (
                 <p className="mt-1.5 truncate text-left text-[13.5px] leading-[19px] text-ink-soft">
@@ -256,8 +273,8 @@ export function StoryCard({
         <div className="tactile-card-surface relative flex items-stretch gap-3.5 rounded-[22px] border border-line bg-card p-4 hover:border-line-strong focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
           <StoryThumbnail
             imageUrl={story.imageUrl}
-            topicSlug={story.topic.slug}
-            topicName={story.topic.name}
+            topicSlug={cardTopic.slug}
+            topicName={cardTopic.name}
             aspectClass="w-[84px] h-[78px] lg:w-[112px] lg:h-[96px]"
             compact
             className="mt-0.5 shrink-0 self-start rounded-[14px]"
@@ -266,7 +283,7 @@ export function StoryCard({
           <div className="flex min-w-0 flex-1 flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-1.5">
-                <TopicBadge name={story.topic.name} theme={theme} />
+                <TopicBadge name={cardTopic.name} theme={theme} />
                 <BookmarkButton
                   isBookmarked={story.isBookmarked}
                   storyTitle={story.title}
@@ -284,6 +301,8 @@ export function StoryCard({
                   {story.title}
                 </Link>
               </HeadingTag>
+
+              {assessmentBadge}
 
               {storylineUpdateText !== null ? (
                 <p className="mt-1.5 truncate text-left text-[13px] leading-[18px] text-ink-soft">
@@ -317,8 +336,8 @@ export function StoryCard({
           <div className="relative p-3 pb-0">
             <StoryThumbnail
               imageUrl={story.imageUrl}
-              topicSlug={story.topic.slug}
-              topicName={story.topic.name}
+              topicSlug={cardTopic.slug}
+              topicName={cardTopic.name}
               aspectClass="aspect-[16/10]"
               className="rounded-[18px]"
             />
@@ -335,7 +354,7 @@ export function StoryCard({
           <div className="flex flex-1 flex-col p-5 pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <TopicBadge name={story.topic.name} theme={theme} />
+                <TopicBadge name={cardTopic.name} theme={theme} />
                 {publishers.totalCount >= 2 ? (
                   <span
                     className="inline-flex items-center rounded-full bg-white/85 px-2.5 py-1 font-mono text-xs font-medium leading-none"
@@ -364,6 +383,8 @@ export function StoryCard({
                 {story.title}
               </Link>
             </HeadingTag>
+
+            {assessmentBadge}
 
             <p className="mt-2 line-clamp-3 text-left text-[14.5px] leading-[1.52] text-ink/85">
               {story.summary}
@@ -435,7 +456,7 @@ export function StoryCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <TopicBadge name={story.topic.name} theme={theme} />
+                <TopicBadge name={cardTopic.name} theme={theme} />
                 {showDate ? (
                   <span
                     className="font-mono text-xs font-medium"
@@ -465,13 +486,15 @@ export function StoryCard({
                 {story.title}
               </Link>
             </HeadingTag>
+
+            {assessmentBadge}
           </div>
 
           {story.imageUrl ? (
             <StoryThumbnail
               imageUrl={story.imageUrl}
-              topicSlug={story.topic.slug}
-              topicName={story.topic.name}
+              topicSlug={cardTopic.slug}
+              topicName={cardTopic.name}
               aspectClass="w-[76px] h-[76px]"
               compact
               className="mt-1 shrink-0 rounded-[14px]"
@@ -516,7 +539,7 @@ export function StoryCard({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <TopicBadge name={story.topic.name} theme={theme} />
+                <TopicBadge name={cardTopic.name} theme={theme} />
                 {showDate ? (
                   <span className="font-mono text-xs font-medium text-ink-soft">
                     {formatWibShortDate(story.digestDate)}
@@ -544,6 +567,8 @@ export function StoryCard({
               </Link>
             </HeadingTag>
 
+            {assessmentBadge}
+
             <p
               className={`mt-2 text-left text-[15px] leading-[1.55] text-ink/85 ${
                 variant === "featured" ? "line-clamp-4" : "line-clamp-3"
@@ -556,8 +581,8 @@ export function StoryCard({
           {story.imageUrl ? (
             <StoryThumbnail
               imageUrl={story.imageUrl}
-              topicSlug={story.topic.slug}
-              topicName={story.topic.name}
+              topicSlug={cardTopic.slug}
+              topicName={cardTopic.name}
               aspectClass="w-[82px] h-[82px] lg:w-[104px] lg:h-[104px]"
               compact
               className="mt-1 shrink-0 rounded-[16px]"

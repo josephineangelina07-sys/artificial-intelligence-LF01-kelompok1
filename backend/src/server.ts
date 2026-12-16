@@ -4,6 +4,7 @@ import { createPrismaClient } from "./db/prisma.js";
 import { createSupabaseAuthVerifier } from "./lib/auth.js";
 import {
   createOpenRouterStoryChatAgent,
+  parseChatMaxWebSearches,
   type StoryChatAgent,
 } from "./lib/chat/openrouter.js";
 import {
@@ -22,6 +23,27 @@ import {
   createOpenRouterStorySynthesizer,
   type StorySynthesizer,
 } from "./lib/ingest/openrouter.js";
+import {
+  parseFactCheckMaxTokens,
+  parseFactCheckProviderIgnore,
+  parseFactCheckProviderOrder,
+  parseFactCheckQuotaCost,
+  parseFactCheckRecheckCooldownHours,
+  parseFactCheckStanceBatchSize,
+  parseFactCheckStanceMaxTokens,
+  parseFactCheckStanceModel,
+  parseTavilyApiKey,
+  type FactCheckProviderRouting,
+} from "./lib/factCheck/config.js";
+import {
+  createOpenRouterFactChecker,
+  type FactChecker,
+} from "./lib/factCheck/openrouter.js";
+import {
+  createOpenRouterStanceLabeller,
+  type StanceLabeller,
+} from "./lib/factCheck/stanceLabeller.js";
+import { createTavilyWebSearcher } from "./lib/factCheck/tavily.js";
 import { readOptionalOpenRouterConfigFromEnv } from "./lib/openrouter.js";
 import { runIngestPipeline } from "./lib/ingest/pipeline.js";
 import {
@@ -35,7 +57,10 @@ import {
   parseTrustProxy,
   type RateLimitConfig,
 } from "./lib/httpGuards.js";
-import { parseDailyQuotaLimit } from "./lib/quota.js";
+import {
+  parseDailyQuotaLimit,
+  parseUnlimitedQuotaEmails,
+} from "./lib/quota.js";
 
 const logger = createLogger();
 
@@ -62,6 +87,16 @@ try {
     error: formatErrorReason(err),
   });
   process.exit(1);
+}
+
+const unlimitedQuotaEmails = parseUnlimitedQuotaEmails(
+  process.env["UNLIMITED_QUOTA_EMAILS"],
+);
+if (unlimitedQuotaEmails.size > 0) {
+  // Log only the count: the emails themselves are PII.
+  logger.info("Unlimited DailyQuota enabled", {
+    unlimitedQuotaEmailCount: unlimitedQuotaEmails.size,
+  });
 }
 
 const rawPort = process.env["PORT"];
@@ -126,9 +161,57 @@ const maxGeneralArticles = parseEnvOrExit(
 );
 const ingestConfig = { maxArticlesPerTopic, maxGeneralArticles };
 
+const factCheckMaxTokens = parseEnvOrExit(
+  "FACT_CHECK_MAX_TOKENS",
+  parseFactCheckMaxTokens,
+);
+const factCheckStanceMaxTokens = parseEnvOrExit(
+  "FACT_CHECK_STANCE_MAX_TOKENS",
+  parseFactCheckStanceMaxTokens,
+);
+const factCheckStanceBatchSize = parseEnvOrExit(
+  "FACT_CHECK_STANCE_BATCH_SIZE",
+  parseFactCheckStanceBatchSize,
+);
+const factCheckStanceModel = parseEnvOrExit(
+  "FACT_CHECK_STANCE_MODEL",
+  parseFactCheckStanceModel,
+);
+const factCheckProviderRouting: FactCheckProviderRouting = {
+  order: parseEnvOrExit(
+    "OPENROUTER_FACT_CHECK_PROVIDER_ORDER",
+    parseFactCheckProviderOrder,
+  ),
+  ignore: parseEnvOrExit(
+    "OPENROUTER_FACT_CHECK_PROVIDER_IGNORE",
+    parseFactCheckProviderIgnore,
+  ),
+};
+const factCheckRecheckCooldownHours = parseEnvOrExit(
+  "FACT_CHECK_RECHECK_COOLDOWN_HOURS",
+  parseFactCheckRecheckCooldownHours,
+);
+const factCheckQuotaCost = parseEnvOrExit(
+  "FACT_CHECK_QUOTA_COST",
+  parseFactCheckQuotaCost,
+);
+const chatMaxWebSearches = parseEnvOrExit(
+  "CHAT_MAX_WEB_SEARCHES",
+  parseChatMaxWebSearches,
+);
+const tavilyApiKey = parseTavilyApiKey(process.env["TAVILY_API_KEY"]);
+const webSearcher = tavilyApiKey ? createTavilyWebSearcher(tavilyApiKey) : null;
+if (!webSearcher) {
+  logger.warn(
+    "TAVILY_API_KEY is not set; Story fact-checks and chat web search are disabled",
+  );
+}
+
 const openRouterConfig = readOptionalOpenRouterConfigFromEnv();
 let storySynthesizer: StorySynthesizer | undefined;
 let storyChatAgent: StoryChatAgent | undefined;
+let factChecker: FactChecker | undefined;
+let stanceLabeller: StanceLabeller | undefined;
 if (!openRouterConfig) {
   logger.warn(
     "OPENROUTER_API_KEY is not set; Story synthesis and chat will fail until configured",
@@ -143,6 +226,26 @@ if (!openRouterConfig) {
     openRouterConfig.apiKey,
     openRouterConfig.model,
     logger,
+    { webSearcher, maxWebSearches: chatMaxWebSearches },
+  );
+  factChecker = createOpenRouterFactChecker(
+    openRouterConfig.apiKey,
+    openRouterConfig.model,
+    {
+      maxTokens: factCheckMaxTokens,
+      logger,
+      providerRouting: factCheckProviderRouting,
+    },
+  );
+  stanceLabeller = createOpenRouterStanceLabeller(
+    openRouterConfig.apiKey,
+    factCheckStanceModel ?? openRouterConfig.model,
+    {
+      maxTokens: factCheckStanceMaxTokens,
+      batchSize: factCheckStanceBatchSize,
+      logger,
+      providerRouting: factCheckProviderRouting,
+    },
   );
 }
 
@@ -158,12 +261,19 @@ const app = createApp({
   logger,
   authVerifier,
   dailyQuotaLimit,
+  unlimitedQuotaEmails,
+  factCheckRecheckCooldownHours,
+  factCheckQuotaCost,
+  factCheckStanceMaxTokens,
   ingestSecret,
   feedRegistry,
   rssFetcher,
   articleExtractor,
   storySynthesizer,
   storyChatAgent,
+  factChecker,
+  stanceLabeller,
+  webSearcher,
   ingestConfig,
   rateLimits,
   trustProxy,

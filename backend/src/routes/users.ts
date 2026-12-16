@@ -3,11 +3,12 @@ import { z } from "zod";
 import { CANONICAL_TOPIC_SLUGS } from "../db/seedTopics.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { AppError, ok } from "../lib/envelope.js";
-import { getUserQuotaStatus } from "../lib/quota.js";
+import { getUserQuotaStatus, hasUnlimitedQuota } from "../lib/quota.js";
 
 export interface UsersRouterDeps {
   prisma: PrismaClient;
   dailyQuotaLimit: number;
+  unlimitedQuotaEmails: ReadonlySet<string>;
   now: () => Date;
 }
 
@@ -41,6 +42,7 @@ export function createUsersRouter(deps: UsersRouterDeps): Router {
         authUser.id,
         deps.dailyQuotaLimit,
         currentNow,
+        hasUnlimitedQuota(deps.unlimitedQuotaEmails, authUser.email),
       ),
     ]);
 

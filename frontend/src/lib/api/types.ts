@@ -21,6 +21,7 @@ export type ApiErrorCode =
   | "CONFLICT"
   | "RATE_LIMITED"
   | "AI_PROVIDER_ERROR"
+  | "FEATURE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export type ApiEnvelope<T> =
@@ -86,12 +87,17 @@ export interface StoryCard {
   summary: string;
   whatsNew: string | null;
   continuesFrom: StoryContinuationRef | null;
-  topic: TopicRef;
+  /** Null for a Story in the reader's own Custom Digest. */
+  topic: TopicRef | null;
+  /** The Custom Topic subject for a Custom Digest Story; null otherwise. */
+  customTopic: string | null;
   sourceCount: number;
   sourceNames: string[];
   imageUrl: string | null;
   isBookmarked: boolean;
   updatedAt: string;
+  /** Result of the Story's COMPLETED FactCheck; null when unchecked or pending. */
+  factCheckSummary: FactCheckSummary | null;
 }
 
 export interface DigestResponse extends Paginated<StoryCard> {
@@ -142,7 +148,10 @@ export interface StoryDetail {
   whatsNew: string | null;
   previousStory: StoryLinkRef | null;
   nextStory: StoryLinkRef | null;
-  topic: TopicRef;
+  /** Null for a Story in the reader's own Custom Digest. */
+  topic: TopicRef | null;
+  /** The Custom Topic subject for a Custom Digest Story; null otherwise. */
+  customTopic: string | null;
   sourceCount: number;
   imageUrl: string | null;
   sourceArticles: SourceArticle[];
@@ -156,6 +165,12 @@ export interface Quota {
   remaining: number;
   /** Next 00:00 WIB, as an ISO 8601 UTC string. */
   resetsAt: string;
+  /**
+   * Developer account with no daily limit (`remaining` equals `limit`, never
+   * a 429). Older responses omit it: read a missing value as `false`, e.g.
+   * through `isQuotaUnlimited` in `@/lib/quota`.
+   */
+  unlimited: boolean;
 }
 
 export interface Me {
@@ -168,9 +183,18 @@ export interface Me {
   quota: Quota;
 }
 
+export type CitationKind = "SOURCE" | "WEB";
+
+/**
+ * A citation under an assistant ChatMessage. A missing `kind` means a
+ * SourceArticle (messages saved before web search have none).
+ */
 export interface Citation {
   title: string;
   url: string;
+  kind?: CitationKind;
+  /** Set on `WEB` citations, e.g. "kontan.co.id". */
+  siteName?: string;
 }
 
 export interface ChatMessage {
@@ -203,12 +227,16 @@ export interface HistoryItem extends StoryCard {
   lastReadAt: string;
 }
 
-/** Events streamed by POST /stories/:id/chat/messages, in this order. */
+/**
+ * Events streamed by POST /stories/:id/chat/messages, in this order.
+ * `searching` arrives whenever the agent starts a web search.
+ */
 export type ChatStreamEvent =
   | {
       event: "message_start";
       data: { userMessageId: string; assistantMessageId: string };
     }
+  | { event: "searching"; data: { query: string } }
   | { event: "delta"; data: { text: string } }
   | { event: "sources"; data: { citations: Citation[] } }
   | {
@@ -216,3 +244,205 @@ export type ChatStreamEvent =
       data: { messageId: string; createdAt: string; quota: Quota };
     }
   | { event: "error"; data: { code: ApiErrorCode; message: string } };
+
+// ---- FactCheck ----
+
+export type FactCheckAssessment =
+  "SUPPORTED" | "DISPUTED" | "CONTRADICTED" | "UNCLEAR";
+
+/** Banded, never a percentage. */
+export type FactCheckConfidence = "HIGH" | "MEDIUM" | "LOW";
+
+export type SourceTier = "TIER_1" | "TIER_2" | "UNKNOWN";
+
+export type FactCheckEvidenceStance = "SUPPORTS" | "CONTRADICTS";
+
+/** One item per counted site; contradicting sites first, then by tier. */
+export interface FactCheckEvidence {
+  title: string;
+  url: string;
+  siteName: string;
+  stance: FactCheckEvidenceStance;
+  tier: SourceTier;
+  isFactChecker: boolean;
+}
+
+/** Assessment plus Confidence; Confidence is null exactly when UNCLEAR. */
+export interface FactCheckSummary {
+  assessment: FactCheckAssessment;
+  confidence: FactCheckConfidence | null;
+}
+
+export interface FactCheck {
+  id: string;
+  storyId: string;
+  claim: string;
+  assessment: FactCheckAssessment;
+  /** Null exactly when the Assessment is UNCLEAR. */
+  confidence: FactCheckConfidence | null;
+  explanation: string;
+  evidence: FactCheckEvidence[];
+  /** ISO 8601 UTC. */
+  completedAt: string;
+  checker: { displayName: string };
+}
+
+export interface PreviousStoryFactCheck extends FactCheckSummary {
+  storyId: string;
+}
+
+/** Why a COMPLETED FactCheck may be re-checked now (ADR-0014). */
+export type FactCheckRecheckReason = "STORY_UPDATED" | "WEAK_RESULT";
+
+/**
+ * Whether a re-check is allowed now. The same for every caller, Guests
+ * included. All false/null while a run is pending.
+ */
+export interface FactCheckRecheckStatus {
+  allowed: boolean;
+  reason: FactCheckRecheckReason | null;
+  /**
+   * ISO 8601 UTC. Set for Belum jelas and Rendah results: `completedAt` plus
+   * the cooldown, even after it has passed. Null otherwise.
+   */
+  availableAt: string | null;
+}
+
+export interface FactCheckState {
+  /** While a re-check is pending, this is the previous result, still shown. */
+  factCheck: FactCheck | null;
+  pending: boolean;
+  recheck: FactCheckRecheckStatus;
+  /** The previous Storyline Story's Assessment and Confidence, linked and never inherited. */
+  previousStoryFactCheck: PreviousStoryFactCheck | null;
+  /** False when the backend has no web search key: hide the section. */
+  enabled: boolean;
+  /** DailyQuota units one run or re-check costs (3 by default). */
+  quotaCost: number;
+}
+
+export interface FactCheckRunResult {
+  factCheck: FactCheck;
+  quota: Quota;
+}
+
+/** `409 CONFLICT` `error.details`: the current state when a run isn't allowed. */
+export interface FactCheckConflictDetails {
+  factCheck: FactCheck | null;
+  pending: boolean;
+  recheck: FactCheckRecheckStatus;
+  previousStoryFactCheck: PreviousStoryFactCheck | null;
+  enabled: boolean;
+  quotaCost: number;
+}
+
+/** `202`: another reader holds the claim; nothing was charged. Poll GET. */
+export interface FactCheckPendingResult {
+  status: "PENDING";
+}
+
+// ---- Custom Digests (private, paid Custom Topic requests) ----
+
+export type CustomDigestStatus =
+  "REQUESTED" | "COLLECTING" | "SYNTHESISING" | "READY" | "FAILED";
+
+export type CustomDigestFailureReason =
+  "NO_ARTICLES" | "SEARCH_FAILED" | "SYNTHESIS_FAILED" | "ABANDONED";
+
+/** One paid Custom Topic request and its result, visible only to its User. */
+export interface CustomDigestSummary {
+  id: string;
+  /** The Custom Topic subject, as normalized by the server. */
+  subject: string;
+  /** `YYYY-MM-DD` WIB date of the request. */
+  date: string;
+  requestedAt: string;
+  status: CustomDigestStatus;
+  failureReason: CustomDigestFailureReason | null;
+  /** 0 for developer accounts. */
+  unitsCharged: number;
+  refunded: boolean;
+  /** When it is deleted, with everything in it. */
+  expiresAt: string;
+  storyCount: number;
+}
+
+export interface CustomDigestDetail extends CustomDigestSummary {
+  stories: StoryCard[];
+}
+
+export interface CustomDigestList {
+  items: CustomDigestSummary[];
+  /** DailyQuota units one request costs. */
+  quotaCost: number;
+  /** False when the backend has no web search key. */
+  available: boolean;
+  quota: Quota;
+}
+
+export interface CustomDigestRequestResult {
+  customDigest: CustomDigestSummary;
+  quota: Quota;
+}
+
+// ---- Custom FactChecks (private, paid FactCheck of a URL or pasted text) ----
+
+export type CustomFactCheckInputKind = "URL" | "TEXT";
+
+export type CustomFactCheckStatus = "PENDING" | "COMPLETED" | "FAILED";
+
+export type CustomFactCheckFailureReason =
+  "PAGE_UNREADABLE" | "CHECK_FAILED" | "ABANDONED";
+
+/** One paid check of a URL or pasted text, visible only to its User. */
+export interface CustomFactCheckSummary {
+  id: string;
+  inputKind: CustomFactCheckInputKind;
+  /** The link as the User typed it; null for pasted text. */
+  sourceUrl: string | null;
+  /** The page's first line or the text's first line; null until read. */
+  title: string | null;
+  status: CustomFactCheckStatus;
+  failureReason: CustomFactCheckFailureReason | null;
+  /** 0 for developer accounts. */
+  unitsCharged: number;
+  refunded: boolean;
+  /** Null until COMPLETED; Confidence is null exactly when UNCLEAR. */
+  assessment: FactCheckAssessment | null;
+  confidence: FactCheckConfidence | null;
+  /** ISO 8601 UTC. */
+  createdAt: string;
+  completedAt: string | null;
+  /** When it is deleted, with the text stored on it. */
+  expiresAt: string;
+}
+
+export interface CustomFactCheckDetail extends CustomFactCheckSummary {
+  /** First characters of the checked text; null once a check has failed. */
+  excerpt: string | null;
+  /** Null until COMPLETED. */
+  claim: string | null;
+  explanation: string | null;
+  evidence: FactCheckEvidence[];
+}
+
+export interface CustomFactCheckList {
+  items: CustomFactCheckSummary[];
+  /** DailyQuota units one check costs. */
+  quotaCost: number;
+  /** Longest pasted text accepted, in characters. */
+  maxTextChars: number;
+  /** False when the backend has no web search key. */
+  available: boolean;
+  /** False when links cannot be read: only pasted text works. */
+  urlAvailable: boolean;
+  quota: Quota;
+}
+
+export interface CustomFactCheckRequestResult {
+  customFactCheck: CustomFactCheckSummary;
+  quota: Quota;
+}
+
+export type CustomFactCheckInput =
+  { kind: "URL"; url: string } | { kind: "TEXT"; text: string };

@@ -64,9 +64,12 @@ export async function resetDatabase(prisma: PrismaClient): Promise<void> {
   await prisma.readingHistory.deleteMany();
   await prisma.chatMessage.deleteMany();
   await prisma.chatThread.deleteMany();
+  await prisma.factCheck.deleteMany();
   await prisma.sourceArticle.deleteMany();
   await prisma.story.deleteMany();
   await prisma.digest.deleteMany();
+  await prisma.customDigest.deleteMany();
+  await prisma.customFactCheck.deleteMany();
   await prisma.dailyQuota.deleteMany();
   await prisma.userTopic.deleteMany();
   await prisma.user.deleteMany();

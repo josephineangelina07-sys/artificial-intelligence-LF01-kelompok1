@@ -31,7 +31,10 @@ export function mapSupabaseAuthError(
   ) {
     return "Email ini sudah terdaftar. Silakan masuk menggunakan kata sandi atau Google.";
   }
-  if (lower.includes("password should be at least") || lower.includes("weak password")) {
+  if (
+    lower.includes("password should be at least") ||
+    lower.includes("weak password")
+  ) {
     return `Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`;
   }
   if (

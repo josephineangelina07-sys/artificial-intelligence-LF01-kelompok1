@@ -8,9 +8,11 @@ import {
   buildStoryChatUrl,
   formatPublisherSummary,
   resolveStorylineUpdateText,
+  resolveCardTopic,
 } from "@/lib/storyCard";
 import { getTopicTheme } from "@/lib/topicTheme";
 import { formatWibTime } from "@/lib/wib";
+import { AssessmentBadgeLink } from "@/components/story/AssessmentBadge";
 import { BookmarkButton } from "./BookmarkButton";
 import { SourceChip } from "./SourceChip";
 import { StoryThumbnail } from "./StoryThumbnail";
@@ -126,7 +128,8 @@ export function MobileStoryDeck({
         }`}
       >
         {stories.map((story, idx) => {
-          const theme = getTopicTheme(story.topic.slug);
+          const cardTopic = resolveCardTopic(story);
+          const theme = getTopicTheme(cardTopic.slug);
           const publishers = formatPublisherSummary(
             story.sourceNames,
             story.sourceCount,
@@ -160,8 +163,8 @@ export function MobileStoryDeck({
               <div className="relative p-3 pb-0">
                 <StoryThumbnail
                   imageUrl={story.imageUrl}
-                  topicSlug={story.topic.slug}
-                  topicName={story.topic.name}
+                  topicSlug={cardTopic.slug}
+                  topicName={cardTopic.name}
                   aspectClass="aspect-[16/10]"
                   priority={idx === 0}
                   className="rounded-media"
@@ -191,7 +194,7 @@ export function MobileStoryDeck({
                         className="h-2 w-2 rounded-full"
                         style={{ backgroundColor: theme.dot }}
                       />
-                      <span>{story.topic.name}</span>
+                      <span>{cardTopic.name}</span>
                     </span>
                     {publishers.totalCount >= 2 ? (
                       <span
@@ -221,6 +224,15 @@ export function MobileStoryDeck({
                     {story.title}
                   </Link>
                 </h2>
+
+                {story.factCheckSummary ? (
+                  <div className="mt-2">
+                    <AssessmentBadgeLink
+                      storyId={story.id}
+                      summary={story.factCheckSummary}
+                    />
+                  </div>
+                ) : null}
 
                 <p className="mt-2 line-clamp-3 text-left text-[14.5px] leading-[1.52] text-ink/85">
                   {story.summary}

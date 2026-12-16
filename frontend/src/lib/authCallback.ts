@@ -17,8 +17,7 @@ export function parseOtpType(raw: string | null): EmailOtpType | null {
 }
 
 export type AuthCallbackOutcome =
-  | { ok: true; next: string }
-  | { ok: false; errorMessage: string };
+  { ok: true; next: string } | { ok: false; errorMessage: string };
 
 export interface AuthCallbackSupabaseClient {
   auth: {

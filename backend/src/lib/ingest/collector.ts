@@ -436,9 +436,10 @@ async function deduplicateCandidates(
     where: excludeDigestId
       ? {
           canonicalUrl: { in: candidateUrls },
+          customDigestId: null,
           digestId: { not: excludeDigestId },
         }
-      : { canonicalUrl: { in: candidateUrls } },
+      : { canonicalUrl: { in: candidateUrls }, customDigestId: null },
     select: { canonicalUrl: true },
   });
   const existingUrlSet = new Set(existingRows.map((row) => row.canonicalUrl));
@@ -575,6 +576,7 @@ async function persistCollectedArticles(
 
     return created.map((row) => ({
       ...row,
+      digestId,
       sourceName: row.sourceName as PublisherName,
       topicSlug: topicByUrl.get(row.canonicalUrl) ?? null,
     }));

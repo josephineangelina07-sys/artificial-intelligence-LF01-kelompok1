@@ -74,6 +74,19 @@ export function extractChatMessageContent(response: {
   return typeof text === "string" ? text : "";
 }
 
+/**
+ * The upstream provider OpenRouter routed a completion to (for example
+ * "DeepInfra"). OpenRouter adds it as a top-level `provider` field that the
+ * OpenAI types do not declare, so it is read defensively.
+ */
+export function extractOpenRouterProvider(response: object): string | null {
+  if (!("provider" in response)) {
+    return null;
+  }
+  const { provider } = response;
+  return typeof provider === "string" && provider.length > 0 ? provider : null;
+}
+
 export function readOptionalOpenRouterConfigFromEnv(): OpenRouterConfig | null {
   const apiKey = process.env["OPENROUTER_API_KEY"]?.trim();
   if (!apiKey) {

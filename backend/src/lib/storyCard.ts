@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { hasFactCheckResult } from "./factCheck/recheck.js";
 
 export const DEFAULT_PAGE = 1;
 export const DEFAULT_PAGE_LIMIT = 20;
@@ -30,6 +31,41 @@ export function buildPagination(page: number, limit: number, total: number) {
   };
 }
 
+/**
+ * The WIB date a Story belongs to: its Digest's date, or its Custom Digest's
+ * date for a custom Story. Every Story has exactly one of the two
+ * (`Story_owner_check`).
+ */
+export function storyDateOf(story: {
+  digest: { digestDate: string } | null;
+  customDigest?: { dateWib: string } | null;
+}): string {
+  const date = story.digest?.digestDate ?? story.customDigest?.dateWib;
+  if (date === undefined) {
+    throw new Error("Story has neither a Digest nor a Custom Digest");
+  }
+  return date;
+}
+
+/**
+ * Which Stories a reader may open: every Digest Story, plus the Stories of
+ * their own unexpired Custom Digests (ADR-0015). Everyone else gets 404.
+ */
+export function visibleStoryWhere(
+  userId: string | undefined,
+  now: Date,
+): Prisma.StoryWhereInput {
+  if (!userId) {
+    return { customDigestId: null };
+  }
+  return {
+    OR: [
+      { customDigestId: null },
+      { customDigest: { userId, expiresAt: { gt: now } } },
+    ],
+  };
+}
+
 /** Prisma selection for the Story card shown in Digest, bookmark and history lists. */
 export const STORY_CARD_SELECT = {
   id: true,
@@ -39,6 +75,7 @@ export const STORY_CARD_SELECT = {
   whatsNew: true,
   updatedAt: true,
   digest: { select: { digestDate: true } },
+  customDigest: { select: { dateWib: true, subject: true } },
   topic: { select: { id: true, slug: true, name: true } },
   previousStory: {
     select: {
@@ -50,6 +87,9 @@ export const STORY_CARD_SELECT = {
     select: { sourceName: true, imageUrl: true },
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   },
+  factCheck: {
+    select: { assessment: true, confidence: true },
+  },
 } satisfies Prisma.StorySelect;
 
 export type StoryCardRecord = Prisma.StoryGetPayload<{
@@ -59,17 +99,18 @@ export type StoryCardRecord = Prisma.StoryGetPayload<{
 export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
   return {
     id: story.id,
-    digestDate: story.digest.digestDate,
+    digestDate: storyDateOf(story),
     title: story.title,
     summary: story.summary,
     whatsNew: story.whatsNew,
     continuesFrom: story.previousStory
       ? {
           id: story.previousStory.id,
-          digestDate: story.previousStory.digest.digestDate,
+          digestDate: storyDateOf(story.previousStory),
         }
       : null,
     topic: story.topic,
+    customTopic: story.customDigest?.subject ?? null,
     sourceCount: story.sourceCount,
     sourceNames: Array.from(
       new Set(story.sourceArticles.map((a) => a.sourceName)),
@@ -78,6 +119,18 @@ export function toStoryCard(story: StoryCardRecord, isBookmarked: boolean) {
       story.sourceArticles.find((a) => a.imageUrl !== null)?.imageUrl ?? null,
     isBookmarked,
     updatedAt: story.updatedAt,
+    // Only a current result earns a pill: a COMPLETED FactCheck, or the
+    // previous result kept during a re-check. A first run still PENDING, or
+    // a corrupt COMPLETED row with no assessment, shows nothing.
+    factCheckSummary:
+      story.factCheck &&
+      story.factCheck.assessment !== null &&
+      hasFactCheckResult(story.factCheck)
+        ? {
+            assessment: story.factCheck.assessment,
+            confidence: story.factCheck.confidence,
+          }
+        : null,
   };
 }
 

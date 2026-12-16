@@ -15,6 +15,8 @@ export interface QuotaStatus {
   limit: number;
   remaining: number;
   resetsAt: string;
+  /** True for a User on `UNLIMITED_QUOTA_EMAILS`; `remaining` then equals `limit`. */
+  unlimited: boolean;
 }
 
 export function parseDailyQuotaLimit(raw: string | undefined): number {
@@ -30,16 +32,44 @@ export function parseDailyQuotaLimit(raw: string | undefined): number {
   return parsed;
 }
 
+/**
+ * Parses `UNLIMITED_QUOTA_EMAILS`: comma-separated emails, trimmed and
+ * lowercased, blank entries dropped. Unset or blank means nobody.
+ */
+export function parseUnlimitedQuotaEmails(
+  raw: string | undefined,
+): ReadonlySet<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0),
+  );
+}
+
+/**
+ * Whether a User's DailyQuota is lifted. `email` must be the verified email
+ * from the auth token, never a value the client sent.
+ */
+export function hasUnlimitedQuota(
+  unlimitedQuotaEmails: ReadonlySet<string>,
+  email: string,
+): boolean {
+  return unlimitedQuotaEmails.has(email.trim().toLowerCase());
+}
+
 export function buildQuotaStatus(
   used: number,
   limit: number,
   now: Date,
+  unlimited: boolean,
 ): QuotaStatus {
   return {
     used,
     limit,
-    remaining: Math.max(0, limit - used),
+    remaining: unlimited ? limit : Math.max(0, limit - used),
     resetsAt: getNextWibMidnightIso(now),
+    unlimited,
   };
 }
 
@@ -48,6 +78,7 @@ export async function getUserQuotaStatus(
   userId: string,
   dailyQuotaLimit: number,
   now: Date,
+  unlimited: boolean,
 ): Promise<QuotaStatus> {
   const dateWib = getWibDateString(now);
   const dailyQuota = await prisma.dailyQuota.findUnique({
@@ -60,7 +91,12 @@ export async function getUserQuotaStatus(
     select: { usedCount: true },
   });
 
-  return buildQuotaStatus(dailyQuota?.usedCount ?? 0, dailyQuotaLimit, now);
+  return buildQuotaStatus(
+    dailyQuota?.usedCount ?? 0,
+    dailyQuotaLimit,
+    now,
+    unlimited,
+  );
 }
 
 export type ReserveDailyQuotaResult =
@@ -71,40 +107,60 @@ async function rejectReservation(
   prisma: PrismaClient,
   userId: string,
   dailyQuotaLimit: number,
+  units: number,
   now: Date,
   dateWib: string,
 ): Promise<ReserveDailyQuotaResult> {
-  const status = await getUserQuotaStatus(prisma, userId, dailyQuotaLimit, now);
-  const used =
-    dailyQuotaLimit > 0 ? Math.max(status.used, dailyQuotaLimit) : status.used;
+  const status = await getUserQuotaStatus(
+    prisma,
+    userId,
+    dailyQuotaLimit,
+    now,
+    false,
+  );
+  // A rejection means fewer than `units` were left, even if a refund landed
+  // since; never report enough remaining for this reservation.
+  const used = Math.max(status.used, dailyQuotaLimit - units + 1);
 
   return {
     reserved: false,
     dateWib,
-    quota: buildQuotaStatus(used, dailyQuotaLimit, now),
+    quota: buildQuotaStatus(used, dailyQuotaLimit, now, false),
   };
 }
 
+/**
+ * Atomically reserves `units` of the User's DailyQuota for today, all or
+ * nothing: it succeeds only if `usedCount + units <= dailyQuotaLimit`.
+ */
 export async function reserveDailyQuota(
   prisma: PrismaClient,
   userId: string,
   dailyQuotaLimit: number,
   now: Date,
+  units = 1,
 ): Promise<ReserveDailyQuotaResult> {
   const dateWib = getWibDateString(now);
 
-  if (dailyQuotaLimit <= 0) {
-    return rejectReservation(prisma, userId, dailyQuotaLimit, now, dateWib);
+  if (units > dailyQuotaLimit) {
+    return rejectReservation(
+      prisma,
+      userId,
+      dailyQuotaLimit,
+      units,
+      now,
+      dateWib,
+    );
   }
 
   const rows = await prisma.$queryRaw<Array<{ usedCount: number }>>`
     INSERT INTO "DailyQuota" ("id", "userId", "dateWib", "usedCount", "updatedAt")
-    VALUES (${randomUUID()}, ${userId}::uuid, ${dateWib}, 1, NOW())
+    VALUES (${randomUUID()}, ${userId}::uuid, ${dateWib}, ${units}, NOW())
     ON CONFLICT ("userId", "dateWib")
     DO UPDATE SET
-      "usedCount" = "DailyQuota"."usedCount" + 1,
+      "usedCount" = "DailyQuota"."usedCount" + ${units},
       "updatedAt" = NOW()
-    WHERE "DailyQuota"."usedCount" < ${dailyQuotaLimit}
+    WHERE "DailyQuota"."usedCount" + ${units} <= ${dailyQuotaLimit}
     RETURNING "usedCount"
   `;
 
@@ -117,22 +173,31 @@ export async function reserveDailyQuota(
     };
   }
 
-  return rejectReservation(prisma, userId, dailyQuotaLimit, now, dateWib);
+  return rejectReservation(
+    prisma,
+    userId,
+    dailyQuotaLimit,
+    units,
+    now,
+    dateWib,
+  );
 }
 
+/** Gives back `units` reserved on `dateWib`, never going below 0. */
+/** Takes a transaction client too, so a refund can commit with the change it undoes. */
 export async function refundDailyQuota(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "$executeRaw">,
   userId: string,
   dateWib: string,
+  units = 1,
 ): Promise<void> {
-  await prisma.dailyQuota.updateMany({
-    where: {
-      userId,
-      dateWib,
-      usedCount: { gt: 0 },
-    },
-    data: {
-      usedCount: { decrement: 1 },
-    },
-  });
+  await prisma.$executeRaw`
+    UPDATE "DailyQuota"
+    SET
+      "usedCount" = GREATEST("usedCount" - ${units}, 0),
+      "updatedAt" = NOW()
+    WHERE "userId" = ${userId}::uuid
+      AND "dateWib" = ${dateWib}
+      AND "usedCount" > 0
+  `;
 }

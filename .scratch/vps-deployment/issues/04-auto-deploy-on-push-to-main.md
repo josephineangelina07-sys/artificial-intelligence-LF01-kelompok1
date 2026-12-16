@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A `deploy` job runs only for `push` events on `main`, and only after both existing CI jobs succeed. Pull requests and other branches never deploy.
 - [x] A single production `concurrency` group ensures one deploy at a time. A newer push cancels a pending older deploy.
@@ -15,7 +15,7 @@
 - [x] `docker compose up -d` starts the stack with `IMAGE_TAG` set to the SHA.
 - [x] A smoke check polls `https://<domain>/api/v1/health` (through Caddy → Next.js → backend), mirroring the polling pattern of the daily ingest workflow. On timeout it prints recent logs of all containers and fails the job.
 - [x] `docs/dev-setup.md` no longer says remote migrations are applied by hand through Supabase MCP. It says they are applied by the deploy pipeline, and that migrations must stay compatible with the previous release.
-- [ ] Demo: a visible change merged to `main` appears on the production domain with no manual step. A deliberately broken health check (tested on a throwaway branch with the trigger temporarily widened, then reverted) produces a red run with container logs.
+- [x] Demo: a visible change merged to `main` appears on the production domain with no manual step. A deliberately broken health check (tested on a throwaway branch with the trigger temporarily widened, then reverted) produces a red run with container logs.
 
 ## Comments
 
@@ -31,3 +31,4 @@ Implementation (not yet run on GitHub or a real VPS):
 - Local dry run of `remote-deploy.sh` (done after the first pass): a scratch copy of the server directory with only `compose.yml`, `Caddyfile`, `remote-deploy.sh`, `.env` and `backend.env` (no `../backend` or `../frontend`), a local `registry:2` standing in for GHCR, and a local Postgres.
   - Success path (`sha1`): images pulled, migrations applied, `.env` rewrote only the `IMAGE_*` lines (other lines kept), the stack started, and `/api/v1/health` returned 200 through Caddy.
   - Failed-migration path (`sha2` with a wrong `DIRECT_DATABASE_URL`): Prisma error, exit 1, `.env` still on `sha1`, the running containers still on `sha1`, and health still 200.
+- Demo on production (2026-12-11): push `3128341` changed the page title and appeared on newsbit.site with no manual step. Run 48765911362 (branch `demo-broken-health`, smoke check pointed at a missing URL) went red after 3 minutes with HTTP 404, printed container state and logs, and skipped pruning. `main` was redeployed (run 48767315227) and the branch deleted.

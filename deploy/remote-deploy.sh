@@ -7,6 +7,7 @@
 #   image_tag         commit SHA to run
 #   registry_user     GHCR login name; only used when a token is piped on stdin
 # stdin: GHCR token. If empty (e.g. manual run, public packages) the login is skipped.
+# env:   SKIP_MIGRATIONS=true for a rollback: the database is left as it is.
 #
 # Safe to re-run. Nothing here builds images: they are pulled, and the build:
 # contexts in compose.yml do not exist on the server.
@@ -49,24 +50,38 @@ echo "Pulling ${IMAGE_REPOSITORY}/{backend,frontend}:${IMAGE_TAG}..."
 docker compose pull backend frontend caddy
 
 # 3. Migrations, with the direct/session connection (not the PgBouncer URL).
-#    Read without sourcing so special characters in the URL are safe.
-DIRECT_DATABASE_URL="$(grep -E '^DIRECT_DATABASE_URL=' backend.env | cut -d= -f2- || true)"
-if [ -z "${DIRECT_DATABASE_URL}" ]; then
-  echo "DIRECT_DATABASE_URL is missing or empty in $(pwd)/backend.env; refusing to deploy without migrating." >&2
-  exit 1
+#    Skipped on rollback: an older image does not know the newer migrations,
+#    and they are never reversed.
+if [ "${SKIP_MIGRATIONS:-false}" = "true" ]; then
+  echo "Rollback: skipping migrations."
+else
+  #    Read without sourcing so special characters in the URL are safe.
+  DIRECT_DATABASE_URL="$(grep -E '^DIRECT_DATABASE_URL=' backend.env | cut -d= -f2- || true)"
+  if [ -z "${DIRECT_DATABASE_URL}" ]; then
+    echo "DIRECT_DATABASE_URL is missing or empty in $(pwd)/backend.env; refusing to deploy without migrating." >&2
+    exit 1
+  fi
+  echo "Applying migrations..."
+  # --pull never: use the image pulled above, never fall back to a build.
+  # --no-deps: do not start or restart any other service.
+  # If this fails, set -e exits here and the running version keeps serving.
+  docker compose run --rm --no-deps --pull never \
+    -e DATABASE_URL="${DIRECT_DATABASE_URL}" \
+    backend npx prisma migrate deploy
+  unset DIRECT_DATABASE_URL
 fi
-echo "Applying migrations..."
-# --pull never: use the image pulled above, never fall back to a build.
-# --no-deps: do not start or restart any other service.
-# If this fails, set -e exits here and the running version keeps serving.
-docker compose run --rm --no-deps --pull never \
-  -e DATABASE_URL="${DIRECT_DATABASE_URL}" \
-  backend npx prisma migrate deploy
-unset DIRECT_DATABASE_URL
 
 # 4. Persist the version only after migrations succeeded, so manual
 #    `docker compose` commands in this folder use the same release.
 touch .env
+# prune-images.sh tracks the last good release. Before its first run, that is
+# whatever .env points at now.
+if [ ! -f .release-current ]; then
+  old_tag="$(grep -E '^IMAGE_TAG=' .env | cut -d= -f2- || true)"
+  if [ -n "${old_tag}" ]; then
+    echo "${old_tag}" > .release-current
+  fi
+fi
 tmp_env="$(mktemp .env.XXXXXX)"
 grep -vE '^(IMAGE_TAG|IMAGE_REPOSITORY)=' .env > "${tmp_env}" || true
 {

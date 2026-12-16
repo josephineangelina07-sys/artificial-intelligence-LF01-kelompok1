@@ -210,11 +210,13 @@ describe("Daily Digest and Story Read HTTP seam", () => {
           slug: "ekonomi",
           name: "Ekonomi",
         },
+        customTopic: null,
         sourceCount: 2,
         sourceNames: ["ANTARA", "Detik"],
         imageUrl: null,
         isBookmarked: false,
         updatedAt: "2026-12-03T10:00:00.000Z",
+        factCheckSummary: null,
       });
       expect(res.text).not.toContain(secretText);
     });
@@ -743,6 +745,7 @@ describe("Daily Digest and Story Read HTTP seam", () => {
           slug: "ekonomi",
           name: "Ekonomi",
         },
+        customTopic: null,
         sourceCount: 2,
         imageUrl: null,
         sourceArticles: [
